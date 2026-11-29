@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.11.3 (2026-11-29)
 - Ctrl+click a recipe in the skill-up planner, the guide window, the recipe browser or the crafting queue to try on what it makes in the dressing room. Shift+click puts its link in chat, now in the planner and guide window too.
 
 ## v0.11.2 (2026-11-29)
