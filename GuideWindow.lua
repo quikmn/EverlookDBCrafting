@@ -261,6 +261,7 @@ local function makeRow(f, i)
       return
     end
     if row.kind ~= "step" then return end
+    if button ~= "RightButton" and ns.browser.modifiedClick(ns.plans.recipe(skillOf(), row.st.spell)) then return end
     if button == "RightButton" then
       local d = EverlookCraftChar.done
       d[route().skill] = d[route().skill] or {}

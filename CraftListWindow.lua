@@ -141,7 +141,7 @@ local function buildRow(list, i)
   r:SetScript("OnClick", function(self, button)
     local n = self.item
     if not n then return end
-    if n.root and IsShiftKeyDown() then ns.browser.link(n.r) return end
+    if n.root and ns.browser.modifiedClick(n.r) then return end
     if button == "RightButton" and n.via and not n.cut then ns.craftList.setMode(n.id, n.mode == "craft" and "buy" or "craft") end
   end)
   r:HookScript("OnEnter", function(self)

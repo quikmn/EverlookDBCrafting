@@ -870,6 +870,21 @@ step("a planner row's tooltip says what the craft does: an enchant's text, or th
   GetSpellDescription, GetItemSpell = oldS, oldI
 end)
 
+step("Ctrl-click a recipe: what it makes in the dressing room; Shift-click: its link; a plain click does neither", function()
+  local dressed, linked
+  local oldD, oldL, oldI = DressUpItemLink, ChatEdit_InsertLink, ns.itemLink
+  DressUpItemLink = function(l) dressed = l end
+  ChatEdit_InsertLink = function(l) linked = l end
+  ns.itemLink = function(id) return "|cff1eff00|Hitem:" .. id .. "|h[Thing]|h|r" end
+  MOCK.mods.ctrl = true
+  check(ns.browser.modifiedClick({ creates = 4321, spell = 1 }), "ctrl: handled")
+  check(dressed and dressed:find("item:4321", 1, true), "dressed up: " .. tostring(dressed))
+  MOCK.mods.ctrl = false
+  check(not ns.browser.modifiedClick({ creates = 4321, spell = 1 }), "a plain click is left alone")
+  MOCK.mods.ctrl = nil
+  DressUpItemLink, ChatEdit_InsertLink, ns.itemLink = oldD, oldL, oldI
+end)
+
 step("stock from EverlookDB Auctions' inventory (API v7): mail counts, alts follow 'don't count my alts', no own counting", function()
   local me = ns.me()
   me.bags, me.bank = { [2589] = 1 }, {}
