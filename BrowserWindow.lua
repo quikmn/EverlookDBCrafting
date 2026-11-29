@@ -92,7 +92,7 @@ local function buildRow(list, i)
   r:SetScript("OnClick", function(self, button)
     local e = self.item
     if not e then return end
-    if IsShiftKeyDown() then ns.browser.link(e.r) return end
+    if ns.browser.modifiedClick(e.r) then return end
     if button == "RightButton" then
       ns.browser.toggleFav(e.r.spell)
       BW.render()

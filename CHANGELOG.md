@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Ctrl+click a recipe in the skill-up planner, the guide window, the recipe browser or the crafting queue to try on what it makes in the dressing room. Shift+click puts its link in chat, now in the planner and guide window too.
+
 ## v0.11.2 (2026-11-29)
 - Skill-up planner: hovering a step now says what the craft does, like "Permanently enchant gloves to increase Agility by 5." or what the item it makes does when used, so you can tell at a glance which one you want.
 - Recipe and price data refreshed: the planner's routes match the website's again.

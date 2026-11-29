@@ -506,6 +506,9 @@ app:Section("planner", "Skill-up planner", function(stack)
       return nil
     end,
     tooltip = function(row) return O.rowTooltip(row, O.selected()) end,
+    onClick = function(row)
+      if row.kind == "step" then ns.browser.modifiedClick(ns.plans.recipe(O.selected(), row.st.spell)) end
+    end,
     buttons = { { label = "Map", width = 56, shown = function(row) return O.rowNpcs(row, O.selected()) ~= nil end,
       onClick = function(row)
         local id = ns.map.nearest(O.rowNpcs(row, O.selected()))

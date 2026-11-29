@@ -386,6 +386,19 @@ function B.link(r)
   if link and ChatEdit_InsertLink then pcall(ChatEdit_InsertLink, link) end
 end
 
+-- Ctrl-click: what the recipe makes, in the dressing room (as Ctrl-click on any item does). Shift-click: its link in
+-- chat. True when the click was one of these.
+function B.modifiedClick(r)
+  if not r then return false end
+  if IsControlKeyDown() then
+    local link = r.creates and r.creates ~= 0 and ns.itemLink(r.creates)
+    if link and (DressUpItemLink or DressUpLink) then pcall(DressUpItemLink or DressUpLink, link) end
+    return true
+  end
+  if IsShiftKeyDown() then B.link(r) return true end
+  return false
+end
+
 -- a recipe by its name (any profession): exact first, then the start of a name, then anywhere in it
 function B.findByName(text)
   local q = lower(text):gsub("^%s+", ""):gsub("%s+$", "")
