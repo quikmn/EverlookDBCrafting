@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Skill-up planner: hovering a step now says what the craft does, like "Permanently enchant gloves to increase Agility by 5." or what the item it makes does when used, so you can tell at a glance which one you want.
+- Recipe and price data refreshed: the planner's routes match the website's again.
+
 ## v0.11.1 (2026-11-27)
 - Characters list: bag counts are up to date again, and old bank counts are no longer shown as if they were current.
 - The recipe browser's "can make now" counts what is in your bags right now.

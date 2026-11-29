@@ -858,6 +858,18 @@ step("rank rows: a book to buy and read, or a quest, where no trainer teaches th
   check(title:find("buy and read", 1, true), "title: " .. title)
 end)
 
+step("a planner row's tooltip says what the craft does: an enchant's text, or the use text of what it makes", function()
+  local oldS, oldI = GetSpellDescription, GetItemSpell
+  GetSpellDescription = function(id) return ({ [777] = "Permanently enchant gloves to increase Agility by 5.", [888] = "Restores 3 mana every 5 sec." })[id] or "" end
+  GetItemSpell = function(id) if id == 5000 then return "Oil", 888 end end
+  local O = ns.options
+  eq(O.effectText({ creates = 0 }, 777), "Permanently enchant gloves to increase Agility by 5.", "an enchant: its own text")
+  eq(O.effectText({ creates = 5000 }, 1), "Restores 3 mana every 5 sec.", "an item: its use text")
+  eq(O.effectText({ creates = 6000 }, 1), nil, "a material: nothing")
+  eq(O.effectText({ creates = 0 }, 999), nil, "not loaded yet: nothing")
+  GetSpellDescription, GetItemSpell = oldS, oldI
+end)
+
 step("stock from EverlookDB Auctions' inventory (API v7): mail counts, alts follow 'don't count my alts', no own counting", function()
   local me = ns.me()
   me.bags, me.bank = { [2589] = 1 }, {}
