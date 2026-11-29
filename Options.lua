@@ -276,12 +276,35 @@ function O.rowNpcs(row, skill)
   end
 end
 
+-- What a craft does, in the game's words: an enchant's own text ("Permanently enchant gloves to increase Agility by
+-- 5."), or the use text of the item it makes (Lesser Mana Oil). nil while the game hasn't loaded it (asked for, so the
+-- next hover has it) or when there is none (Enchanted Leather, a material).
+local function spellText(id)
+  if not id or id == 0 then return nil end
+  local get = (C_Spell and C_Spell.GetSpellDescription) or GetSpellDescription
+  local ok, t = pcall(get, id)
+  if ok and type(t) == "string" and t ~= "" then return t end
+  if C_Spell and C_Spell.RequestLoadSpellData then pcall(C_Spell.RequestLoadSpellData, id) end
+end
+
+function O.effectText(r, spell)
+  if r.creates and r.creates ~= 0 then
+    local getSpell = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+    local ok, _, useSpell = pcall(getSpell, r.creates)
+    if ok and useSpell then return spellText(useSpell) end
+    return nil
+  end
+  return spellText(spell)
+end
+
 function O.rowTooltip(row, skill)
   if row.kind ~= "step" then return nil end
   local r = ns.plans.recipe(skill, row.st.spell)
   if not r then return nil end
   local est = r.learnKnown and "" or "~"
   local lines = { r.name, ("learn %s%d  \194\183  |cffff8040%d|r  |cffffff00%d|r  |cff40c040%d|r  |cff808080%d|r"):format(est, r.learn, r.learn, r.yellow, r.green, r.gray) }
+  local effect = O.effectText(r, row.st.spell)
+  if effect then lines[#lines + 1] = "|cffffffff" .. effect .. "|r" end
   if not r.learnKnown then lines[#lines + 1] = "~ the learn skill is an estimate (no trainer window has confirmed it yet)." end
   for _, m in ipairs(ns.matsOf(r)) do
     local name = ns.itemInfo(m[1])
