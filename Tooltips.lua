@@ -300,6 +300,26 @@ function TT.recipeLines(t, id)
   local info = TT.recipeInfo(id)
   if not info then return end
   local r = info.r
+  -- what the recipe uses: "Reagents", then one line per material with how many you have (green when enough)
+  local mats = ns.matsOf(r) or {}
+  if #mats > 0 or (r.tools and #r.tools > 0) then
+    t:Line("Reagents", "")
+    for _, m in ipairs(mats) do
+      local name = ns.itemInfo(m[1]) or ("item " .. m[1])
+      local have = ns.stock and ns.stock.usable(m[1]) or 0
+      t:Detail(m[2] .. " x " .. name, "you have " .. have,
+        { always = true, color = have >= m[2] and Tip and Tip.COLOR.good or nil })
+    end
+    for _, key in ipairs(r.tools or {}) do
+      local tool = ns.DATA.tools and ns.DATA.tools[key]
+      if tool then
+        local has = false
+        for _, tid in ipairs(tool[2]) do if (ns.stock.usable(tid) or 0) > 0 then has = true end end
+        t:Detail("Tool: " .. tool[1], has and "you have one" or "you have none",
+          { always = true, color = Tip and (has and Tip.COLOR.good or Tip.COLOR.bad) or nil })
+      end
+    end
+  end
   if #info.known > 0 then t:Line("Known by", TT.names(info.known)) end
   if #info.now > 0 then t:Line("Learnable by", TT.names(info.now)) end
   if #info.later > 0 then
