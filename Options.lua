@@ -306,6 +306,22 @@ function O.rowTooltip(row, skill)
   local effect = O.effectText(r, row.st.spell)
   if effect then lines[#lines + 1] = "|cffffffff" .. effect .. "|r" end
   if not r.learnKnown then lines[#lines + 1] = "~ the learn skill is an estimate (no trainer window has confirmed it yet)." end
+  -- do you know it, and if not, where to get it (the recipe browser's learn lines, with the vendors' names)
+  if ns.plans.knows(skill, row.st.spell) then
+    lines[#lines + 1] = "|cff62cf88You know this recipe.|r"
+  else
+    lines[#lines + 1] = "|cffffb040You don't know this recipe yet.|r Get it:"
+    local B = ns.browser
+    for _, l in ipairs(B and B.learnLines and B.learnLines(r) or {}) do
+      local text = l.text
+      if l.npcs and #l.npcs > 0 and B.npcLabel then
+        local names = {}
+        for i = 1, math.min(#l.npcs, 2) do names[#names + 1] = B.npcLabel(l.npcs[i]) end
+        text = text .. ": " .. table.concat(names, "; ") .. (#l.npcs > 2 and (" and " .. (#l.npcs - 2) .. " more") or "")
+      end
+      lines[#lines + 1] = "  " .. (l.warn and "|cffff8060" or "|cffd8d8d8") .. text .. "|r"
+    end
+  end
   for _, m in ipairs(ns.matsOf(r)) do
     local name = ns.itemInfo(m[1])
     local have = ns.stock.usable(m[1])

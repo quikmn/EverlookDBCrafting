@@ -169,6 +169,18 @@ step("tooltip, crafted: you can make this (skill, in colour), your alts on this 
   eq(ns.colorAt(r, low) ~= "gray", true, "orange at its learn skill")
 end)
 
+step("guide step tooltip: says whether you know the recipe, and where to get it if not", function()
+  local r = recipeRow
+  local lines = ns.options.rowTooltip({ kind = "step", st = { spell = r.spell } }, r.skill)
+  check(lines, "no tooltip for a step")
+  local all = table.concat(lines, " / ")
+  check(all:find("know", 1, true), "no known / not known line: " .. all)
+  if all:find("don't know", 1, true) then
+    check(all:find("Recipe item", 1, true) or all:find("Sold by", 1, true) or all:find("Drops from", 1, true) or all:find("Trainer", 1, true),
+      "not known, but no way to get it: " .. all)
+  end
+end)
+
 step("tooltip, recipe item: known by / learnable by / learnable later, and only these", function()
   EverlookCraftDB.chars["Player-1-Altie"].profs[TAILORING].known[recipeRow.spell] = nil
   local lines = tip(recipeItem, false)
