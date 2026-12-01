@@ -138,6 +138,8 @@ function ns.initDB()
   EverlookCraftChar = type(EverlookCraftChar) == "table" and EverlookCraftChar or {}
   EverlookCraftChar.routes = EverlookCraftChar.routes or {}
   EverlookCraftChar.done = EverlookCraftChar.done or {}
+  -- recipes the player said "not this one" to, per profession: { [skill] = { [spell] = true } }
+  EverlookCraftChar.skipped = EverlookCraftChar.skipped or {}
 end
 
 ---------------------------------------------------------------------------------------------------------------------

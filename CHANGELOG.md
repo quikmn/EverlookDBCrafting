@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Guide: "not this one". Shift+right-click a step when you can't get that recipe, and the route is planned again with other recipes. Skipped recipes are listed under "Left out"; Shift+right-click one there to use it again.
+
 ## v0.11.5 (2026-12-01)
 - Guide and skill-up planner: hovering a step now says whether you know the recipe, and if you don't, where to get it (for example "Sold by 1 vendor for your side, 2g: Lorelae Wintersong, Moonglade").
 

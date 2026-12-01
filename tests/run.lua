@@ -805,6 +805,20 @@ step("buy everything for the route: nothing owned is planned in, only bags count
   me.bags[2589] = 20
 end)
 
+step("not this one: a skipped recipe leaves the route, another takes its place, and it can come back", function()
+  local rt = ns.plans.calculate(197, 200, 120)
+  check(rt and #rt.steps > 0, "no route")
+  local spell = rt.steps[1].spell
+  local again = ns.plans.skip(197, spell, true)
+  check(again, "no route after skipping")
+  for _, st in ipairs(again.steps) do check(st.spell ~= spell, "the skipped recipe is still a step") end
+  check(#again.steps > 0, "nothing took its place")
+  eq(ns.plans.skippedList(197)[1], spell, "listed as left out")
+  local back = ns.plans.skip(197, spell, false)
+  eq(#ns.plans.skippedList(197), 0, "still listed after bringing it back")
+  check(back, "no route after bringing it back")
+end)
+
 step("buy or craft in the guide: a click switches an intermediate, the list follows", function()
   local rt = ns.plans.calculate(197, 200, 120)
   local made
