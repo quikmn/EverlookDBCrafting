@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.11.4 (2026-12-01)
 - Recipe tooltips: "Learnable at Enchanting 285   You 267" in one line, instead of a separate "Learnable later by" line with your skill repeated under it.
 
 ## v0.11.3 (2026-11-29)
