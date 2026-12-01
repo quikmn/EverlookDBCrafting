@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.11.5 (2026-12-01)
 - Guide and skill-up planner: hovering a step now says whether you know the recipe, and if you don't, where to get it (for example "Sold by 1 vendor for your side, 2g: Lorelae Wintersong, Moonglade").
 
 ## v0.11.4 (2026-12-01)
