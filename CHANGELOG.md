@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Guide and skill-up planner: hovering a step now says whether you know the recipe, and if you don't, where to get it (for example "Sold by 1 vendor for your side, 2g: Lorelae Wintersong, Moonglade").
+
 ## v0.11.4 (2026-12-01)
 - Recipe tooltips: "Learnable at Enchanting 285   You 267" in one line, instead of a separate "Learnable later by" line with your skill repeated under it.
 

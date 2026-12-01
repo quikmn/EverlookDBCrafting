@@ -182,6 +182,8 @@ function B.hasSource(r, side)
   return why ~= nil and why ~= "" and why ~= "unknown"
 end
 
+B.npcLabel = function(id) return npcLabel(id) end
+
 function B.learnLines(r, side)
   side = side or ns.side()
   local lines = {}
