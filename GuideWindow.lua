@@ -92,6 +92,15 @@ function G.rows(rt, skillNow)
   rows[#rows + 1] = { kind = "head", text = "Steps", done = allDone }
   for _, r in ipairs(stepRows) do rows[#rows + 1] = r end
   if rt.stall then rows[#rows + 1] = { kind = "note", text = ("The route stops at %d: nothing you can learn reliably raises it."):format(rt.stall), warn = true } end
+  -- recipes left out with "not this one", each one click (Shift+right-click) from coming back
+  local left = ns.plans.skippedList(rt.skill)
+  if #left > 0 then
+    rows[#rows + 1] = { kind = "head", text = "Left out", done = false, right = tostring(#left) }
+    for _, spell in ipairs(left) do
+      local r = ns.plans.recipe(rt.skill, spell)
+      rows[#rows + 1] = { kind = "note", text = (r and r.name or ("recipe " .. spell)), skipped = spell }
+    end
+  end
   return rows
 end
 
@@ -242,8 +251,14 @@ local function makeRow(f, i)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         for li, l in ipairs(lines) do if li == 1 then GameTooltip:AddLine(l, 1, 1, 1) else GameTooltip:AddLine(l, nil, nil, nil, true) end end
         GameTooltip:AddLine("Click: show it in your profession window. Right-click: done / not done.", 0.55, 0.58, 0.64, true)
+        GameTooltip:AddLine("Shift+right-click: not this one, find me another recipe.", 0.55, 0.58, 0.64, true)
         GameTooltip:Show()
       end
+    elseif row.kind == "note" and row.skipped then
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:AddLine(row.text, 1, 1, 1)
+      GameTooltip:AddLine("Left out of your route. Shift+right-click: use it again.", 0.55, 0.58, 0.64, true)
+      GameTooltip:Show()
     elseif row.kind == "train" or row.kind == "tool" then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
       GameTooltip:AddLine(ns.options.rowTitle(row, skillOf()), 1, 1, 1)
@@ -260,8 +275,23 @@ local function makeRow(f, i)
       if button ~= "RightButton" and e and ((e.make and e.buyU) or e.buying) then G.toggleMake(e) end
       return
     end
+    if row.kind == "note" and row.skipped then
+      if button == "RightButton" and IsShiftKeyDown() then
+        ns.plans.skip(route().skill, row.skipped, false)
+        G.render()
+      end
+      return
+    end
     if row.kind ~= "step" then return end
     if button ~= "RightButton" and ns.browser.modifiedClick(ns.plans.recipe(skillOf(), row.st.spell)) then return end
+    if button == "RightButton" and IsShiftKeyDown() then
+      local r = ns.plans.recipe(skillOf(), row.st.spell)
+      local rt, why = ns.plans.skip(route().skill, row.st.spell, true)
+      if rt then ns.print(("left out %s; the route now uses other recipes. Shift+right-click it under \"Left out\" to bring it back."):format(r and r.name or "that recipe"))
+      else ns.print("couldn't plan a new route: " .. tostring(why)) end
+      G.render()
+      return
+    end
     if button == "RightButton" then
       local d = EverlookCraftChar.done
       d[route().skill] = d[route().skill] or {}
@@ -476,7 +506,7 @@ local function makeFrame()
   f.hint = text(f, T.fontSmall, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
-  f.hint:SetText("Right-click a step: done / not done. Mouse wheel scrolls.")
+  f.hint:SetText("Right-click a step: done / not done. Shift+right-click: find another recipe.")
   -- what is left to buy at the auction house, as a shopping list there (EverlookDB Auctions, else Auctionator)
   f.send = UI.Button(f, "Send to auction house", function() G.send() end, 146)
   f.send:SetHeight(20)

@@ -119,6 +119,7 @@ function Pl.calculate(skill, to, from)
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,
     choice = Pl.choice, repOk = s.vendorPatterns ~= false and ns.repOk or nil,
     back = back, worth = worth,
+    banned = EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill] or nil,
   })
   local out = {
     skill = skill, from = from, to = to, key = keyOf(s), at = time(), side = ns.side(), stall = res.stall,
@@ -154,6 +155,25 @@ function Pl.calculate(skill, to, from)
   -- marks belong to the old route
   EverlookCraftChar.done[skill] = {}
   if ns.onRoute then ns.onRoute(skill) end
+  return out
+end
+
+-- "Not this one": leave a recipe out of this character's routes (on = false brings it back), then plan again from
+-- the skill you have now to the same target. Returns the new route, or nil and why.
+function Pl.skip(skill, spell, on)
+  local sk = EverlookCraftChar.skipped
+  sk[skill] = sk[skill] or {}
+  sk[skill][spell] = on ~= false or nil
+  if not next(sk[skill]) then sk[skill] = nil end
+  local old = Pl.saved(skill)
+  return Pl.calculate(skill, old and old.to or nil)
+end
+
+-- the recipes left out of this profession's routes: { spell, ... }
+function Pl.skippedList(skill)
+  local out = {}
+  for spell in pairs(EverlookCraftChar and EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill] or {}) do out[#out + 1] = spell end
+  table.sort(out)
   return out
 end
 

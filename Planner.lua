@@ -393,6 +393,7 @@ o = {
   patternPrice(r)      what a vendor pattern costs (nil: unknown)
   vendorPatterns       false: leave out recipes that need a vendor pattern
   ahPatterns           true: also recipes whose pattern ahPatternPrice(r) finds on the auction house
+  banned               { [spell] = true }: recipes the player left out; never a step (still a way to make a material)
   owned                { [id] = n }: materials you have; a second pass counts them as free where they cover the need
   buffer               true: shop for the 90% buffer (n90, P.spreadBuffer) instead of the expected crafts
   choice(id)           "buy" / "craft": the player's pick for a material that can be made (nil: the cheaper way)
@@ -420,8 +421,14 @@ function P.plan(recipes, o)
       return { e = est, gold = est, est = true }
     end
   end
+  -- recipes the player left out ("not this one"): never a step, still a way to make a material
+  local banned = {}
+  if o.banned then
+    for _, r in ipairs(recipes) do if o.banned[r.spell] then banned[r] = true end end
+  end
   local function best(base)
     local excluded = {}
+    for r in pairs(banned) do excluded[r] = true end
     local res = route(recipes, o, excluded, base)
     if o.oneTime == false then return res end
     local reach = function(r) return r.stall or o.to end
@@ -443,7 +450,7 @@ function P.plan(recipes, o)
           res, improved = alt, true
           break
         end
-        excluded[st.r] = nil
+        if not banned[st.r] then excluded[st.r] = nil end
       end
       if not improved then break end
     end
