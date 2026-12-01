@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.11.7 (2026-12-01)
 - Recipe tooltips (patterns, formulas, plans) now list what the recipe uses, with how many you have, and any tool it needs.
 
 ## v0.11.6 (2026-12-01)
