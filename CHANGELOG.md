@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Recipe tooltips: "Learnable at Enchanting 285   You 267" in one line, instead of a separate "Learnable later by" line with your skill repeated under it.
+
 ## v0.11.3 (2026-11-29)
 - Ctrl+click a recipe in the skill-up planner, the guide window, the recipe browser or the crafting queue to try on what it makes in the dressing room. Shift+click puts its link in chat, now in the planner and guide window too.
 
