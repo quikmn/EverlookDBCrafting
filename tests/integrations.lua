@@ -174,7 +174,7 @@ step("tooltip, recipe item: known by / learnable by / learnable later, and only 
   local lines = tip(recipeItem, false)
   local now = has(lines, "^Learnable by")
   check(now and now:find("Altie", 1, true), "learnable by: " .. table.concat(lines, " / "))
-  local later = has(lines, "^Learnable later by")
+  local later = has(lines, "^Learnable at ")
   check(later and later:find("You", 1, true) and later:find("Lowbie", 1, true), "later: " .. table.concat(lines, " / "))
   check(not has(lines, "^Known by"), "nobody knows it yet")
   check(not has(lines, "^Used in") and not has(lines, "can make this"), "a recipe item gets only the recipe lines")

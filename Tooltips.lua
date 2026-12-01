@@ -303,12 +303,19 @@ function TT.recipeLines(t, id)
   if #info.known > 0 then t:Line("Known by", TT.names(info.known)) end
   if #info.now > 0 then t:Line("Learnable by", TT.names(info.now)) end
   if #info.later > 0 then
-    local names = {}
-    for _, x in ipairs(info.later) do names[#names + 1] = x.name end
-    t:Line("Learnable later by", TT.names(names), { note = "needs " .. r.learn, stale = true })
-    for i = 1, math.min(#info.later, MAX_NAMES) do
-      local x = info.later[i]
-      t:Detail(x.name, ns.profName(r.skill) .. " " .. (x.rank or "?") .. " of " .. r.learn)
+    -- "Learnable at Enchanting 285   You 267": who, and how far they are (one line for one character)
+    local head = "Learnable at " .. ns.profName(r.skill) .. " " .. r.learn
+    if #info.later == 1 then
+      local x = info.later[1]
+      t:Line(head, x.name .. " " .. (x.rank or "?"), { stale = true })
+    else
+      local names = {}
+      for _, x in ipairs(info.later) do names[#names + 1] = x.name end
+      t:Line(head, TT.names(names), { stale = true })
+      for i = 1, math.min(#info.later, MAX_NAMES) do
+        local x = info.later[i]
+        t:Detail(x.name, tostring(x.rank or "?"))
+      end
     end
   end
   if guildOn() and #info.guild > 0 then
