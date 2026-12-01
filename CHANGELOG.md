@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Recipe tooltips (patterns, formulas, plans) now list what the recipe uses, with how many you have, and any tool it needs.
+
 ## v0.11.6 (2026-12-01)
 - Guide: "not this one". Shift+right-click a step when you can't get that recipe, and the route is planned again with other recipes. Skipped recipes are listed under "Left out"; Shift+right-click one there to use it again.
 

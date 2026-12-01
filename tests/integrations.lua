@@ -189,6 +189,8 @@ step("tooltip, recipe item: known by / learnable by / learnable later, and only 
   local later = has(lines, "^Learnable at ")
   check(later and later:find("You", 1, true) and later:find("Lowbie", 1, true), "later: " .. table.concat(lines, " / "))
   check(not has(lines, "^Known by"), "nobody knows it yet")
+  check(has(lines, "^Reagents"), "a recipe item lists what it uses: " .. table.concat(lines, " / "))
+  check(has(lines, "you have %d"), "the reagent lines say how many you have: " .. table.concat(lines, " / "))
   check(not has(lines, "^Used in") and not has(lines, "can make this"), "a recipe item gets only the recipe lines")
   EverlookCraftDB.chars["Player-1-Altie"].profs[TAILORING].known[recipeRow.spell] = true
   lines = tip(recipeItem, false)
