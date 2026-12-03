@@ -671,9 +671,20 @@ step("API: recipe, chance, stock, knownBy; read-only", function()
   check(not pcall(function() EverlookCraftAPI.x = 1 end), "writable")
 end)
 
+step("API v9: professions to plan, yours first; openPlanner opens the planner on one", function()
+  local list = EverlookCraftAPI.professions()
+  check(#list >= 5, "professions listed: " .. #list)
+  local lw
+  for _, p in ipairs(list) do if p.name == "Leatherworking" then lw = p end end
+  check(lw ~= nil and lw.id == 165, "Leatherworking is there, mine or not")
+  EverlookCraftAPI.openPlanner(165)
+  check(ns.app and ns.app:IsShown() and ns.app.current == "planner", "the window shows the planner")
+  ns.app:Close()
+end)
+
 step("API v6: characters, recipesOf, bagsOf (this realm and faction only, copies)", function()
   local api = EverlookCraftAPI
-  eq(api.version, 8, "version")
+  eq(api.version, 9, "version")
   local db = EverlookCraftDB
   local saved = db.chars
   local me = ns.guid()

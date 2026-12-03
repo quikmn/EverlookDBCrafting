@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- The Skill-up planner opens from EverlookDB Auctions too: its new "Level a profession" page has a button for every profession.
+
 ## v0.11.7 (2026-12-01)
 - Recipe tooltips (patterns, formulas, plans) now list what the recipe uses, with how many you have, and any tool it needs.
 
