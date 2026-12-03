@@ -796,15 +796,37 @@ end, { icon = "info" })
 ---------------------------------------------------------------------------------------------------------------------
 -- Commands
 
-app:Command("plan", "plan [profession]", "the Skill-up planner, for a profession", function(rest)
-  rest = U.Trim(rest or ""):lower()
-  if rest ~= "" then
+-- Opens the main window on the Skill-up planner, on a profession (a skill line, or the start of its name) when given.
+-- Returns the window.
+function ns.openPlanner(prof)
+  if type(prof) == "number" and ns.DATA.profs[prof] then
+    O.skill, O.target, O.targetFor = prof, nil, nil
+  elseif type(prof) == "string" and U.Trim(prof) ~= "" then
+    local rest = U.Trim(prof):lower()
     for _, p in ipairs(ns.professionList()) do
       if p.name:lower():sub(1, #rest) == rest then O.skill, O.target, O.targetFor = p.id, nil, nil break end
     end
   end
   app:Open("planner")
   if O.refreshPlanner then O.refreshPlanner() end
+  return app.window
+end
+
+-- The professions the planner can plan, yours first: { { id, name, rank, max (nil when not yours) } }
+function ns.plannerProfessions()
+  local out, mine = {}, {}
+  for _, m in ipairs(myProfs()) do
+    mine[m.id] = true
+    out[#out + 1] = { id = m.id, name = ns.profName(m.id), rank = m.p.rank, max = m.p.max }
+  end
+  for _, p in ipairs(ns.professionList()) do
+    if not mine[p.id] and #(ns.recipes(p.id) or {}) > 0 then out[#out + 1] = { id = p.id, name = p.name } end
+  end
+  return out
+end
+
+app:Command("plan", "plan [profession]", "the Skill-up planner, for a profession", function(rest)
+  ns.openPlanner(rest)
 end, { "planner", "route" })
 
 app:Command("guide", "guide", "open or close the guide window", function()

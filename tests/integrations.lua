@@ -277,7 +277,7 @@ step("guild: a member's lists are put together from their parts; who knows a rec
   eq(who[1], "Anna", "short name")
   local api = EverlookCraftAPI.guildKnows(2963)
   eq(api[1], "Anna", "api.guildKnows")
-  eq(EverlookCraftAPI.version, 8, "api version")
+  eq(EverlookCraftAPI.version, 9, "api version")
   -- v7: every recipe, with how it is learned
   local all = EverlookCraftAPI.allRecipes()
   check(#all > 100, "allRecipes lists the data's recipes: " .. #all)

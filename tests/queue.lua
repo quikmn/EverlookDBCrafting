@@ -313,7 +313,7 @@ end)
 
 step("API v8: queue, count, add, set, keep, remove, missing, listeners; read-only", function()
   local api = EverlookCraftAPI
-  eq(api.version, 8, "version")
+  eq(api.version, 9, "version")
   local heard = 0
   api.onQueue(function() heard = heard + 1 end)
   check(api.queueSet(CLOAK, 3), "set adds")

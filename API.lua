@@ -54,12 +54,16 @@
 --                        { { item, n, vendor (a vendor sells it) } }
 --   api.onQueue(fn)      fn() after the queue changes (an add, a craft, a refill)
 --   api.openQueue()      opens the queue window
+--   api.professions()    (v9) the professions the Skill-up planner can plan, yours first: { { id (skill line), name,
+--                        rank, max (both nil for one you don't have) } }
+--   api.openPlanner(id)  (v9) opens the Skill-up planner on that profession (a skill line; nil: the last one used),
+--                        next to the window it was opened from
 --
 -- Every call reads what is already saved (the queue calls write only the queue): nothing is sent anywhere, and the
 -- tables returned are copies.
 local _, ns = ...
 
-local api = { version = 8 }
+local api = { version = 9 }
 
 function api.recipe(spell)
   local r = type(spell) == "number" and ns.recipeBySpell(spell)
@@ -313,6 +317,20 @@ end
 
 function api.embedFavor(parent)
   if ns.favorWindow and parent then return ns.favorWindow.embed(parent) ~= nil end
+end
+
+function api.professions()
+  local okP, list = pcall(ns.plannerProfessions or function() return {} end)
+  local out = {}
+  for i, p in ipairs(okP and list or {}) do out[i] = { id = p.id, name = p.name, rank = p.rank, max = p.max } end
+  return out
+end
+
+function api.openPlanner(id)
+  if not ns.openPlanner then return end
+  local from = opener()
+  local okO, win = pcall(ns.openPlanner, id)
+  if okO and from and win and from ~= win then pcall(besides, win, from) end
 end
 
 -- Opened from another window (EverlookDB Auctions' main window): next to it, not under it.
