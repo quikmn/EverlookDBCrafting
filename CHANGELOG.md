@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.11.8 (2026-12-03)
 - The Skill-up planner opens from EverlookDB Auctions too: its new "Level a profession" page has a button for every profession.
 
 ## v0.11.7 (2026-12-01)
