@@ -24,12 +24,14 @@ Plans.lua
 Map.lua
 CraftList.lua
 Favor.lua
+Writs.lua
 Browser.lua
 Widgets.lua
 Options.lua
 GuideWindow.lua
 CraftListWindow.lua
 FavorWindow.lua
+WritsWindow.lua
 BrowserWindow.lua
 Tooltips.lua
 ProfessionColors.lua

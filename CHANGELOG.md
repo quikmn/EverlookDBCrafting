@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## Unreleased
+- New: Craftsman's Writs (/ecraft writs, or the Writs button in Merchant's Favor). Pick a goal (Friendly to Exalted, or an amount) and see your standing, the cheapest writs per reputation on the auction house (the writ plus the item it asks for, bought or crafted with a recipe you know), the gold and the days it takes, each writ once a day.
+- "Hand in today" lists the writs in your bags and the ones you're buying, zone by zone, with the customer and a Waypoint button. Writs you've done today are marked.
+- "Send plan to Auctions" puts every writ and item on one shopping list in EverlookDB Auctions.
+- Writ tooltips show the reputation, the customer and the gold per reputation. Customers nobody has found yet and Artisan reputation nobody has reported yet are marked as such.
+
 ## v0.12.1 (2026-12-05)
 - Recipe tooltips that say "Requires Friendly with this faction." now name the faction (Azeroth Commerce Authority for the Alliance, Durotar Supply and Logistics for the Horde) and show where you stand with it.
 

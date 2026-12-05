@@ -65,6 +65,29 @@ function M.zoneName(map)
   return z and z[1] or ("map " .. tostring(map))
 end
 
+-- A waypoint on a spot (uiMapID, x, y in 0-100): TomTom's when installed, else the game's own map pin (followed on
+-- screen). Prints where it is; true when one was set.
+function M.pinAt(map, x, y, label)
+  if not map or map == 0 or not x or not y then
+    ns.print("no known spot for that.")
+    return false
+  end
+  local pinned = false
+  local tt = rawget(_G, "TomTom")
+  if tt and tt.AddWaypoint then
+    pinned = pcall(tt.AddWaypoint, tt, map, x / 100, y / 100, { title = label, from = ns.NAME }) and true or false
+  end
+  if not pinned and C_Map and C_Map.SetUserWaypoint and UiMapPoint
+      and (not C_Map.CanSetUserWaypointOnMap or try(C_Map.CanSetUserWaypointOnMap, map)) then
+    pinned = pcall(function()
+      C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
+      if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+    end)
+  end
+  ns.print(("%s%s, %s %.1f %.1f"):format(pinned and "waypoint: " or "", label or "?", M.zoneName(map), x, y))
+  return pinned
+end
+
 -- Pin an NPC on the world map (followed on screen) and in TomTom, if installed. Prints where it is.
 function M.pin(id)
   local n = npc(id)

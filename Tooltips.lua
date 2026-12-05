@@ -347,6 +347,7 @@ end
 function TT.lines(t, id)
   if not id or not ns.DATA then return end
   if ns.favor and ns.favor.crate(id) then return ns.favor.tipLines(t, id) end
+  if ns.writs and ns.writs.get(id) then return ns.writs.tipLines(t, id) end
   local idx = TT.index()
   if idx.teaches[id] then return TT.recipeLines(t, id) end
   TT.craftedLines(t, id)
@@ -402,6 +403,9 @@ bool("tip.recipe", "tipRecipe", "Recipes: known by and learnable by",
 bool("tip.favor", "tipFavor", "Waylaid Crates: Merchant's Favor and gold per Favor",
   "On a Waylaid Crate: the Favor it gives and what one Favor costs with its cheapest bundle.",
   { "tooltip", "crate", "waylaid", "favor", "merchant's favor" })
+bool("tip.writs", "tipWrits", "Craftsman's Writs: reputation, customer and gold per reputation",
+  "On a Craftsman's Writ: the reputation it gives, who takes it and where, and what one reputation costs with its item.",
+  { "tooltip", "writ", "writs", "craftsman", "reputation" })
 bool("tip.guild", "tipGuild", "Guild members in these lines",
   "Guild members who know the recipe (needs guild sharing, see Guild).", { "tooltip", "guild", "crafter" })
 if Tip and Tip.SolidSetting then Tip:SolidSetting(app, function() return ns.settings() end) end
@@ -421,6 +425,7 @@ app:Section("tooltips", "Tooltips", function(stack)
   app:Widget(stack, "tip.crafted")
   app:Widget(stack, "tip.recipe")
   app:Widget(stack, "tip.favor")
+  app:Widget(stack, "tip.writs")
   app:Widget(stack, "tip.guild")
   app:Widget(stack, "tipdetail")
   if app:GetSetting("tipsolid") then app:Widget(stack, "tipsolid") end
