@@ -451,5 +451,21 @@ step("the window: Re-check and the bulk plan bar, in the window and on the Aucti
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+
+step("recipe tooltip: 'this faction' gets the trade-logistics faction's name", function()
+  local lines = { "Pattern: Nethergeld Cuffs", "Requires Friendly with this faction." }
+  _G.FakeTipTextLeft1 = { GetText = function() return lines[1] end, SetText = function(_, t) lines[1] = t end }
+  _G.FakeTipTextLeft2 = { GetText = function() return lines[2] end, SetText = function(_, t) lines[2] = t end }
+  local tip = { GetName = function() return "FakeTip" end, NumLines = function() return 2 end }
+  check(ns.tooltips.nameFaction(tip, "Alliance"), "changed")
+  check(lines[2]:find("^Requires Friendly with Azeroth Commerce Authority"), lines[2])
+  check(lines[2]:sub(-1) == ".", "ends with a full stop: " .. lines[2])
+  lines[2] = "Requires Friendly with this faction."
+  ns.tooltips.nameFaction(tip, "Horde")
+  check(lines[2]:find("Durotar Supply and Logistics", 1, true), lines[2])
+  lines[2] = "Requires Tailoring (205)"
+  check(not ns.tooltips.nameFaction(tip, "Alliance"), "other lines left alone")
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures
