@@ -31,8 +31,12 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
   ("silk cloth"), see where each reagent comes from, how to learn the recipe and which of your characters know it.
 - **Merchant's Favor** (`/ecraft favor`). Every Waylaid Crate ranked by gold per Favor at today's prices, with a Map
   button to the turn-in NPC and a shopping list for EverlookDB Auctions.
+- **Craftsman's Writs** (`/ecraft writs`). Reputation with the Azeroth Commerce Authority or Durotar Supply and
+  Logistics for the least gold: the cheapest writs per reputation (the writ plus the item it asks for, bought or
+  crafted), how many days to your goal, what to hand in today zone by zone with a waypoint to each customer, and one
+  shopping list for EverlookDB Auctions.
 - **Item tooltips.** How many of your recipes use a material, who of your characters can make an item or knows a
-  recipe, and a Waylaid Crate's Favor. Each part can be turned off.
+  recipe, a Waylaid Crate's Favor and a Craftsman's Writ's reputation and customer. Each part can be turned off.
 - **Guild crafters.** See which recipes your guild mates know, if they run the addon too. Can be turned off.
 - **Buy what the route needs** from an open merchant in two clicks, never more than needed.
 - **Your materials on every character** of your realm count as owned (bags and bank). You can turn this off, or
@@ -52,6 +56,7 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
 | `/ecraft queue` | the crafting queue; also `queue add`, `queue keep`, `queue next`, `queue clear` (see `/ecraft help`) |
 | `/ecraft recipes [words]` | the recipe browser |
 | `/ecraft favor` | Merchant's Favor |
+| `/ecraft writs` | Craftsman's Writs |
 | `/ecraft colors [on \| off]` | the profession window colours |
 | `/ecraft skillcards [on \| off \| move \| reset]` | the skill-up cards: switch them, move them, put them back |
 | `/ecraft help` | all commands |

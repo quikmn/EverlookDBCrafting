@@ -72,13 +72,14 @@ setting("guide.auto", "autoGuide", "Open the guide with the profession window",
   "When you open a profession that has a route, its guide opens too.", { "automatic", "open", "show" })
 
 app:Setting({ key = "windows.scale", type = "number", label = "Window size", min = 0.6, max = 1.6,
-  step = 0.05, fmt = "%.2f", desc = "How big the Crafting list, the recipe browser and the Merchant's Favor windows are.",
+  step = 0.05, fmt = "%.2f", desc = "How big the Crafting list, the recipe browser, the Merchant's Favor and the Craftsman's Writs windows are.",
   keywords = { "scale", "zoom", "size", "list", "browser", "recipes", "favor", "crates", "window" }, default = 1,
   get = function() return S().windowScale end, set = function(v) S().windowScale = v end,
   after = function()
     if ns.listWindow then ns.listWindow.applyScale() end
     if ns.browserWindow then ns.browserWindow.applyScale() end
     if ns.favorWindow then ns.favorWindow.applyScale() end
+    if ns.writsWindow then ns.writsWindow.applyScale() end
   end })
 setting("browser.otherside", "otherSide", "Show the other faction's recipes",
   "The recipe browser also lists recipes only the other faction can learn.", { "faction", "horde", "alliance", "other side" },
@@ -693,6 +694,20 @@ app:Section("favor", "Merchant's Favor", function(stack)
   UI.Note(stack, "A Waylaid Crate lists several bundles; fill it with ONE and hand the Sealed Crate to Marcy Baker (Three Corners, Redridge) or Dokimi (west of the Crossroads) for Merchant's Favor. Its cost here is the crate on the auction house plus the cheapest bundle, each item bought or crafted (a recipe one of your characters knows), whichever is cheaper. Crate turn-ins give no Trade Logistics reputation. Performance Bonus doubles the Favor 5-15% of the time and isn't counted. Artisan crates' Favor isn't known yet.")
 end, { icon = "bag", desc = "Which Waylaid Crate gives the most Merchant's Favor for the least gold, at today's prices." })
 
+app:Section("writs", "Craftsman's Writs", function(stack)
+  UI.Header(stack, "Craftsman's Writs")
+  UI.ButtonRow(stack, {
+    { label = "Open Craftsman's Writs", width = 190, style = "accent", onClick = function() ns.writsWindow.open() end,
+      desc = "Its own window: it stays open when this one closes.",
+      keywords = { "writ", "writs", "craftsman", "reputation", "rep", "trade logistics", "commerce authority", "supply and logistics" } },
+  })
+  UI.Stat(stack, "Your standing", function()
+    local st = ns.writs.status()
+    return ("%s: %s"):format(st.name, ns.writs.STANDINGS[st.standing])
+  end)
+  UI.Note(stack, "A Sealed Writ drops from monsters all over the world and opens into a random Craftsman's Writ of its rank. Hand in the writ and the crafted item it asks for at its customer (you don't need the profession) for Azeroth Commerce Authority or Durotar Supply and Logistics reputation: Journeyman +75, Expert +125, Artisan +200 (no player has reported an Artisan turn-in yet). Each writ once a day. Writs aren't bound, so the plan buys the cheapest ones per reputation on the auction house, with the item bought or crafted (a recipe one of your characters knows), whichever is cheaper.")
+end, { icon = "scroll", desc = "Reputation with your side's trade-logistics faction for the least gold: what to buy, what to hand in today, and where." })
+
 ---------------------------------------------------------------------------------------------------------------------
 -- Characters and stock
 
@@ -790,7 +805,7 @@ app:Section("about", "About", function(stack)
   UI.Note(stack, "WoW Forever client data, classic-db (CMaNGOS, GPL-3.0), Efficient Games' EG Link (CC BY 4.0, changed by EverlookDB) and AllTheThings (MIT, changed by EverlookDB). Prices: EverlookDB Auctions or Auctionator, on your PC.")
   UI.Stat(stack, "Data build", function() return ns.DATA and ns.DATA.build or "?" end)
   UI.Header(stack, "Chat commands")
-  UI.Note(stack, "/ecraft  this window (also /eprof)\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
+  UI.Note(stack, "/ecraft  this window (also /eprof)\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and today's hand-ins\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
 end, { icon = "info" })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -878,6 +893,10 @@ end, { "list", "craft", "craftlist" })
 app:Command("favor", "favor", "Merchant's Favor: Waylaid Crates ranked by gold per Favor", function()
   ns.favorWindow.toggle()
 end, { "crates", "crate", "waylaid" })
+
+app:Command("writs", "writs", "Craftsman's Writs: reputation plan and today's hand-ins", function()
+  ns.writsWindow.toggle()
+end, { "writ", "craftsman" })
 
 app:StatusLines(function()
   local chars, profs = 0, 0
