@@ -207,6 +207,160 @@ step("the tooltip line on a crate", function()
   check(lines[1][2]:find("unknown", 1, true), "unknown Favor said plainly")
 end)
 
+step("re-check: a crate's text read into bundles; what differs from the data", function()
+  local p = F.parseBundles("|cnIQ1:\n- 20 Peacebloom\n- 10 Earthroot|r")
+  eq(#p, 2, "two bundles"); eq(p[1].n, 20, "count"); eq(p[1].name, "Peacebloom", "name"); eq(p[2].name, "Earthroot", "second")
+  eq(#F.parseBundles("Use: Fill it with one of:\nRequires Level 10\n"), 0, "no bundle lines")
+  eq(#F.parseBundles(nil), 0, "nothing loaded")
+  local d = { level = 10, favor = 5, bundles = { { id = PEACE, n = 20 }, { id = SILVER, n = 20 } } }
+  local nameOf = function(id) return ({ [PEACE] = "Peacebloom", [SILVER] = "Silverleaf", [EARTH] = "Earthroot" })[id] end
+  local ch, learned = F.diffLive(d, { level = 10, bundles = { { id = PEACE, n = 20 }, { id = SILVER, n = 20 } } }, nameOf)
+  eq(#ch, 0, "the same: no change"); eq(#learned, 0, "nothing learned")
+  ch = F.diffLive(d, { level = 15, favor = 8, bundles = { { id = PEACE, n = 15 }, { id = EARTH, n = 10 } } }, nameOf)
+  local all = table.concat(ch, "; ")
+  check(all:find("level 15 (was 10)", 1, true), all)
+  check(all:find("Peacebloom 15 (was 20)", 1, true), all)
+  check(all:find("new bundle 10 Earthroot", 1, true), all)
+  check(all:find("no more 20 Silverleaf", 1, true), all)
+  check(all:find("Favor 8 (was 5)", 1, true), all)
+  -- an unknown name: it is said, and no bundle is called gone (it may be the renamed one)
+  ch = F.diffLive(d, { bundles = { { id = PEACE, n = 20 } }, missing = { "20 Frobnitz" } }, nameOf)
+  all = table.concat(ch, "; ")
+  check(all:find("new bundle 20 Frobnitz", 1, true) and not all:find("no more", 1, true), all)
+  ch, learned = F.diffLive({ level = 35, bundles = {} }, { favor = 25 }, nameOf)
+  eq(#ch, 0, "Favor the data didn't know is no change"); check(learned[1]:find("Favor 25", 1, true), "learned")
+end)
+
+step("re-check: the game's values are used where safe", function()
+  local savedPrices = PRICES
+  PRICES = { [PEACE] = 10, [SILVER] = 5, [EARTH] = 30, [MAGE] = 40, [BRIAR] = 50, [HERBS] = 50 }
+  local txt = "Fill:\n- 20 Peacebloom\n- 30 Silverleaf\n- 10 Earthroot\n- 10 Mageroyal\n- 10 Briarthorn"
+  check(F.applyRead(HERBS, 12, txt, "1.60.1.71309"), "read")
+  F.reset()
+  local c = F.crate(HERBS)
+  eq(c.level, 12, "the game's level"); eq(#c.changes, 2, "level and silverleaf: " .. table.concat(c.changes, "; "))
+  eq(c.data.level, 10, "the data's level kept")
+  local res = F.evaluate(c)
+  eq(res.best.id, SILVER, "silverleaf"); eq(res.best.n, 30, "30 from the game"); eq(res.best.cost, 150, "30 x 5c")
+  -- a name no item matches: the data's bundles stay, the change is shown
+  F.applyRead(HERBS, 10, "- 20 Peacebloom\n- 20 Frobnitz Leaf", "1.60.1.71309")
+  F.reset()
+  c = F.crate(HERBS)
+  eq(#c.bundles, 5, "the data's bundles kept")
+  check(table.concat(c.changes, ";"):find("Frobnitz", 1, true), "said")
+  check(F.applyRead(HERBS, 10, "nothing here") == nil, "no bundle lines: not read")
+  EverlookCraftDB.favorLive = {}
+  F.reset()
+  eq(F.crate(HERBS).level, 10, "back to the data")
+  check(F.crate(HERBS).changes == nil, "no changes")
+  PRICES = savedPrices
+end)
+
+step("a turn-in's Favor fills in what the data doesn't know (Artisan crates rank)", function()
+  check(not F.noteTurnIn(12345, 25), "not a crate quest")
+  check(not F.noteTurnIn(91902, 0), "no Favor")
+  check(F.noteTurnIn(91902, 25), "Artisan gathered quest")
+  eq(F.crate(ART_ORE).favor, 25, "Favor seen")
+  check(F.crate(ART_ORE).learned[1]:find("25", 1, true), "learned")
+  check(F.crate(ART_ORE).changes == nil or #F.crate(ART_ORE).changes == 0, "no change: the data didn't know")
+  EverlookCraftDB.favorLive = {}
+  F.reset()
+  eq(F.crate(ART_ORE).favor, nil, "back to unknown")
+end)
+
+step("Re-check in game: items load late, every crate is read, a changed one is marked; the Favor you have", function()
+  local savedItem, savedSpell, savedCur = C_Item, C_Spell.GetSpellDescription, C_CurrencyInfo
+  local names = {}
+  for _, c in ipairs(F.crates()) do for _, b in ipairs(c.bundles) do names[b.id] = ns.itemInfo(b.id) end end
+  local loaded = {}
+  C_Item = {
+    GetItemInfo = function(id)
+      if not loaded[id] then loaded[id] = true; return nil end -- the first ask: not loaded yet
+      local c = F.crate(id)
+      return "Waylaid Crate", nil, 1, 1, c and c.data.level or 0
+    end,
+    GetItemSpell = function(id) return "Stock Crate", 900000 + (id - 248000) end,
+    RequestLoadItemDataByID = function() end,
+  }
+  C_Spell.GetSpellDescription = function(spell)
+    local id = spell - 900000 + 248000
+    local c = F.crate(id)
+    local t = { "Fill:" }
+    for _, b in ipairs(c.data.bundles) do
+      local n = b.n
+      if id == HERBS and b.id == SILVER then n = 25 end -- the game changed this one
+      t[#t + 1] = ("- %d %s"):format(n, names[b.id])
+    end
+    return table.concat(t, "\n")
+  end
+  C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 3402 then return { quantity = 90 } end end }
+  local sum
+  MOCK.timers = {}
+  check(F.recheck(function(s) sum = s end), "started")
+  check(sum == nil and #MOCK.timers == 1, "waits for the items")
+  check(not F.recheck(), "one at a time")
+  local fns = MOCK.timers; MOCK.timers = {}
+  for _, fn in ipairs(fns) do fn() end
+  check(sum, "finished")
+  eq(sum.checked, 30, "every crate read"); eq(#sum.unread, 0, "none left")
+  eq(#sum.changed, 1, "one changed"); eq(sum.changed[1].c.id, HERBS, "herbs")
+  eq(sum.favor, 90, "Favor you have")
+  local text = F.recheckText(sum)
+  check(text:find("1 crate changed in game", 1, true) and text:find("Silverleaf 25 (was 20)", 1, true), text)
+  check(text:find("You have 90 Merchant's Favor", 1, true), text)
+  eq(F.crate(HERBS).bundles[2].n, 25, "the game's count used")
+  eq(EverlookCraftDB.favorCheck.checked, 30, "kept for the window")
+  C_Item, C_Spell.GetSpellDescription, C_CurrencyInfo = savedItem, savedSpell, savedCur
+  EverlookCraftDB.favorLive = {}
+  F.reset()
+end)
+
+step("bulk plan: the cheapest mix for a Favor goal, within what the auction house has", function()
+  local saved = PRICES
+  PRICES = { [PEACE] = 10, [SILVER] = 5, [EARTH] = 30, [MAGE] = 40, [BRIAR] = 50, [HERBS] = 50,
+    [LINEN] = 22, [BOLT] = 120, [FABRICS] = 100 }
+  local rows = { F.evaluate(F.crate(HERBS)), F.evaluate(F.crate(FABRICS)) }
+  eq(rows[1].perFavor, 30, "herbs 150 / 5"); eq(rows[2].perFavor, 98, "fabrics 980 / 10")
+  local none = function() return 0 end
+  local function qty(t) return function(id) return t[id] end end
+  eq(F.plan(rows, 0, { have = none }).crates, 0, "no goal, no plan")
+  -- two herb crates up: then the fabrics crate
+  local plan = F.plan(rows, 12, { have = none, qty = qty({ [HERBS] = 2, [SILVER] = 40 }) })
+  eq(plan.crates, 3, "crates"); eq(plan.favor, 20, "Favor"); eq(plan.gold, 150 * 2 + 980, "gold")
+  eq(plan.picks[1].c.id, HERBS, "most first"); eq(plan.picks[1].n, 2, "two herbs")
+  local buy = {}
+  for _, it in ipairs(plan.buy) do buy[it[1]] = it[2] end
+  eq(buy[HERBS], 2, "2 herb crates"); eq(buy[SILVER], 40, "40 silverleaf"); eq(buy[FABRICS], 1, "the fabrics crate")
+  eq(buy[LINEN], 40, "linen for 20 bolts"); eq(plan.crafts[1][2], 20, "20 bolts to craft")
+  check(plan.short == nil, "goal reached")
+  -- only 30 silverleaf up: the second herb crate takes peacebloom (still cheaper per Favor than fabrics)
+  plan = F.plan(rows, 10, { have = none, qty = qty({ [SILVER] = 30 }) })
+  buy = {}
+  for _, it in ipairs(plan.buy) do buy[it[1]] = it[2] end
+  eq(plan.crates, 2, "two herbs"); eq(buy[SILVER], 20, "20 silverleaf"); eq(buy[PEACE], 20, "then peacebloom")
+  eq(plan.gold, 150 + 250, "gold")
+  -- a crate count: the cheapest crates
+  plan = F.plan(rows, 1, { unit = "crates", have = none })
+  eq(plan.crates, 1, "one crate"); eq(plan.picks[1].c.id, HERBS, "the cheapest total")
+  -- yours first: an owned crate and 15 silverleaf aren't bought (at value unless "my bags free")
+  local owned = { [HERBS] = 1, [SILVER] = 15 }
+  plan = F.plan(rows, 5, { have = function(id) return owned[id] or 0 end })
+  eq(plan.crates, 1, "one"); eq(plan.gold, 150, "at value")
+  eq(#plan.buy, 1, "only silverleaf"); eq(plan.buy[1][1], SILVER, "silverleaf"); eq(plan.buy[1][2], 5, "5 more")
+  plan = F.plan(rows, 5, { have = function(id) return owned[id] or 0 end, bagsFree = true })
+  eq(plan.gold, 25, "free: 5 silverleaf")
+  -- nothing left on the auction house: short, says why
+  plan = F.plan(rows, 100, { have = none, qty = qty({ [HERBS] = 1, [FABRICS] = 0 }) })
+  eq(plan.crates, 1, "only one crate up"); check(plan.short and plan.short:find("no more", 1, true), "short: " .. tostring(plan.short))
+  -- to EverlookDB Auctions as one list
+  sent = nil
+  plan = F.plan(rows, 10, { have = none })
+  check(F.sendPlan(plan), "sent")
+  eq(sent.name, F.PLAN_LIST, "the bulk list")
+  check(not F.sendPlan(F.plan(rows, 0, { have = none })), "no plan, nothing sent")
+  PRICES = saved
+end)
+
 step("/ecraft favor opens the window; the primary sends the picked crate's shopping list", function()
   SlashCmdList.EVERLOOKCRAFT("favor")
   check(EverlookCraftFavor and EverlookCraftFavor:IsShown(), "window not shown")
@@ -270,6 +424,31 @@ step("api (v4): the best crates for EverlookDB Auctions' main window, and openin
   check(EverlookCraftFavor and EverlookCraftFavor:IsShown(), "openFavor opens the Merchant's Favor window")
   EverlookCraftFavor:Hide()
   check(not pcall(function() api.favorBest = nil end), "still read-only")
+end)
+
+step("the window: Re-check and the bulk plan bar, in the window and on the Auctions page", function()
+  local FW = ns.favorWindow
+  FW.open()
+  local v = EverlookCraftFavor.view
+  check(v.recheck and v.goal and v.sendPlan and v.planText, "controls")
+  check(v.planText.text:GetText():find("Type a goal", 1, true), "no goal: " .. tostring(v.planText.text:GetText()))
+  EverlookCraftDB.settings.favorGoal = 20
+  FW.render()
+  check(FW.plan and FW.plan.crates > 0, "a plan")
+  check(v.planText.text:GetText():find("Favor", 1, true), "plan line: " .. v.planText.text:GetText())
+  eq(v.goal:GetText(), "20", "the goal in the box")
+  sent = nil
+  FW.sendPlan()
+  check(sent and sent.name == ns.favor.PLAN_LIST, "plan sent")
+  EverlookCraftDB.settings.favorGoalUnit = "crates"
+  FW.render()
+  check(FW.plan.crates == 20 or (FW.plan.crates > 0 and FW.plan.short), "20 crates, or says why not: " .. FW.plan.crates)
+  EverlookCraftDB.settings.favorGoal, EverlookCraftDB.settings.favorGoalUnit = 0, "favor"
+  FW.render()
+  check(FW.plan == nil, "goal cleared")
+  for _, w in ipairs({ v }) do check(w.status ~= nil, "status") end
+  EverlookCraftFavor:Hide()
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
 print(("%d passed, %d failed"):format(passes, #failures))
