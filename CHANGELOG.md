@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.12.1 (2026-12-05)
 - Recipe tooltips that say "Requires Friendly with this faction." now name the faction (Azeroth Commerce Authority for the Alliance, Durotar Supply and Logistics for the Horde) and show where you stand with it.
 
 ## v0.12.0 (2026-12-05)
