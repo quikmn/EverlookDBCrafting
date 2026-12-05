@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.12.0 (2026-12-05)
 - Merchant's Favor: new "Buy for" bar. Type how much Favor (or how many crates) you want, and it works out the cheapest mix of crates and bundles, within what the auction house has up. "Send plan to Auctions" puts everything on one shopping list in EverlookDB Auctions.
 - Merchant's Favor: new "Re-check" button. It reads every Waylaid Crate from the game as it is now (level and bundles), marks any crate that changed in game and ranks it by the game's values, and reads prices again. The window also shows how much Favor you have.
 - When you turn in a crate, the Favor it really paid is remembered, so crates whose Favor wasn't known yet (Artisan) get ranked too.
