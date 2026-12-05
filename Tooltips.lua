@@ -426,3 +426,48 @@ app:Section("tooltips", "Tooltips", function(stack)
   if app:GetSetting("tipsolid") then app:Widget(stack, "tipsolid") end
   UI.Note(stack, "Tooltip details and the solid background are shared by every EverlookDB addon's tooltip lines. Your characters' names come from this addon's own saved variables on this PC; guild members' names are only kept in memory until you log out.")
 end, { icon = "tooltip", desc = "What this addon adds to item tooltips: materials, crafted items, recipes and Waylaid Crates." })
+
+---------------------------------------------------------------------------------------------------------------------
+-- "Requires Friendly with this faction.": the game leaves the trade-logistics factions unnamed on recipe tooltips
+-- (the Merchant's Favor vendors' patterns). Put the name in, and where you stand with it.
+TT.LOGISTICS = { Alliance = { id = 2586, name = "Azeroth Commerce Authority" },
+                 Horde = { id = 2587, name = "Durotar Supply and Logistics" } }
+
+local function standingText(id)
+  local ok, name, _, standing, low, high, value = pcall(function()
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+      local d = C_Reputation.GetFactionDataByID(id)
+      if d then return d.name, nil, d.reaction, d.currentReactionThreshold, d.nextReactionThreshold, d.currentStanding end
+    end
+    if GetFactionInfoByID then return GetFactionInfoByID(id) end
+  end)
+  if not ok or not standing then return nil end
+  local label = _G["FACTION_STANDING_LABEL" .. standing] or tostring(standing)
+  if high and value and high > low then return ("you: %s %d/%d"):format(label, value - low, high - low) end
+  return "you: " .. label
+end
+
+-- rewrites the line in place; returns true when it changed one (the tests call this with a fake tooltip)
+function TT.nameFaction(tip, faction)
+  local f = TT.LOGISTICS[faction or (UnitFactionGroup and UnitFactionGroup("player")) or ""]
+  local name = tip and tip.GetName and tip:GetName()
+  if not f or not name then return false end
+  for i = 1, (tip.NumLines and tip:NumLines() or 0) do
+    local fs = _G[name .. "TextLeft" .. i]
+    local text = fs and fs:GetText()
+    if text and text:find("with this faction", 1, true) then
+      local s = standingText(f.id)
+      fs:SetText(text:gsub("with this faction%.?", "with " .. f.name .. (s and (" (" .. s .. ")") or "") .. "."))
+      return true
+    end
+  end
+  return false
+end
+
+if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip) pcall(TT.nameFaction, tip) end)
+elseif GameTooltip and GameTooltip.HookScript then
+  for _, t in ipairs({ GameTooltip, ItemRefTooltip }) do
+    if t then t:HookScript("OnTooltipSetItem", function(tip) pcall(TT.nameFaction, tip) end) end
+  end
+end
