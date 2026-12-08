@@ -605,7 +605,7 @@ local TitleBar = {}
 
 function UI.TitleBar(f, opts)
 	opts = opts or {}
-	if f.titleBar then return f.titleBar end
+	if rawget(f, "titleBar") then return rawget(f, "titleBar") end
 	local T = ThemeOf(f)
 	local bar = CreateFrame("Frame", nil, f)
 	for k, fn in pairs(TitleBar) do bar[k] = fn end
@@ -692,7 +692,7 @@ function UI.TitleBar(f, opts)
 		bar.hover = hover
 	end
 	f.titleBar = bar
-	if type(f.title) ~= "table" then f.title = title end
+	if type(rawget(f, "title")) ~= "table" then f.title = title end
 	bar:SetScript("OnSizeChanged", function(self) self:Layout() end)
 	bar:SetScript("OnShow", function(self) self:Layout() end)
 	bar:Layout()
@@ -3602,7 +3602,7 @@ function App:CreateSearch(f, width, parent)
 	local function update()
 		local empty = (box:GetText() or "") == ""
 		hint:SetShown(empty)
-		keyHint:SetShown(empty and not box:HasFocus())
+		keyHint:SetShown(empty and not box:HasFocus() and (box:GetWidth() or 0) >= 180) -- a narrow box: the hint alone
 		clear:SetShown(not empty)
 	end
 	box.UpdateHint = update
@@ -3900,7 +3900,7 @@ function App:CreateWindow()
 	W = math.floor((f:GetWidth() or W) + 0.5) -- a size the player gave it last time
 	WindowChrome(f, T)
 	-- the title bar (EverlookUI 23): the addon's icon and name, close; the tagline when you point at the name
-	local bar = UI.TitleBar(f, { app = self, title = self.name, tip = spec.tagline })
+	local bar = UI.TitleBar(f, { app = self, title = self.name, tip = spec.tagline, sub = sidebar and spec.subtitle or nil })
 	f.appIcon, f.logo = bar.iconFrame, bar.title
 	f.tagline = spec.tagline
 	f.nameHandle = bar.hover
@@ -4365,7 +4365,9 @@ function App:UpdatePageHeader()
 	f.pageDesc:SetShown(s ~= nil and s.desc ~= nil and s.desc ~= "")
 	local off = f.headerOffset or 0
 	local textH = off + 20 + 22 + ((s and s.desc and s.desc ~= "") and (6 + math.ceil(f.pageDesc:GetStringHeight() or 12)) or 0) + 14
-	local top = math.max(HEADER_H + off, textH, ph > 0 and (off + 20 + ph + 12) or 0)
+	-- a page without a description takes only the room its title needs (EverlookUI 23)
+	local hasDesc = s and s.desc and s.desc ~= ""
+	local top = math.max(hasDesc and (HEADER_H + off) or 0, textH, ph > 0 and (off + 20 + ph + 12) or 0)
 	if top ~= f.headerTop then
 		f.headerTop = top
 		f.content:ClearAllPoints()
