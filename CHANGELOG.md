@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.19.2 (2026-12-08)
 - Skill-up guide: finished steps are now all grey. Before, a done step could still show in green or orange, which looked like the step you were on.
 
 ## v0.19.1 (2026-12-08)
