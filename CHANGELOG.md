@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.13.1 (2026-12-08)
 - Skill-up guide: when you scroll the list, the section you're in keeps its title at the top (Shopping list, In your bags, Steps), and a thin scrollbar shows where you are.
 
 ## v0.13.0 (2026-12-05)
