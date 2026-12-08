@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Skill-up guide: every step says the skill it takes you from and to, and how many to craft, like "185–215 Elixir of Agility, craft ~27x".
+
 ## v0.13.1 (2026-12-08)
 - Skill-up guide: when you scroll the list, the section you're in keeps its title at the top (Shopping list, In your bags, Steps), and a thin scrollbar shows where you are.
 
