@@ -464,34 +464,19 @@ local function makeFrame()
     G.render()
   end)
   UI.WindowChrome(f, T)
-  UI.CloseButton(f, T)
-
-  f.icon = f:CreateTexture(nil, "ARTWORK")
-  f.icon:SetSize(16, 16)
-  f.icon:SetPoint("TOPLEFT", PAD + 2, -16)
-  if UI.SetIcon(f.icon, "hammer") then f.icon:SetVertexColor(rgba(T.accent)) end
-  f.title = text(f, T.fontTitle + 1, T.text)
-  f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
-  f.title:SetPoint("RIGHT", -70, 0)
-  f.gear = CreateFrame("Button", nil, f)
-  f.gear:SetSize(24, 24)
-  f.gear:SetPoint("TOPRIGHT", -36, -10)
-  f.gear.icon = f.gear:CreateTexture(nil, "ARTWORK")
-  f.gear.icon:SetSize(13, 13)
-  f.gear.icon:SetPoint("CENTER")
-  UI.SetIcon(f.gear.icon, "gear")
-  f.gear.icon:SetVertexColor(rgba(T.muted))
-  f.gear:SetScript("OnClick", function() ns.app:Open("planner") end)
-  UI.Tooltip(f.gear, "Planner", "The route, its costs and the guide's settings.")
+  -- the title bar: the guide's name, the gear to the planner, close
+  UI.TitleBar(f, { title = "Skill-up guide", icon = "hammer", onGear = function() ns.app:Open("planner") end,
+    gearTip = "Planner", gearDesc = "The route, its costs and the guide's settings." })
+  f.gear = f.eluiGear
   f.sub = text(f, T.fontSmall + 1, T.muted)
-  f.sub:SetPoint("TOPLEFT", PAD + 2, -40)
+  f.sub:SetPoint("TOPLEFT", PAD + 2, -34)
   f.sub:SetPoint("RIGHT", -PAD, 0)
   f.bar = ns.widgets.SkillBar(f, W - 2 * PAD - 4, T, 8)
-  f.bar:SetPoint("TOPLEFT", PAD + 2, -58)
+  f.bar:SetPoint("TOPLEFT", PAD + 2, -52)
 
   -- the current step card
   f.card = CreateFrame("Frame", nil, f)
-  f.card:SetPoint("TOPLEFT", PAD, -86)
+  f.card:SetPoint("TOPLEFT", PAD, -80)
   f.card:SetPoint("RIGHT", -PAD, 0)
   f.card:SetHeight(92)
   f.card.fill, f.card.edge = U.RoundBox(f.card, 6, T.card, T.divider)
@@ -516,7 +501,7 @@ local function makeFrame()
   f.card.left:SetPoint("RIGHT", f.card.go, "LEFT", -8, 0)
 
   f.list = CreateFrame("Frame", nil, f)
-  f.list:SetPoint("TOPLEFT", PAD, -188)
+  f.list:SetPoint("TOPLEFT", PAD, -182)
   f.list:SetPoint("RIGHT", -PAD, 0)
   f.rows = {}
   f.track = f:CreateTexture(nil, "ARTWORK")
@@ -547,7 +532,7 @@ local function makeFrame()
   -- no route yet: one button to the planner
   f.plan = UI.Button(f, "Plan a profession", function() ns.openPlanner() end, 150, "accent")
   f.plan:SetHeight(22)
-  f.plan:SetPoint("TOPLEFT", PAD + 2, -66)
+  f.plan:SetPoint("TOPLEFT", PAD + 2, -60)
   UI.Tooltip(f.plan, "Plan a profession", "Opens the planner: pick a profession and a target, and the guide walks the cheapest route.")
   f.plan:Hide()
 
@@ -593,18 +578,18 @@ function G.render()
   if not f or not f:IsShown() then return end
   local rt = route()
   if not rt then
-    f.title:SetText("Skill-up guide")
+    f.titleBar:SetTitle("Skill-up guide")
     f.sub:SetText("No route yet. Plan one and this guide walks it with you.")
     f.card:Hide()
     for _, r in ipairs(f.rows) do r:Hide() end
     f.queue:SetUsable(false)
     f.plan:Show()
-    f:SetHeight(140)
+    f:SetHeight(134)
     return
   end
   f.plan:Hide()
   local skillNow = ns.plans.skillNow(rt.skill)
-  f.title:SetText(ns.profName(rt.skill) .. " guide")
+  f.titleBar:SetTitle(ns.profName(rt.skill) .. " guide")
   local ci, cst = ns.plans.currentStep(rt, skillNow)
   f.sub:SetText(("Skill %s / %d  \194\183  %s"):format(skillNow or "?", rt.to,
     ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!")))
@@ -635,7 +620,7 @@ function G.render()
   local maxOff = #rows - max
   if maxOff > 0 then maxOff = maxOff + 1 end
   G.offset = math.max(0, math.min(G.offset, maxOff))
-  local top = cst and -188 or -86
+  local top = cst and -182 or -80
   f.list:ClearAllPoints()
   f.list:SetPoint("TOPLEFT", PAD, top)
   f.list:SetPoint("RIGHT", -PAD, 0)

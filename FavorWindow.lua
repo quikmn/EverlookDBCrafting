@@ -300,11 +300,11 @@ end
 local function make()
   if f then return f end
   f = ns.widgets.Window({ name = "EverlookCraftFavor", posKey = "favor", title = "Merchant's Favor", icon = "bag",
-    width = 780, height = 630, minWidth = 760, minHeight = 410, point = "CENTER", x = 220, y = 20, top = 160,
+    width = 780, height = 630, minWidth = 760, minHeight = 410, point = "CENTER", x = 220, y = 20, top = 154, settings = "favor",
     hint = "Hover a crate for every bundle. Fill it with one of them." })
   T = f.T
   local v = { host = f, sub = f.sub, hint = f.hint }
-  buildControls(v, f, -62, f.body)
+  buildControls(v, f, -ns.widgets.HEAD, f.body)
   v.primary = f:SetPrimary("Add to shopping list", function() FW.primary() end, 190)
   f.view, f.list = v, v.list
   return f

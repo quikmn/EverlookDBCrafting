@@ -38,6 +38,7 @@ function W.Tiles(parent, n, width, T)
   end
   for _, t in ipairs(f.tiles) do
     t:EnableMouse(true)
+    UI.DragHandle(t) -- a tile has nothing to click: dragging it moves the window
     t:SetScript("OnEnter", function(self)
       if not self.tip then return end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -159,8 +160,11 @@ local function savePos(f)
   d.windows[f.posKey] = { p, rp, x, y, math.floor(f:GetWidth() + 0.5), math.floor(f:GetHeight() + 0.5) }
 end
 
--- W.Window{ name, posKey, title, icon, width, height, minWidth, minHeight, hint, top } -> f with f.T, f.title, f.sub,
--- f.body (the area between header and footer), f.footer, f.hint and f:SetPrimary(label, onClick, width)
+-- W.Window{ name, posKey, title, icon, width, height, minWidth, minHeight, hint, top, settings } -> f with f.T,
+-- f.titleBar (the title bar: name and icon, the gear when `settings` names a section of the main window, close),
+-- f.sub (a muted line under the bar), f.body (the area between header and footer; `top` px from the window's top,
+-- default W.HEAD), f.footer, f.hint and f:SetPrimary(label, onClick, width)
+W.HEAD = (UI.TITLEBAR_H or 28) + 28 -- the title bar, then the muted line
 function W.Window(o)
   local T = W.theme()
   local f = CreateFrame("Frame", o.name, UIParent)
@@ -178,17 +182,14 @@ function W.Window(o)
   f:SetScript("OnDragStart", function(self) self:StartMoving() end)
   f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePos(self) end)
   UI.WindowChrome(f, T)
-  f.close = UI.CloseButton(f, T)
+  local section = o.settings
+  UI.TitleBar(f, { title = o.title or "", icon = o.icon or "hammer",
+    onGear = section and function() if ns.app then ns.app:Open(section) end end,
+    gearTip = "Settings", gearDesc = section and "This window's settings in the main window." or nil })
+  f.close = f.eluiClose
 
-  f.icon = W.LineIcon(f, o.icon or "hammer", 16, T.accent)
-  f.icon:SetPoint("TOPLEFT", 18, -18)
-  f.title = UI.Text(f, T.fontTitle + 2, T.text)
-  f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
-  f.title:SetPoint("RIGHT", f, "RIGHT", -48, 0)
-  f.title:SetWordWrap(false)
-  f.title:SetText(o.title or "")
   f.sub = UI.Text(f, T.fontSmall + 1, T.muted)
-  f.sub:SetPoint("TOPLEFT", 18, -40)
+  f.sub:SetPoint("TOPLEFT", 18, -((UI.TITLEBAR_H or 28) + 8))
   f.sub:SetPoint("RIGHT", f, "RIGHT", -18, 0)
   f.sub:SetWordWrap(false)
 
@@ -207,7 +208,7 @@ function W.Window(o)
   f.hint:SetText(o.hint or "")
 
   f.body = CreateFrame("Frame", nil, f)
-  f.body:SetPoint("TOPLEFT", 16, -(o.top or 62))
+  f.body:SetPoint("TOPLEFT", 16, -(o.top or W.HEAD))
   f.body:SetPoint("BOTTOMRIGHT", -16, 46 + 10)
 
   function f:SetPrimary(label, onClick, width)

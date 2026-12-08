@@ -371,13 +371,29 @@ step("slash: list add, list, recipes with a search; both windows build and show"
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("every Crafting window has the title bar: name, close, the gear where it has settings", function()
+  ns.browserWindow.open(); ns.listWindow.open(); ns.favorWindow.open(); ns.writsWindow.open(); ns.guide.open()
+  for _, w in ipairs({ EverlookCraftBrowser, EverlookCraftList, EverlookCraftFavor, EverlookCraftWrits, EverlookCraftGuide }) do
+    local name = w:GetName()
+    check(w.titleBar, name .. ": no title bar")
+    check(w.eluiClose and w.eluiClose:GetParent() == w.titleBar, name .. ": close is not in the title bar")
+    check(w.title == w.titleBar.title, name .. ": the name is not in the title bar")
+    check((w.title:GetText() or "") ~= "", name .. ": empty name")
+  end
+  check(EverlookCraftGuide.eluiGear and EverlookCraftFavor.eluiGear and EverlookCraftBrowser.eluiGear, "gear")
+  check(not EverlookCraftList.eluiGear and not EverlookCraftWrits.eluiGear, "no gear without settings")
+  for _, w in ipairs({ EverlookCraftBrowser, EverlookCraftList, EverlookCraftFavor, EverlookCraftWrits, EverlookCraftGuide }) do w:Hide() end
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("the settings window: search box top centre, one page each for recipes and the list", function()
   SlashCmdList.EVERLOOKCRAFT("")
   local f = ns.app.window
   check(f and f:IsShown(), "window")
   check(f.topBar and f.searchBox:GetParent() == f.topBar, "search box not in the top bar")
+  check(f.titleBar and f.topBar:GetParent() == f.titleBar, "the top bar sits in the title bar")
   local p = { f.searchBox:GetPoint(1) }
-  eq(p[1], "TOP", "search box anchored top centre")
+  eq(p[1], "CENTER", "search box centred in the title bar")
   check(ns.app.sections.recipes and ns.app.sections.list, "pages")
   ns.app:Open("recipes")
   ns.app:Open("list")

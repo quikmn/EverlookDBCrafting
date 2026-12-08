@@ -378,7 +378,7 @@ end
 local function make()
   if f then return f end
   f = ns.widgets.Window({ name = "EverlookCraftBrowser", posKey = "browser", title = "Recipes", icon = "book",
-    width = 860, height = 600, minWidth = 760, minHeight = 420, point = "CENTER", x = 120, y = 20,
+    width = 860, height = 600, minWidth = 760, minHeight = 420, point = "CENTER", x = 120, y = 20, settings = "recipes",
     hint = "Right-click: favourite. Shift-click: link in chat. ~ marks an estimated learn skill." })
   T = f.T
 
@@ -499,7 +499,7 @@ function BW.render()
   if not f or not f:IsShown() then return end
   local skill = BW.selectedSkill()
   local rank = ns.plans.skillNow(skill)
-  f.title:SetText(("Recipes: %s"):format(ns.profName(skill)))
+  f.titleBar:SetTitle(("Recipes: %s"):format(ns.profName(skill)))
   f.sub:SetText(rank and ("Your skill %d. Every recipe, learned or not, with where its reagents come from."):format(rank)
     or "Every recipe, learned or not, with where its reagents come from and how to learn it.")
   for _, b in ipairs(f.profs) do
