@@ -7,7 +7,7 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
   155 to be safe"). A Map button shows the nearest trainer or vendor.
 - **One shopping list.** Every material and pattern the route needs: how many you have on your characters, how many
   you need, what the rest costs and where to get it (auction house, the nearest vendor, or make it yourself). It
-  ticks off as things land in your bags. Send it to an EverlookDB Auctions or Auctionator shopping list in one click,
+  ticks off as things land in your bags. Add to shopping list puts it on an EverlookDB Auctions or Auctionator shopping list in one click,
   or buy the vendor part at an open merchant.
 - **Every step gives its skill-ups.** Only recipes you know or can learn now for your faction are used: no dungeon,
   drop or quest recipes, and a reputation vendor's pattern only once you have the standing. Optionally add patterns
@@ -50,7 +50,8 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
 
 | Command | What it does |
 |---|---|
-| `/ecraft` | the settings window; the search box finds any setting |
+| `/ecraft` | the skill-up guide, or the planner when you have no route yet |
+| `/ecraft options` | the window with the planner and every setting (also the gear in the guide) |
 | `/ecraft plan [profession]` | the planner, e.g. `/ecraft plan tailoring` |
 | `/ecraft guide` | open or close the guide |
 | `/ecraft queue` | the crafting queue; also `queue add`, `queue keep`, `queue next`, `queue clear` (see `/ecraft help`) |

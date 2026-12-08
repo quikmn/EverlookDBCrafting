@@ -727,11 +727,28 @@ step("API v6: characters, recipesOf, bagsOf (this realm and faction only, copies
   if not ok then error(err, 0) end
 end)
 
-step("slash: bare opens the window, help lists plan and guide, status, a typo suggests", function()
+step("slash: bare opens the guide (the planner without a route), help lists plan and guide, status, a typo suggests", function()
+  local function guideShown() return EverlookCraftGuide and EverlookCraftGuide:IsShown() end
+  local skill = ns.guide.skill or EverlookCraftChar.lastSkill
+  local routes, saved = EverlookCraftChar.routes, skill and EverlookCraftChar.routes[skill]
+  -- no route: the planner
+  EverlookCraftChar.routes = {}
   SlashCmdList.EVERLOOKCRAFT("")
-  check(ns.app:IsShown(), "window not open")
+  check(ns.app:IsShown() and ns.app.current == "planner", "planner not open")
+  check(not guideShown(), "guide opened without a route")
   SlashCmdList.EVERLOOKCRAFT("")
   check(not ns.app:IsShown(), "window not closed")
+  EverlookCraftChar.routes = routes
+  -- a saved route: the guide
+  if saved then
+    SlashCmdList.EVERLOOKCRAFT("")
+    check(guideShown() and not ns.app:IsShown(), "guide not open")
+    SlashCmdList.EVERLOOKCRAFT("")
+    check(not guideShown(), "guide not closed")
+  end
+  SlashCmdList.EVERLOOKCRAFT("options")
+  check(ns.app:IsShown(), "options: the settings window")
+  ns.app:Close()
   MOCK.log = {}
   SlashCmdList.EVERLOOKCRAFT("help")
   local all = table.concat(MOCK.log, "\n")

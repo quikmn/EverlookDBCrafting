@@ -1,4 +1,4 @@
--- The main window (/ecraft): the Skill-Up planner, your characters and their stock, where prices come from, the
+-- The main window (/ecraft options; a bare /ecraft opens the guide): the Skill-Up planner, your characters and their stock, where prices come from, the
 -- guide's settings and the data's sources, on EverlookUI's settings window (search box at the top finds any setting).
 -- Chat commands follow the one pattern of every EverlookDB addon (EverlookUI COMMANDS.md).
 local ADDON, ns = ...
@@ -12,6 +12,7 @@ local app = UI:NewApp({
   addon = ADDON,
   slash = ns.SLASH,
   aliases = { "/eprof" },
+  windowDesc = "the skill-up guide (the planner when you have no route yet); /ecraft options opens this window",
   tagline = "Skill-up routes at today's prices, a live guide, and your materials on every character.",
   accent = ns.ACCENT,
   searchTop = true,
@@ -813,7 +814,7 @@ app:Section("about", "About", function(stack)
   UI.Note(stack, "WoW Forever client data, classic-db (CMaNGOS, GPL-3.0), Efficient Games' EG Link (CC BY 4.0, changed by EverlookDB) and AllTheThings (MIT, changed by EverlookDB). Prices: EverlookDB Auctions or Auctionator, on your PC.")
   UI.Stat(stack, "Data build", function() return ns.DATA and ns.DATA.build or "?" end)
   UI.Header(stack, "Chat commands")
-  UI.Note(stack, "/ecraft  this window (also /eprof)\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and today's hand-ins\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
+  UI.Note(stack, "/ecraft  the skill-up guide, or the planner when you have no route (also /eprof)\n/ecraft options  this window\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and today's hand-ins\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
 end, { icon = "info" })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -846,6 +847,17 @@ function ns.plannerProfessions()
     if not mine[p.id] and #(ns.recipes(p.id) or {}) > 0 then out[#out + 1] = { id = p.id, name = p.name } end
   end
   return out
+end
+
+-- A bare /ecraft opens what you use: the skill-up guide when a route is saved, else the planner. The guide's gear
+-- (and /ecraft options) opens this window with every setting.
+function app:Toggle()
+  if self:IsShown() then self:Close() return end
+  local g = ns.guide
+  if g and g.frame and g.frame:IsShown() then g.frame:Hide() return end
+  local skill = (g and g.skill) or (EverlookCraftChar and EverlookCraftChar.lastSkill)
+  if g and skill and ns.plans.saved(skill) then g.open(skill) return end
+  ns.openPlanner()
 end
 
 app:Command("plan", "plan [profession]", "the Skill-up planner, for a profession", function(rest)

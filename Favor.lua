@@ -284,7 +284,7 @@ function F.sendList(listName, items, retry)
   if not F.auctionsCanShop() then return false, "EverlookDB Auctions (version with shopping lists) isn't installed." end
   local ok, done, why = pcall(api.addShoppingList, listName, items)
   if not ok then return false, "EverlookDB Auctions refused the list." end
-  if done then return true, ("%d items are on the shopping list \"%s\" in EverlookDB Auctions."):format(#items, listName) end
+  if done then return true, ns.shoppingSaid(#items, listName) end
   -- the game hasn't loaded every item's name yet (a crate you've never had): ask for them and try again shortly
   if why == "loading" and (retry or 0) < 5 and C_Timer and C_Timer.After then
     for _, it in ipairs(items) do

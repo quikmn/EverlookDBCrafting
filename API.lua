@@ -22,7 +22,7 @@
 --                        perFavorText ("~1s 20c per Favor"), fill ("fill: 20 Peacebloom, auction house") } }; only
 --                        ranked crates (ones with a price and a known Favor)
 --   api.openFavor()      (v4) opens the Merchant's Favor window
---   api.embedFavor(parent) (v5) shows the whole Merchant's Favor list (filters, crates, "Send missing to Auctions")
+--   api.embedFavor(parent) (v5) shows the whole Merchant's Favor list (filters, crates, "Add to shopping list")
 --                        inside parent: EverlookDB Auctions' main window has it as its Merchant's Favor page
 --   api.characters()     (v6) your characters who can trade with this one (this realm or a connected one, the same
 --                        faction) and know recipes: { { key (the character's GUID, as this addon keys them), name,

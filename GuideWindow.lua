@@ -3,7 +3,7 @@
 -- shopping list (every material: have / need on your characters, its cost, auction house, vendor with Map or Buy at
 -- an open merchant, or make it; the patterns to learn), what the crafts take from your bags (shrinks as you craft),
 -- and every step with the rank trainings and tools. A section ticks green when it is done; right-click a step to mark
--- it done or not. "Send to auction house" puts the auction house part on a shopping list there. "Queue next steps"
+-- it done or not. "Add to shopping list" puts the auction house part on a shopping list there. "Queue next steps"
 -- puts the current step and the two after it in the crafting queue (as many crafts as each still takes), so Craft
 -- next in the profession window walks the route.
 -- Crafting stays with the game: "Show recipe" selects the step's recipe in your profession window.
@@ -134,7 +134,7 @@ function G.send()
   local items = ns.plans.auctionItems(ns.plans.shopping(rt, ns.plans.skillNow(rt.skill)))
   local name = ns.profName(rt.skill) .. " skill-up"
   local function said(ok, msg)
-    if ok then ns.print(("%d materials are on the shopping list \"%s\" in %s."):format(#items, name, msg))
+    if ok then ns.print(ns.shoppingSaid(#items, name, msg))
     else ns.print("couldn't send the list: " .. tostring(msg)) end
   end
   local ok, msg = ns.craftList.sendList(name, items, said)
@@ -533,16 +533,23 @@ local function makeFrame()
   f.hint:SetPoint("RIGHT", -PAD, 0)
   f.hint:SetText("Right-click a step: done / not done. Shift+right-click: find another recipe.")
   -- what is left to buy at the auction house, as a shopping list there (EverlookDB Auctions, else Auctionator)
-  f.send = UI.Button(f, "Send to auction house", function() G.send() end, 146)
+  f.send = UI.Button(f, "Add to shopping list", function() G.send() end, 146)
   f.send:SetHeight(20)
   U.SetFont(f.send.label, T.fontSmall)
   f.send:SetPoint("BOTTOMRIGHT", -PAD, 8)
-  UI.Tooltip(f.send, "Send to auction house", "Puts what the route still needs from the auction house on a shopping list in EverlookDB Auctions (else Auctionator), with the amounts.")
+  UI.Tooltip(f.send, "Add to shopping list", "Puts what the route still needs from the auction house on a shopping list in EverlookDB Auctions (else Auctionator), with the amounts.")
   f.queue = UI.Button(f, "Queue next steps", function() G.queueNext(3) end, 124)
   f.queue:SetHeight(20)
   U.SetFont(f.queue.label, T.fontSmall)
   f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0)
   UI.Tooltip(f.queue, "Queue next steps", "Puts this step and the next two in your crafting queue, with the crafts each still takes. Then Craft next in your profession window crafts them, one click at a time.")
+
+  -- no route yet: one button to the planner
+  f.plan = UI.Button(f, "Plan a profession", function() ns.openPlanner() end, 150, "accent")
+  f.plan:SetHeight(22)
+  f.plan:SetPoint("TOPLEFT", PAD + 2, -66)
+  UI.Tooltip(f.plan, "Plan a profession", "Opens the planner: pick a profession and a target, and the guide walks the cheapest route.")
+  f.plan:Hide()
 
   UI.CloseOnEscape(f)
   local pos = EverlookCraftDB and EverlookCraftDB.guidePos
@@ -587,13 +594,15 @@ function G.render()
   local rt = route()
   if not rt then
     f.title:SetText("Skill-up guide")
-    f.sub:SetText("No route yet: /ecraft plan")
+    f.sub:SetText("No route yet. Plan one and this guide walks it with you.")
     f.card:Hide()
     for _, r in ipairs(f.rows) do r:Hide() end
     f.queue:SetUsable(false)
-    f:SetHeight(120)
+    f.plan:Show()
+    f:SetHeight(140)
     return
   end
+  f.plan:Hide()
   local skillNow = ns.plans.skillNow(rt.skill)
   f.title:SetText(ns.profName(rt.skill) .. " guide")
   local ci, cst = ns.plans.currentStep(rt, skillNow)
