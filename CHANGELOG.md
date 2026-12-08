@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.19.1 (2026-12-08)
 - A picture at the top of the planner and of the Crafting page in the EverlookDB window (/edb): a smith at the forge at night.
 
 ## v0.19.0 (2026-12-08)
