@@ -684,7 +684,7 @@ end)
 
 step("API v6: characters, recipesOf, bagsOf (this realm and faction only, copies)", function()
   local api = EverlookCraftAPI
-  eq(api.version, 9, "version")
+  eq(api.version, 10, "version")
   local db = EverlookCraftDB
   local saved = db.chars
   local me = ns.guid()
@@ -789,7 +789,7 @@ step("the planner page and the guide window build and show a route", function()
   G.render()
   if #all > 6 then
     eq(G.view[1].kind, "head", "the section heading stays on top when scrolled")
-    check(EverlookCraftGuide.thumb:IsShown(), "no scrollbar with more rows than fit")
+    check(EverlookCraftGuide.track:IsShown() and EverlookCraftGuide.track.thumb, "no scrollbar with more rows than fit")
   end
   G.offset = 9999; G.render()
   local function key(r) return r.kind .. ":" .. tostring(r.i or r.id or r.text or r.skipped) end

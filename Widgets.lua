@@ -252,14 +252,36 @@ function W.Window(o)
 end
 
 -- A scrolling list of same-height rows that only builds the rows it shows. build(list, i) -> row;
--- paint(row, item, index). list:SetItems(items), list:Render(). The wheel scrolls; a slim bar shows where you are.
+-- paint(row, item, index). list:SetItems(items), list:Render(). The wheel scrolls; the shared EverlookUI scroll bar on
+-- the right shows where you are: drag its thumb, or click above or below it to jump a page.
 function W.VList(parent, T, rowH, build, paint, gap, emptyText)
   local v = CreateFrame("Frame", nil, parent)
   v.rows, v.items, v.offset, v.gap = {}, {}, 0, gap or 2
   v:EnableMouseWheel(true)
-  v.bar = U.Round(v, 2, "ARTWORK")
-  v.bar:SetWidth(4)
-  v.bar:SetVertexColor(T.muted[1], T.muted[2], T.muted[3], 0.45)
+  v.eluiTheme = v.eluiTheme or T
+  local barW = UI.SCROLLBAR_W or 12
+  if UI.ScrollBar then
+    v.bar = UI.ScrollBar(v, {
+      state = function()
+        local n = v:Visible()
+        local m = math.max(0, #v.items - n)
+        return v.offset, m, #v.items > 0 and n / #v.items or 1
+      end,
+      set = function(pos)
+        local o = math.floor((tonumber(pos) or 0) + 0.5)
+        if o ~= v.offset then v.offset = o; v:Render() else v.bar:Update() end
+      end,
+      page = function() return math.max(1, v:Visible() - 1) end,
+    })
+    v.bar:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, 0)
+    v.bar:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", 0, 0)
+  else
+    -- an older EverlookUI: a bar that only shows where you are
+    v.bar = U.Round(v, 2, "ARTWORK")
+    v.bar:SetWidth(4)
+    v.bar:SetVertexColor(T.muted[1], T.muted[2], T.muted[3], 0.45)
+    barW = 6
+  end
   v.bar:Hide()
   v.empty = UI.Text(v, T.font, T.muted)
   v.empty:SetPoint("TOPLEFT", 6, -8)
@@ -284,7 +306,7 @@ function W.VList(parent, T, rowH, build, paint, gap, emptyText)
       if row then
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -(i - 1) * (rowH + self.gap))
-        row:SetPoint("RIGHT", self, "RIGHT", scrolls and -10 or 0, 0)
+        row:SetPoint("RIGHT", self, "RIGHT", scrolls and -(barW + 4) or 0, 0)
         if item ~= nil then
           row.item = item
           paint(row, item, i + self.offset)
@@ -298,7 +320,9 @@ function W.VList(parent, T, rowH, build, paint, gap, emptyText)
     for i = n + 1, #self.rows do self.rows[i].item = nil; self.rows[i]:Hide() end
     if self.emptyFn then self.empty:SetText(self.emptyFn()) end
     self.empty:SetShown(#items == 0)
-    if scrolls then
+    if self.bar.Update then
+      self.bar:Update()
+    elseif scrolls then
       local h = self:GetHeight()
       local bh = math.max(24, h * n / #items)
       self.bar:SetHeight(bh)
@@ -326,6 +350,42 @@ function W.VList(parent, T, rowH, build, paint, gap, emptyText)
   end)
   v:SetScript("OnSizeChanged", function(self) self:Render() end)
   return v
+end
+
+-- A search box like EverlookUI's (a search icon, a muted hint while empty, an x to clear it): onChange(text) after
+-- each change; Escape clears it first, then leaves the box.
+function W.SearchBox(parent, T, width, hint, onChange)
+  local box = UI.EditBox(parent, width, 26)
+  box:SetTextInsets(26, 24, 0, 0)
+  box:SetMaxLetters(60)
+  box.icon = W.LineIcon(box, "search", 12, T.muted, "OVERLAY")
+  box.icon:SetPoint("LEFT", 9, 0)
+  box.hintText = UI.Text(box, T.font, T.muted)
+  box.hintText:SetPoint("LEFT", 26, 0)
+  box.hintText:SetPoint("RIGHT", box, "RIGHT", -24, 0)
+  box.hintText:SetWordWrap(false)
+  box.hintText:SetText(hint or "Search")
+  box.clear = CreateFrame("Button", nil, box)
+  box.clear:SetSize(22, 22)
+  box.clear:SetPoint("RIGHT", -2, 0)
+  box.clear.x = UI.Text(box.clear, T.font, T.muted)
+  box.clear.x:SetPoint("CENTER")
+  box.clear.x:SetText("x")
+  box.clear:SetScript("OnEnter", function(self) self.x:SetTextColor(rgba(T.text)) end)
+  box.clear:SetScript("OnLeave", function(self) self.x:SetTextColor(rgba(T.muted)) end)
+  box.clear:SetScript("OnClick", function() box:SetText(""); box:ClearFocus() end)
+  box.clear:Hide()
+  box:SetScript("OnTextChanged", function(self)
+    local t = self:GetText() or ""
+    self.hintText:SetShown(t == "")
+    self.clear:SetShown(t ~= "")
+    if onChange then onChange(t) end
+  end)
+  box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  box:SetScript("OnEscapePressed", function(self)
+    if (self:GetText() or "") ~= "" then self:SetText("") else self:ClearFocus() end
+  end)
+  return box
 end
 
 -- a row card: a rounded fill a shade lighter than the window, lit on hover, with a blue edge while selected

@@ -104,7 +104,7 @@ ns.DEFAULTS = {
     planButton = true,       -- the Skill-up plan button under the profession window
   },
   chars = {},
-  list = {},                 -- the Crafting list: { { spell, n (crafts) } }
+  -- plans: the crafting plans (CraftList.lua); the single "list" of v0.18 and older is split into plans once
   craftBuy = {},             -- per material you can make: "craft" or "buy" (unset: craft, buy for vendor goods)
   favs = {},                 -- recipe browser favourites: spell -> true
   fixes = {},

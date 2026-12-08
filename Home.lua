@@ -33,12 +33,14 @@ function H.stepsLeft()
   return ("%d %s left"):format(n, n == 1 and "step" or "steps")
 end
 
--- "Tailoring 151 / 225 · 3 steps left"
+-- "Tailoring 151 / 225 · 3 steps left"; a route planned for a profession this character hasn't learned (yet) says so:
+-- "Alchemy (not learned yet) to 208 · 10 steps left"
 function H.status()
   local skill, rt = H.route()
   if not skill then return nil end
   local now = ns.plans.skillNow(skill)
-  local text = ("%s %s / %d"):format(ns.profName(skill), now or "?", rt.to)
+  local text = now and ("%s %d / %d"):format(ns.profName(skill), now, rt.to)
+    or ("%s (not learned yet) to %d"):format(ns.profName(skill), rt.to)
   local steps = H.stepsLeft()
   if steps then text = text .. " \194\183 " .. steps end
   return text
@@ -55,8 +57,12 @@ function H.openRecipes() ns.browserWindow.open() end
 function H.openFavor() ns.favorWindow.open() end
 function H.openWrits() ns.writsWindow.open() end
 
+-- "3 recipes", or with several plans "4 plans"
 local function queueValue()
-  local n = ns.craftList and EverlookCraftDB and #ns.craftList.entries() or 0
+  if not (ns.craftList and EverlookCraftDB) then return "empty" end
+  local plans = #ns.craftList.plans()
+  if plans > 1 then return plans .. " plans" end
+  local n = #ns.craftList.entries()
   if n == 0 then return "empty" end
   return n == 1 and "1 recipe" or (n .. " recipes")
 end
@@ -72,7 +78,7 @@ function H.rows()
       desc = "Pick a profession and a target: the cheapest way to level it at today's prices." }
   end
   rows[#rows + 1] = { label = "Crafting queue", icon = "list", value = queueValue, onClick = H.openQueue,
-    desc = "Everything you plan to craft, and the materials still to get." }
+    desc = "Your crafting plans, for any of your characters: what to craft and the materials still to get." }
   rows[#rows + 1] = { label = "Recipes", icon = "search", onClick = H.openRecipes,
     desc = "Every recipe: who teaches it, what it takes and what it costs." }
   rows[#rows + 1] = { label = "Merchant's Favor", icon = "coins", onClick = H.openFavor,

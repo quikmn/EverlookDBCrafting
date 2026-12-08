@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## Unreleased
+- The crafting queue now holds plans: a tab for each, so you can see what you planned and for whom. Make a new plan, rename, clear or delete one (click its tab again, or right-click it). Your old queue is split into plans by who crafts it, like "Fake: Engineering".
+- The plan made for the character you're on opens by itself. Queue buttons add to the open plan and say which one.
+- Search box at the top: finds recipes, materials, professions and characters in the plan, and points to other plans with a match, one click away.
+- The scrollbar in the crafting queue and the skill-up guide can be dragged, and a click above or below it jumps a page.
+- A route for a profession this character hasn't learned yet says so, instead of showing "?" for the skill.
+
 ## v0.18.0 (2026-12-08)
 - Every window has the same slim title bar: drag it to move the window; the gear and close sit on the right.
 

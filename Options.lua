@@ -888,8 +888,7 @@ app:Command("queue", "queue [add <recipe> [count] | keep <recipe> <count> | next
     local r = ns.browser.findByName(name)
     if not r then app:Print(("no recipe called \"%s\"."):format(name)) return end
     ns.craftList.add(r.spell, tonumber(n) or 1)
-    local e = ns.craftList.find(r.spell)
-    app:Print(("%s: %d in the crafting queue."):format(r.name, e and e.n or 1))
+    app:Print(ns.craftList.addedText(r))
     ns.listWindow.open()
   elseif verb == "keep" then
     local name, n = args:match("^(.-)%s+(%d+)$")
@@ -904,7 +903,7 @@ app:Command("queue", "queue [add <recipe> [count] | keep <recipe> <count> | next
     if ns.guide then ns.guide.queueNext(3) end
   elseif verb == "clear" then
     ns.craftList.clear()
-    app:Print("the crafting queue is empty.")
+    app:Print(("your crafting plan \"%s\" is empty."):format(ns.craftList.planName()))
   else
     ns.listWindow.toggle()
   end

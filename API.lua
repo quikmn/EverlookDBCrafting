@@ -58,12 +58,17 @@
 --                        rank, max (both nil for one you don't have) } }
 --   api.openPlanner(id)  (v9) opens the Skill-up planner on that profession (a skill line; nil: the last one used),
 --                        next to the window it was opened from
+--   Plans (v10): the queue is a set of named plans, one open at a time; every queue call above works on the open one.
+--   api.queuePlan()      the open plan: { id, name, char (the character it is for, or nil), n (recipes in it), plans
+--                        (how many plans there are) }
+--   api.queuePlans()     every plan: { { id, name, char, n, active } }
+--   api.queueSetPlan(id) opens that plan (the queue window and every Queue button then use it); true or false
 --
 -- Every call reads what is already saved (the queue calls write only the queue): nothing is sent anywhere, and the
 -- tables returned are copies.
 local _, ns = ...
 
-local api = { version = 9 }
+local api = { version = 10 }
 
 function api.recipe(spell)
   local r = type(spell) == "number" and ns.recipeBySpell(spell)
@@ -305,6 +310,32 @@ function api.queueMissing()
   if not ns.craftList or not EverlookCraftDB then return out end
   for _, m in ipairs(ns.craftList.tree().missing) do out[#out + 1] = { m.id, m.n, vendor = m.vendor and true or false } end
   return out
+end
+
+local function planInfo(p, act)
+  return { id = p.id, name = p.name, char = p.char, n = #p.list, active = p == act or nil }
+end
+
+function api.queuePlan()
+  local L = ns.craftList
+  local p = L and EverlookCraftDB and L.active()
+  if not p then return nil end
+  local out = planInfo(p)
+  out.plans = #L.plans()
+  return out
+end
+
+function api.queuePlans()
+  local out, L = {}, ns.craftList
+  if not L or not EverlookCraftDB then return out end
+  local act = L.active()
+  for i, p in ipairs(L.plans()) do out[i] = planInfo(p, act) end
+  return out
+end
+
+function api.queueSetPlan(id)
+  local L = ns.craftList
+  return (L and EverlookCraftDB and L.setActive(id)) and true or false
 end
 
 function api.onQueue(fn)

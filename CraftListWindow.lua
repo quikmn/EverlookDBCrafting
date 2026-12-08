@@ -1,4 +1,6 @@
--- The crafting queue window (once the Crafting list): the recipes you plan to craft (with - and + for the count, a
+-- The crafting queue window (once the Crafting list): a tab per plan (+ New plan; the open tab's menu renames, clears
+-- or deletes it), a search box (recipes, materials, professions, characters; matches in other plans one click away),
+-- then the open plan: the recipes you plan to craft (with - and + for the count, a
 -- Keep box for how many to keep in stock, and each one's status and profit), their material tree with what
 -- you have on every character, a craft-or-buy switch on each material one of your characters can make, a Map button to
 -- the nearest vendor for vendor goods, and "To buy" at the end. One filled button: send what is missing to EverlookDB
@@ -18,13 +20,86 @@ local INDENT = 18
 ---------------------------------------------------------------------------------------------------------------------
 -- What the rows show
 
--- the flat rows: a recipe, its materials (depth first), then "To buy"
-function LW.rows(tree)
+local function low(s) return tostring(s or ""):lower() end
+local function has(text, q) return text ~= nil and text ~= "" and low(text):find(q, 1, true) ~= nil end
+local function itemName(id) return (ns.itemInfo(id)) end
+
+-- does a queued recipe match a search: its name, what it makes, its profession, who it's for or who knows it
+function LW.matchRecipe(r, q, plan)
+  if not r then return false end
+  if has(r.name, q) or has(ns.profName(r.skill), q) then return true end
+  if r.creates and r.creates ~= 0 and has(itemName(r.creates), q) then return true end
+  if plan and has(plan.char, q) then return true end
+  for _, who in ipairs(ns.scan.knownBy(r.spell)) do if has(who, q) then return true end end
+  return false
+end
+
+-- how many recipes of a plan match a search (the recipe, or one of its materials by name)
+function LW.planMatches(plan, q)
+  local n = 0
+  for _, e in ipairs(plan.list) do
+    local r = ns.recipeBySpell(e.spell)
+    local hit = LW.matchRecipe(r, q, plan)
+    if not hit and r then
+      for _, m in ipairs((ns.matsOf(r))) do if has(itemName(m[1]), q) then hit = true break end end
+    end
+    if hit then n = n + 1 end
+  end
+  return n
+end
+
+-- the search, trimmed and lower case ("" for none)
+local function cleanQuery(query) return (low(query):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- the flat rows: a recipe, its materials (depth first), then "To buy". With a search: the recipes that match (all
+-- their materials), the materials that match (under their recipe), what to buy that matches, and the other plans
+-- that have a match (a click opens them).
+function LW.rows(tree, query)
   tree = tree or ns.craftList.tree()
+  local q = cleanQuery(query)
   local rows = {}
   local function walk(n)
     rows[#rows + 1] = n
     for _, k in ipairs(n.kids or {}) do walk(k) end
+  end
+  if q ~= "" then
+    local L = ns.craftList
+    local plan = L.active()
+    -- a material is kept when its name or one under it matches, with the path down to it
+    local function collect(n)
+      local sub = {}
+      for _, k in ipairs(n.kids or {}) do for _, x in ipairs(collect(k)) do sub[#sub + 1] = x end end
+      if #sub > 0 or has(itemName(n.id), q) then table.insert(sub, 1, n) end
+      return sub
+    end
+    for _, root in ipairs(tree.roots) do
+      if LW.matchRecipe(root.r, q, plan) then
+        walk(root)
+      else
+        local sub = {}
+        for _, k in ipairs(root.kids or {}) do for _, x in ipairs(collect(k)) do sub[#sub + 1] = x end end
+        if #sub > 0 then
+          rows[#rows + 1] = root
+          for _, x in ipairs(sub) do rows[#rows + 1] = x end
+        end
+      end
+    end
+    local buy = {}
+    for _, m in ipairs(tree.missing) do
+      if has(itemName(m.id), q) then buy[#buy + 1] = { buy = true, id = m.id, n = m.n, vendor = m.vendor } end
+    end
+    if #buy > 0 then
+      rows[#rows + 1] = { head = true, text = "To buy" }
+      for _, b in ipairs(buy) do rows[#rows + 1] = b end
+    end
+    if #rows == 0 then rows[#rows + 1] = { note = true, text = "Nothing in this plan matches." } end
+    for _, p in ipairs(L.plans()) do
+      if p ~= plan then
+        local n = LW.planMatches(p, q)
+        if n > 0 then rows[#rows + 1] = { also = p.id, name = p.name, n = n } end
+      end
+    end
+    return rows
   end
   for _, root in ipairs(tree.roots) do walk(root) end
   if #tree.missing > 0 then
@@ -141,6 +216,7 @@ local function buildRow(list, i)
   r:SetScript("OnClick", function(self, button)
     local n = self.item
     if not n then return end
+    if n.also then ns.craftList.setActive(n.also) return end
     if n.root and ns.browser.modifiedClick(n.r) then return end
     if button == "RightButton" and n.via and not n.cut then ns.craftList.setMode(n.id, n.mode == "craft" and "buy" or "craft") end
   end)
@@ -148,7 +224,10 @@ local function buildRow(list, i)
     local n = self.item
     if not n or n.head or n.note then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if n.root then
+    if n.also then
+      GameTooltip:AddLine(n.name, 1, 1, 1)
+      GameTooltip:AddLine("Click: open this plan (the search stays).", nil, nil, nil, true)
+    elseif n.root then
       GameTooltip:AddLine(n.r.name, 1, 1, 1)
       GameTooltip:AddLine(("%s, %d crafts, makes %d."):format(ns.profName(n.r.skill), n.n, n.makes), nil, nil, nil, true)
       local st = ns.craftList.status(ns.craftList.find(n.spell) or { spell = n.spell, n = n.n }, n.r)
@@ -211,6 +290,16 @@ local function paintRow(r, n)
   r.name:SetPoint("TOPLEFT", x + 28, -6)
   r.detail:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -3)
   local rightEdge
+  if n.also then
+    -- a match in another plan: one click opens it
+    ns.widgets.SetAnyIcon(r.icon, "list", T)
+    r.name:SetText(("Also in \"%s\""):format(n.name))
+    r.name:SetTextColor(rgba(T.accent))
+    r.detail:SetText(("%d %s match%s. Click to open that plan."):format(n.n, n.n == 1 and "recipe" or "recipes", n.n == 1 and "es" or ""))
+    r.name:SetPoint("RIGHT", r, "RIGHT", -10, 0)
+    r.detail:SetPoint("RIGHT", r, "RIGHT", -10, 0)
+    return
+  end
   if n.root then
     ns.widgets.SetAnyIcon(r.icon, ns.recipeIcon(n.r), T)
     local _, _, q = ns.itemInfo(n.r.creates or 0)
@@ -278,35 +367,230 @@ local function paintRow(r, n)
   r.detail:SetPoint("RIGHT", rightEdge, "LEFT", -8, 0)
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- The plan tabs: one per plan (its name and count), "More" when they don't fit, and "+ New plan". A click on the open
+-- plan's tab, or a right-click on any, opens its menu: Rename, Clear, Delete plan.
+
+local TAB_GAP = 2
+
+local function confirm(owner, text, yes, fn)
+  UI.OpenPopup(owner, { { title = true, text = text }, { value = "yes", text = yes }, { value = "no", text = "Keep it" } },
+    nil, function(v) if v == "yes" then fn() end end, { width = 280 })
+end
+
+function LW.startRename(plan)
+  if not f or not plan then return end
+  local box = f.rename
+  box.planId = plan.id
+  box:SetText(plan.name)
+  box:Show()
+  box:SetFocus()
+  if box.HighlightText then box:HighlightText() end
+end
+
+function LW.planMenu(owner, plan)
+  local L = ns.craftList
+  if not plan then return end
+  local n = #plan.list
+  local items = { { title = true, text = plan.name }, { value = "rename", text = "Rename" } }
+  if n > 0 then items[#items + 1] = { value = "clear", text = "Clear: take every recipe off" } end
+  items[#items + 1] = { value = "delete", text = "Delete plan" }
+  UI.OpenPopup(owner, items, nil, function(v)
+    if v == "rename" then
+      LW.startRename(plan)
+    elseif v == "clear" then
+      confirm(owner, ("Take all %d %s off \"%s\"?"):format(n, n == 1 and "recipe" or "recipes", plan.name), "Clear it", function()
+        L.setActive(plan.id)
+        L.clear()
+      end)
+    elseif v == "delete" then
+      local text = n > 0 and ("Delete \"%s\" and its %d %s?"):format(plan.name, n, n == 1 and "recipe" or "recipes")
+        or ("Delete \"%s\"?"):format(plan.name)
+      confirm(owner, text, "Delete plan", function() L.deletePlan(plan.id) end)
+    end
+  end, { width = 220 })
+end
+
+local function tabDesc(p)
+  local who = p.char and ("For %s. "):format(p.char) or ""
+  return ("%s%d %s. Click it again, or right-click: rename, clear or delete this plan."):format(who, #p.list,
+    #p.list == 1 and "recipe" or "recipes")
+end
+
+local function planTab(i)
+  local b = f.tabs[i]
+  if b then return b end
+  b = UI.Tab(f.strip, T)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  b:SetScript("OnClick", function(self, button)
+    GameTooltip:Hide()
+    local L = ns.craftList
+    local p = L.plan(self.planId)
+    if not p then return end
+    if button == "RightButton" or p == L.active() then LW.planMenu(self, p) else L.setActive(p.id) end
+  end)
+  f.tabs[i] = b
+  return b
+end
+
+-- which plans get a tab in `width` px (the open one always does); the rest go under More
+function LW.fitTabs(widths, activeIndex, width, extra, moreW)
+  local total = extra
+  for _, w in ipairs(widths) do total = total + w + TAB_GAP end
+  local shown = {}
+  if not width or width <= 0 or total <= width then
+    for i = 1, #widths do shown[i] = true end
+    return shown, false
+  end
+  local room = width - extra - moreW - TAB_GAP
+  local used = activeIndex and (widths[activeIndex] + TAB_GAP) or 0
+  if activeIndex then shown[activeIndex] = true end
+  for i, w in ipairs(widths) do
+    if i ~= activeIndex and used + w + TAB_GAP <= room then
+      shown[i] = true
+      used = used + w + TAB_GAP
+    end
+  end
+  return shown, true
+end
+
+function LW.renderTabs()
+  local L = ns.craftList
+  local plans, act = L.plans(), L.active()
+  local widths, activeIndex = {}, nil
+  for i, p in ipairs(plans) do
+    local b = planTab(i)
+    b.planId = p.id
+    b.label:SetText(p.name)
+    b.value:SetText(#p.list > 0 and tostring(#p.list) or "")
+    b.desc = tabDesc(p)
+    b:SetActive(p == act)
+    widths[i] = b:FitWidth()
+    if p == act then activeIndex = i end
+  end
+  for i = #plans + 1, #f.tabs do f.tabs[i]:Hide() end
+  local newW = f.newTab:FitWidth()
+  local moreW = f.moreTab:FitWidth()
+  local shown, more = LW.fitTabs(widths, activeIndex, f.strip:GetWidth(), newW + TAB_GAP, moreW)
+  local x = 0
+  f.hidden = {}
+  for i, p in ipairs(plans) do
+    local b = f.tabs[i]
+    b:ClearAllPoints()
+    if shown[i] then
+      b:SetPoint("BOTTOMLEFT", f.strip, "BOTTOMLEFT", x, 0)
+      b:Show()
+      x = x + widths[i] + TAB_GAP
+    else
+      b:Hide()
+      f.hidden[#f.hidden + 1] = p
+    end
+  end
+  f.moreTab:ClearAllPoints()
+  if more then
+    f.moreTab.value:SetText(tostring(#f.hidden))
+    f.moreTab:FitWidth()
+    f.moreTab:SetPoint("BOTTOMLEFT", f.strip, "BOTTOMLEFT", x, 0)
+    f.moreTab:Show()
+    x = x + f.moreTab:GetWidth() + TAB_GAP
+  else
+    f.moreTab:Hide()
+  end
+  f.newTab:ClearAllPoints()
+  f.newTab:SetPoint("BOTTOMLEFT", f.strip, "BOTTOMLEFT", x, 0)
+  f.newTab:Show()
+end
+
 local function make()
   if f then return f end
   f = ns.widgets.Window({ name = "EverlookCraftList", posKey = "list", title = "Crafting queue", icon = "list",
     width = 700, height = 560, minWidth = 520, minHeight = 360, point = "CENTER", x = -220, y = 20,
     hint = "Right-click a material: craft or buy. Craft next in your profession window goes top to bottom." })
   T = f.T
-  f.list = ns.widgets.VList(f.body, T, ROW_H, buildRow, paintRow, 3,
-    "Nothing queued yet. Open the recipe browser (/ecraft recipes) and press \"Add to queue\" on a recipe, or type /ecraft queue add <recipe name>.")
-  f.list:SetAllPoints(f.body)
+
+  -- the plans
+  f.strip = UI.TabStrip(f.body, T)
+  f.strip:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, 0)
+  f.strip:SetPoint("TOPRIGHT", f.body, "TOPRIGHT", 0, 0)
+  f.tabs = {}
+  f.newTab = UI.Tab(f.strip, T, function()
+    local p = ns.craftList.newPlan()
+    if p then LW.startRename(p) end
+  end)
+  f.newTab.label:SetText("+ New plan")
+  f.newTab.desc = "A new, empty plan. Queue buttons then add to it while it's open here."
+  f.moreTab = UI.Tab(f.strip, T, function(self)
+    local items = {}
+    for _, p in ipairs(f.hidden or {}) do items[#items + 1] = { value = p.id, text = ("%s  (%d)"):format(p.name, #p.list) } end
+    UI.OpenPopup(self, items, nil, function(id) ns.craftList.setActive(id) end, { width = 220 })
+  end)
+  f.moreTab.label:SetText("More")
+  f.moreTab.desc = "The plans that don't fit here."
+  f.strip:SetScript("OnSizeChanged", function() if f:IsShown() then LW.renderTabs() end end)
+  -- renaming: a box over the tabs; Enter or a click elsewhere keeps the name, Escape doesn't
+  f.rename = UI.EditBox(f.body, 220, 24)
+  f.rename:SetPoint("BOTTOMLEFT", f.strip, "BOTTOMLEFT", 0, 3)
+  f.rename:SetMaxLetters(40)
+  f.rename:SetFrameLevel((f.strip:GetFrameLevel() or 0) + 10)
+  f.rename:Hide()
+  local function keepName(self)
+    if not self:IsShown() then return end
+    local id = self.planId
+    self:Hide()
+    if id then ns.craftList.renamePlan(id, self:GetText()) end
+  end
+  f.rename:SetScript("OnEnterPressed", function(self) keepName(self); self:ClearFocus() end)
+  f.rename:HookScript("OnEditFocusLost", keepName)
+  f.rename:SetScript("OnEscapePressed", function(self) self.planId = nil; self:Hide(); self:ClearFocus() end)
+
+  -- the search, and what the open plan comes to
+  f.search = ns.widgets.SearchBox(f.body, T, 200, "Search this plan", function(text)
+    if text ~= LW.query then
+      LW.query = text
+      LW.render()
+    end
+  end)
+  f.search:SetPoint("TOPLEFT", f.strip, "BOTTOMLEFT", 0, -8)
+  f.planLine = UI.Text(f.body, T.fontSmall + 1, T.muted)
+  f.planLine:SetPoint("LEFT", f.search, "RIGHT", 12, 0)
+  f.planLine:SetPoint("RIGHT", f.body, "RIGHT", -4, 0)
+  f.planLine:SetWordWrap(false)
+
+  f.list = ns.widgets.VList(f.body, T, ROW_H, buildRow, paintRow, 3, "")
+  f.list:SetPoint("TOPLEFT", f.search, "BOTTOMLEFT", 0, -8)
+  f.list:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, 0)
   f.list.empty:SetText("")
-  -- the empty state: a line icon, a title and what to do, in the middle
+  -- the empty state: a line icon, a title and what this is for, in the middle
   local e = CreateFrame("Frame", nil, f.body)
-  e:SetSize(360, 120)
-  e:SetPoint("CENTER", f.body, "CENTER", 0, 20)
+  e:SetSize(380, 140)
+  e:SetPoint("CENTER", f.list, "CENTER", 0, 10)
   e.icon = ns.widgets.LineIcon(e, "list", 28, T.accent)
   e.icon:SetPoint("TOP", 0, 0)
   e.title = UI.Text(e, T.fontTitle + 1, T.text)
   e.title:SetPoint("TOP", e.icon, "BOTTOM", 0, -12)
   e.title:SetJustifyH("CENTER")
-  e.title:SetText("Nothing queued yet")
   e.text = UI.Text(e, T.font, T.muted)
   e.text:SetPoint("TOP", e.title, "BOTTOM", 0, -8)
-  e.text:SetWidth(360)
+  e.text:SetWidth(380)
   e.text:SetJustifyH("CENTER")
-  e.text:SetText("Queue a recipe: \"Add to queue\" in the recipe browser, right-click a recipe in your profession window, \"Queue next steps\" in the skill-up guide, or Crafting profit in EverlookDB Auctions. The queue shows every material, what you have on each character, and what is missing.")
+  e.text:SetText("A plan holds recipes you want to craft, on any of your characters; their materials go on your " ..
+    "shopping list. Queue buttons add to the plan that is open here: \"Add to queue\" in Recipes, Queue in " ..
+    "Merchant's Favor, \"Queue next steps\" in the skill-up guide, a right-click on a recipe in your profession " ..
+    "window, and Crafting profit in EverlookDB Auctions.")
   f.emptyState = e
-  f:SetPrimary("Add to shopping list", function() LW.primary() end, 190)
+  local p = f:SetPrimary("Add to shopping list", function() LW.primary() end, 190)
+  p:HookScript("OnEnter", function(self)
+    if #ns.craftList.entries() == 0 then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Add to shopping list", 1, 1, 1)
+    GameTooltip:AddLine(("Everything the plan \"%s\" still misses (all of it, also what a search hides) goes on the " ..
+      "shopping list \"%s\". Vendor goods stay off it."):format(ns.craftList.planName(), ns.craftList.listName()),
+      nil, nil, nil, true)
+    GameTooltip:Show()
+  end)
+  p:HookScript("OnLeave", function() GameTooltip:Hide() end)
   f:SetScript("OnShow", function() LW.render() end)
-  f:SetScript("OnSizeChanged", function() if f:IsShown() then f.list:Render() end end)
+  f:SetScript("OnSizeChanged", function() if f:IsShown() then f.list:Render(); LW.renderTabs() end end)
   return f
 end
 
@@ -322,30 +606,48 @@ function LW.primary()
   else ns.print("couldn't send the list: " .. tostring(msg)) end
 end
 
-function LW.render()
-  if not f or not f:IsShown() then return end
-  local tree = ns.craftList.tree()
-  local ah, vendor, unpriced = ns.craftList.cost(tree)
-  local nMissing = #tree.missing
-  if #tree.roots == 0 then
-    f.sub:SetText("Queue what to craft: the materials, what you have on every character, and what is missing.")
+-- "For Isa  ·  3 recipes  ·  5 materials to buy, 2g 10s": the whole open plan, whatever the search shows
+function LW.planText(tree)
+  local L = ns.craftList
+  local plan = L.active()
+  local ah, vendor, unpriced = L.cost(tree)
+  local parts = {}
+  if plan and plan.char then parts[#parts + 1] = "For " .. plan.char end
+  parts[#parts + 1] = ("%d %s"):format(#tree.roots, #tree.roots == 1 and "recipe" or "recipes")
+  if #tree.missing == 0 then
+    parts[#parts + 1] = "|cff62cf88you have every material|r"
   else
     local cost = ns.money(ah + vendor) .. (unpriced > 0 and (" |cff8d94a3+ " .. unpriced .. " without a price|r") or "")
-    f.sub:SetText(("%d recipe%s  \194\183  %s"):format(#tree.roots, #tree.roots == 1 and "" or "s",
-      nMissing == 0 and "|cff62cf88you have every material|r" or ("%d materials to buy, %s"):format(nMissing, cost)))
+    parts[#parts + 1] = ("%d %s to buy, %s"):format(#tree.missing, #tree.missing == 1 and "material" or "materials", cost)
   end
+  return table.concat(parts, "  \194\183  ")
+end
+
+function LW.render()
+  if not f or not f:IsShown() then return end
+  local L = ns.craftList
+  local tree = L.tree()
+  local empty = #tree.roots == 0
+  LW.renderTabs()
+  f.sub:SetText(empty and "Plans of what you want to craft, on any of your characters."
+    or "Things you plan to craft, on any of your characters. Their materials go on your shopping list.")
+  f.planLine:SetText(empty and ((L.active() and L.active().char) and ("For " .. L.active().char) or "") or LW.planText(tree))
   local p = f.primary
-  if #tree.roots == 0 then
+  if empty then
     p:SetText("Browse recipes")
     p:SetUsable(true)
   else
     p:SetText("Add to shopping list")
-    p:SetUsable(ns.craftList.shoppingTarget() ~= nil and #ns.craftList.shoppingItems(tree) > 0)
+    p:SetUsable(L.shoppingTarget() ~= nil and #L.shoppingItems(tree) > 0)
   end
-  f.emptyState:SetShown(#tree.roots == 0)
-  f.hint:SetText(#tree.roots == 0 and "Also: /ecraft queue add <recipe name> [count]"
+  local searching = cleanQuery(LW.query) ~= ""
+  f.emptyState.title:SetText(("Nothing in \"%s\" yet"):format(L.planName()))
+  f.emptyState:SetShown(empty and not searching)
+  f.hint:SetText(empty and "Queue buttons add to the plan that is open here."
     or "Right-click a material: craft or buy. Craft next in your profession window goes top to bottom.")
-  f.list:SetItems(LW.rows(tree), true)
+  local keep = f.shownPlan == (L.active() and L.active().id) and f.shownQuery == LW.query
+  f.shownPlan, f.shownQuery = L.active() and L.active().id, LW.query
+  f.list:SetItems((empty and not searching) and {} or LW.rows(tree, LW.query), keep)
 end
 
 function LW.open()

@@ -168,7 +168,10 @@ function G.queueNext(count)
       end
     end
   end
-  if n > 0 then ns.print("in the crafting queue: " .. table.concat(said, ", ") .. ". Craft next in your profession window crafts them.") end
+  if n > 0 then
+    ns.print(("in your crafting plan \"%s\": %s. Craft next in your profession window crafts them."):format(
+      ns.craftList.planName(), table.concat(said, ", ")))
+  end
   return n
 end
 
@@ -504,15 +507,28 @@ local function makeFrame()
   f.list:SetPoint("TOPLEFT", PAD, -182)
   f.list:SetPoint("RIGHT", -PAD, 0)
   f.rows = {}
-  f.track = f:CreateTexture(nil, "ARTWORK")
-  f.track:SetWidth(3)
-  f.track:SetPoint("TOPLEFT", f.list, "TOPRIGHT", 5, 0)
-  f.track:SetColorTexture(1, 1, 1, 0.06)
+  -- the shared scroll bar: drag the thumb, or click above or below it to jump a page
+  if UI.ScrollBar then
+    f.track = UI.ScrollBar(f, {
+      state = function() return G.offset, G.maxOff or 0, G.share or 1 end,
+      set = function(v)
+        local o = math.max(0, math.min(G.maxOff or 0, math.floor((tonumber(v) or 0) + 0.5)))
+        if o ~= G.offset then G.offset = o; G.render() end
+      end,
+      page = function() return math.max(1, (G.shown or 1) - 1) end,
+    })
+    f.track:SetPoint("TOPLEFT", f.list, "TOPRIGHT", 1, 0)
+  else
+    f.track = f:CreateTexture(nil, "ARTWORK")
+    f.track:SetWidth(3)
+    f.track:SetPoint("TOPLEFT", f.list, "TOPRIGHT", 5, 0)
+    f.track:SetColorTexture(1, 1, 1, 0.06)
+    f.thumb = f:CreateTexture(nil, "OVERLAY")
+    f.thumb:SetWidth(3)
+    f.thumb:SetColorTexture(rgba(T.muted))
+    f.thumb:Hide()
+  end
   f.track:Hide()
-  f.thumb = f:CreateTexture(nil, "OVERLAY")
-  f.thumb:SetWidth(3)
-  f.thumb:SetColorTexture(rgba(T.muted))
-  f.thumb:Hide()
   f.hint = text(f, T.fontSmall, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
@@ -591,7 +607,8 @@ function G.render()
   local skillNow = ns.plans.skillNow(rt.skill)
   f.titleBar:SetTitle(ns.profName(rt.skill) .. " guide")
   local ci, cst = ns.plans.currentStep(rt, skillNow)
-  f.sub:SetText(("Skill %s / %d  \194\183  %s"):format(skillNow or "?", rt.to,
+  -- a route for a profession this character hasn't learned (yet): said so, not "Skill ?"
+  f.sub:SetText(("%s %d  \194\183  %s"):format(skillNow and ("Skill " .. skillNow .. " /") or "Not learned yet, route to", rt.to,
     ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!")))
   f.bar:Set(skillNow or rt.from, 0, rt.to)
 
@@ -643,7 +660,11 @@ function G.render()
   end
   G.view = view
   -- a thin scrollbar when there is more than fits
-  if #rows > max and maxOff > 0 then
+  G.maxOff, G.shown, G.share = (#rows > max and maxOff > 0) and maxOff or 0, shown, #rows > 0 and max / #rows or 1
+  if f.track.Update then
+    f.track:SetHeight(shown * ROW)
+    f.track:Update()
+  elseif #rows > max and maxOff > 0 then
     local h = shown * ROW
     local th = math.max(16, math.floor(h * max / #rows))
     f.track:SetHeight(h)
