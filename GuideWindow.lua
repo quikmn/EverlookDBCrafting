@@ -415,10 +415,11 @@ local function paintRow(r, row, rt, skillNow)
   r.icon:SetTexture(ns.recipeIcon(rec))
   r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   local col = rec and ns.widgets.colorCode(ns.colorAt(rec, math.max(st.from, skillNow or 0))) or "|cffffffff"
-  r.name:SetText(("%s%d|r  %s"):format(col, st.from, rec and rec.name or "?"))
+  -- the skill it takes you from and to: "185-215  Elixir of Agility", then how many to craft
+  r.name:SetText(("%s%d\226\128\147%d|r  %s"):format(col, st.from, st.to, rec and rec.name or "?"))
   if row.done then r.name:SetTextColor(rgba(T.muted)) end
   local left, left90 = ns.plans.craftsLeft(rt, st, skillNow)
-  r.right:SetText(row.done and "done" or (settings().buffer and left90 > left) and ("~%d, buy %d"):format(left, left90) or ("~%d"):format(left))
+  r.right:SetText(row.done and "done" or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) or ("craft ~%dx"):format(left))
   r.tick:SetShown(row.done)
   r.tick:SetVertexColor(rgba(T.ok))
   if row.current then r.hl:Show() end

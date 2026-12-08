@@ -778,6 +778,15 @@ step("the planner page and the guide window build and show a route", function()
   local function key(r) return r.kind .. ":" .. tostring(r.i or r.id or r.text or r.skipped) end
   eq(key(G.view[#G.view]), key(all[#all]), "scrolled to the end, the last row shows")
   G.offset = 0; ns.settings().guideRows = nil; G.render()
+  -- a step says the skill it takes you from and to, and how many to craft
+  for i, row in ipairs(G.view) do
+    if row.kind == "step" and not row.done then
+      local r = EverlookCraftGuide.rows[i]
+      check(r.name:GetText():find(row.st.from .. "\226\128\147" .. row.st.to, 1, true), "step range: " .. tostring(r.name:GetText()))
+      check(r.right:GetText():find("^craft ~%d+x"), "crafts: " .. tostring(r.right:GetText()))
+      break
+    end
+  end
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
