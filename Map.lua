@@ -65,30 +65,111 @@ function M.zoneName(map)
   return z and z[1] or ("map " .. tostring(map))
 end
 
+-- The pin we set last: { map, x, y, label, tomtom = TomTom's waypoint, game = true, before = the waypoint you had }.
+-- Pressing Map (or Waypoint) again on the same spot takes it off, and the waypoint you had before comes back.
+local last
+
+local function gameCan(map)
+  return C_Map and C_Map.SetUserWaypoint and UiMapPoint
+    and (not C_Map.CanSetUserWaypointOnMap or try(C_Map.CanSetUserWaypointOnMap, map)) and true or false
+end
+
+-- is our last pin still up?
+local function lastUp()
+  if not last then return false end
+  if last.tomtom then return true end
+  if last.game then
+    if C_Map and C_Map.HasUserWaypoint then return plain(try(C_Map.HasUserWaypoint)) and true or false end
+    return true
+  end
+  return false
+end
+
+function M.pinnedAt(map, x, y)
+  return lastUp() and last.map == map and last.x == x and last.y == y
+end
+
+-- Take our pin off again (the game's waypoint you had before it comes back). True when there was one.
+function M.unpin()
+  if not last then return false end
+  local was = last
+  last = nil
+  local done = false
+  local tt = rawget(_G, "TomTom")
+  if was.tomtom and tt and tt.RemoveWaypoint then done = pcall(tt.RemoveWaypoint, tt, was.tomtom) or done end
+  if was.game and C_Map and C_Map.ClearUserWaypoint then
+    done = pcall(C_Map.ClearUserWaypoint) or done
+    if was.before then pcall(C_Map.SetUserWaypoint, was.before) end
+  end
+  return done
+end
+
+local REMOVE_HINT = " Press it again to take the pin off."
+
+-- set a pin; game/tomtom say where it may go ("first": TomTom, else the game's; "both")
+local function set(map, x, y, label, how)
+  local before = lastUp() and last.before or nil
+  local hadOurs = lastUp() and last.game
+  local rec = { map = map, x = x, y = y, label = label }
+  local tt = rawget(_G, "TomTom")
+  local function tomtom()
+    if not (tt and tt.AddWaypoint) then return false end
+    local ok, uid = pcall(tt.AddWaypoint, tt, map, x / 100, y / 100, { title = label, from = ns.NAME })
+    if ok then rec.tomtom = uid or true end
+    return ok and true or false
+  end
+  local function game()
+    if not gameCan(map) then return false end
+    -- the waypoint you had (not one of ours): it comes back when our pin goes
+    if not hadOurs and C_Map.GetUserWaypoint then before = try(C_Map.GetUserWaypoint) or nil end
+    local ok = pcall(function()
+      C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
+      if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
+    end)
+    if ok then rec.game = true end
+    return ok and true or false
+  end
+  -- our earlier TomTom pin goes: one pin of ours at a time
+  if last and last.tomtom and tt and tt.RemoveWaypoint then pcall(tt.RemoveWaypoint, tt, last.tomtom) end
+  local pinned
+  if how == "first" then
+    pinned = tomtom()
+    if not pinned then
+      pinned = game()
+    elseif hadOurs and C_Map and C_Map.ClearUserWaypoint then
+      pcall(C_Map.ClearUserWaypoint)
+      if before then pcall(C_Map.SetUserWaypoint, before) end
+      before = nil
+    end
+  else
+    local g = game()
+    pinned = tomtom() or g
+  end
+  rec.before = rec.game and before or nil
+  last = pinned and rec or nil
+  return pinned
+end
+
 -- A waypoint on a spot (uiMapID, x, y in 0-100): TomTom's when installed, else the game's own map pin (followed on
--- screen). Prints where it is; true when one was set.
+-- screen). Prints where it is; true when one was set. Asked again for the spot it is on: the waypoint goes (false).
 function M.pinAt(map, x, y, label)
   if not map or map == 0 or not x or not y then
     ns.print("no known spot for that.")
     return false
   end
-  local pinned = false
-  local tt = rawget(_G, "TomTom")
-  if tt and tt.AddWaypoint then
-    pinned = pcall(tt.AddWaypoint, tt, map, x / 100, y / 100, { title = label, from = ns.NAME }) and true or false
+  if M.pinnedAt(map, x, y) then
+    M.unpin()
+    ns.print(("waypoint removed: %s."):format(label or "?"))
+    return false
   end
-  if not pinned and C_Map and C_Map.SetUserWaypoint and UiMapPoint
-      and (not C_Map.CanSetUserWaypointOnMap or try(C_Map.CanSetUserWaypointOnMap, map)) then
-    pinned = pcall(function()
-      C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
-      if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
-    end)
-  end
-  ns.print(("%s%s, %s %.1f %.1f"):format(pinned and "waypoint: " or "", label or "?", M.zoneName(map), x, y))
+  local pinned = set(map, x, y, label, "first")
+  ns.print(("%s%s, %s %.1f %.1f.%s"):format(pinned and "waypoint: " or "", label or "?", M.zoneName(map), x, y,
+    pinned and REMOVE_HINT or ""))
   return pinned
 end
 
--- Pin an NPC on the world map (followed on screen) and in TomTom, if installed. Prints where it is.
+-- Pin an NPC on the world map (followed on screen) and in TomTom, if installed. Prints where it is. Asked again for
+-- the NPC it is on: the pin goes (false).
 function M.pin(id)
   local n = npc(id)
   if not n or not n[3] or n[3] == 0 then
@@ -96,18 +177,13 @@ function M.pin(id)
     return false
   end
   local map, x, y, label = n[3], n[4], n[5], n[1]
-  local pinned = false
-  if C_Map and C_Map.SetUserWaypoint and UiMapPoint
-      and (not C_Map.CanSetUserWaypointOnMap or try(C_Map.CanSetUserWaypointOnMap, map)) then
-    pinned = pcall(function()
-      C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x / 100, y / 100))
-      if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
-    end)
+  if M.pinnedAt(map, x, y) then
+    M.unpin()
+    ns.print(("pin removed: %s."):format(label))
+    return false
   end
-  local tt = rawget(_G, "TomTom")
-  if tt and tt.AddWaypoint then
-    pinned = pcall(tt.AddWaypoint, tt, map, x / 100, y / 100, { title = label, from = ns.NAME }) or pinned
-  end
-  ns.print(("%s%s, %s %.1f %.1f"):format(pinned and "pinned " or "", label, M.zoneName(map), x, y))
+  local pinned = set(map, x, y, label, "both")
+  ns.print(("%s%s, %s %.1f %.1f.%s"):format(pinned and "pinned " or "", label, M.zoneName(map), x, y,
+    pinned and REMOVE_HINT or ""))
   return pinned
 end

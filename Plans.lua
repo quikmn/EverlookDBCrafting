@@ -78,6 +78,45 @@ function Pl.choice(id)
   return (c == "buy" or c == "craft") and c or nil
 end
 
+-- Keep the route a change is about to replace (and the steps you marked done), so the change can be undone.
+local function stash(skill)
+  local c = EverlookCraftChar
+  c.prev = c.prev or {}
+  local old = c.routes[skill]
+  c.prev[skill] = old and { route = old, done = c.done[skill] } or { none = true }
+end
+
+-- is there something to undo for this profession (the route before the last Calculate, or the one you forgot)?
+function Pl.canUndo(skill)
+  local c = EverlookCraftChar
+  return c ~= nil and c.prev ~= nil and c.prev[skill] ~= nil
+end
+
+-- Undo the last Calculate or Forget: the route from before is back with its marks (no route, when there was none).
+-- Undo again swaps them back. Returns true when something changed.
+function Pl.undo(skill)
+  local c = EverlookCraftChar
+  local p = c and c.prev and c.prev[skill]
+  if not p then return false end
+  local cur, curDone = c.routes[skill], c.done[skill]
+  c.routes[skill] = p.route
+  c.done[skill] = p.route and (p.done or {}) or nil
+  c.prev[skill] = cur and { route = cur, done = curDone } or { none = true }
+  if ns.onRoute then ns.onRoute(skill) end
+  return true
+end
+
+-- Forget a profession's route: back to "no route yet" (Undo brings it back). Returns true when there was one.
+function Pl.forget(skill)
+  local c = EverlookCraftChar
+  if not c or not c.routes[skill] then return false end
+  stash(skill)
+  c.routes[skill] = nil
+  c.done[skill] = nil
+  if ns.onRoute then ns.onRoute(skill) end
+  return true
+end
+
 -- Calculate a route now and keep it. from defaults to your skill (1 when unknown), to to the default target.
 function Pl.calculate(skill, to, from)
   local recipes = ns.recipes(skill)
@@ -150,6 +189,7 @@ function Pl.calculate(skill, to, from)
   end
   for _, x in ipairs(res.shop.raw) do out.raw[#out.raw + 1] = { id = x.id, n = x.n, price = x.price } end
   for _, x in ipairs(res.shop.crafted) do out.crafted[#out.crafted + 1] = { id = x.id, n = x.n, crafts = x.crafts, spell = x.via.spell } end
+  stash(skill) -- the route this replaces: Undo brings it back, with its marks
   EverlookCraftChar.routes[skill] = out
   EverlookCraftChar.lastSkill = skill
   -- marks belong to the old route

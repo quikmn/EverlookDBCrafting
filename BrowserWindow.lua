@@ -428,20 +428,11 @@ local function make()
   end
 
   -- search
-  f.search = UI.EditBox(f.body, LIST_W, 26)
-  f.search:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -40)
-  f.search:SetTextInsets(26, 8, 0, 0)
-  f.search.icon = ns.widgets.LineIcon(f.search, "search", 12, T.muted, "OVERLAY")
-  f.search.icon:SetPoint("LEFT", 9, 0)
-  f.search.hintText = UI.Text(f.search, T.font, T.muted)
-  f.search.hintText:SetPoint("LEFT", 26, 0)
-  f.search.hintText:SetText("Search a recipe or a reagent")
-  f.search:SetScript("OnTextChanged", function(self)
-    local t = self:GetText() or ""
-    self.hintText:SetShown(t == "")
+  -- the shared search box: an x to clear it; Escape clears it first, then leaves the box
+  f.search = ns.widgets.SearchBox(f.body, T, LIST_W, "Search a recipe or a reagent", function(t)
     if t ~= BW.query then BW.query = t; BW.renderList() end
   end)
-  f.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  f.search:SetPoint("TOPLEFT", f.body, "TOPLEFT", 0, -40)
 
   -- the list
   f.count = UI.Text(f.body, T.fontSmall, T.muted)
@@ -479,10 +470,15 @@ local function make()
     if not r then return end
     ns.craftList.add(r.spell, 1)
     ns.print(ns.craftList.addedText(r))
-    if ns.listWindow then ns.listWindow.open() end
+    -- you stay here (adding several recipes in a row): the button counts them, "Open queue" beside it goes there
     BW.paintPrimary(r)
   end, 190)
-  f:SetScript("OnShow", function() BW.render() end)
+  f.toQueue = ns.widgets.SmallButton(f.footer, "Open queue", function() if ns.listWindow then ns.listWindow.open() end end, 96)
+  f.toQueue:SetHeight(26)
+  f.toQueue:SetPoint("RIGHT", f.primary, "LEFT", -8, 0)
+  f.hint:SetPoint("RIGHT", f.toQueue, "LEFT", -12, 0)
+  UI.Tooltip(f.toQueue, "Open queue", "Your crafting queue, in this window's place. Back (or Esc) there brings you here again.")
+  f:HookScript("OnShow", function() BW.render() end) -- a hook: the window's own OnShow (Escape, one window at a time) stays
   f:SetScript("OnSizeChanged", function()
     if not f:IsShown() then return end
     pane.child:SetWidth(math.max(200, f:GetWidth() - 32 - LIST_W - 18 - 18))

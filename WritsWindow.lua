@@ -116,7 +116,7 @@ local function buildRow(list)
   r.way:HookScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Waypoint", 1, 1, 1)
-    GameTooltip:AddLine("Puts a waypoint on this writ's customer: in TomTom when it is installed, else on the game's map.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("Puts a waypoint on this writ's customer: in TomTom when it is installed, else on the game's map. Click again to take it off.", 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
   r.way:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -210,6 +210,12 @@ local function make()
     if n ~= (tonumber(S().writGain) or 0) then S().writGain = n; WW.render() end
   end
   v.gain:SetScript("OnEnterPressed", function(self) setGain(self); self:ClearFocus() end)
+  -- Escape: the number that was there comes back
+  v.gain:SetScript("OnEscapePressed", function(self)
+    local g = tonumber(S().writGain) or 0
+    self:SetText(g > 0 and tostring(g) or "")
+    self:ClearFocus()
+  end)
   v.gain:HookScript("OnEditFocusLost", function(self) setGain(self) end)
   local rl = UI.Text(goalBar, T.fontSmall + 1, T.muted)
   rl:SetPoint("LEFT", v.gain, "RIGHT", 6, 0)

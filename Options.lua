@@ -465,10 +465,22 @@ app:Section("planner", "Skill-up planner", function(stack)
     end, desc = "Work out the cheapest route with today's prices and keep it for this character." },
     { label = "Open guide", width = 130, onClick = function() if ns.guide then ns.guide.open(O.selected()) end end,
       desc = "The small checklist window that walks the route as you craft." },
+    { label = "Forget route", width = 110, onClick = function()
+      if ns.plans.forget(O.selected()) then app:Print("route forgotten. Undo brings it back.") end
+      O.refreshPlanner()
+    end, desc = "Takes this profession's route away: back to no route. Undo brings it back.",
+      keywords = { "forget", "delete", "remove", "clear", "route" } },
+    { label = "Undo", width = 70, onClick = function()
+      ns.plans.undo(O.selected())
+      O.refreshPlanner()
+    end, desc = "Back to the route you had before the last Calculate or Forget route, with the steps you had marked done.",
+      keywords = { "undo", "back", "previous", "route" } },
     refresh = function(f)
       local saved = ns.plans.current(O.selected(), O.targetOf(O.selected()))
       f.buttons[1]:SetText(saved and "Recalculate" or "Calculate")
       f.buttons[2]:SetUsable(ns.plans.saved(O.selected()) ~= nil)
+      f.buttons[3]:SetUsable(ns.plans.saved(O.selected()) ~= nil)
+      f.buttons[4]:SetUsable(ns.plans.canUndo(O.selected()))
     end,
   })
   O.buttons = row

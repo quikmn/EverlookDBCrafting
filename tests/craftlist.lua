@@ -358,7 +358,9 @@ step("slash: list add, list, recipes with a search; both windows build and show"
   check(#rows >= 4, "rows: " .. #rows)
   SlashCmdList.EVERLOOKCRAFT("recipes coarse thread")
   check(EverlookCraftBrowser and EverlookCraftBrowser:IsShown(), "browser not shown")
-  check(EverlookCraftList:IsShown(), "opening the browser closed the list")
+  -- one window at a time: the browser takes the list's place, and Escape there goes back to the list
+  check(not EverlookCraftList:IsShown(), "the browser took the list's place")
+  eq(EverlookCraftBrowser.eluiCameFrom, EverlookCraftList, "with a way back")
   eq(ns.browserWindow.query, "coarse thread", "search from chat")
   check(ns.browserWindow.show(VEST), "show a recipe")
   eq(ns.browserWindow.selected, VEST, "selected")

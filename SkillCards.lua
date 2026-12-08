@@ -537,7 +537,7 @@ function K.move(show)
     end
     local t = mover:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     t:SetPoint("CENTER")
-    t:SetText("Skill-up cards: drag me, right-click when done")
+    t:SetText("Skill-up cards: drag me. Right-click: done. Esc: cancel")
     mover:SetScript("OnDragStart", mover.StartMoving)
     mover:SetScript("OnDragStop", function(self)
       self:StopMovingOrSizing()
@@ -550,10 +550,17 @@ function K.move(show)
       layout()
     end)
     mover:SetScript("OnMouseUp", function(self, button) if button == "RightButton" then self:Hide() end end)
+    -- Escape: out of moving, the cards back where they were when you started
+    mover.eluiEscape = function(self) K.cancelMove() return true end
+    UI.CloseOnEscape(mover)
     mover:Hide()   -- a new frame is shown: hidden until asked for
   end
   if show == nil then show = not mover:IsShown() end
   if not show then mover:Hide() return false end
+  if not mover:IsShown() then
+    local p = S().skillPos
+    mover.before = type(p) == "table" and { p[1], p[2] } or false
+  end
   local x, y = K.anchorXY()
   mover:ClearAllPoints()
   mover:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", x, y)
@@ -561,6 +568,15 @@ function K.move(show)
   return true
 end
 function K.moving() return mover ~= nil and mover:IsShown() end
+
+-- leave moving and put the cards back where they were when it started
+function K.cancelMove()
+  if not K.moving() then return false end
+  if mover.before ~= nil then S().skillPos = mover.before or nil end
+  mover:Hide()
+  layout()
+  return true
+end
 
 function K.resetPos()
   S().skillPos = nil
@@ -609,7 +625,7 @@ app:Section("skillcards", "Skill-up cards", function(stack)
     { label = "Show an example", width = 150, onClick = function() K.test() end,
       desc = "Two example cards.", keywords = { "test", "preview", "example" } },
     { label = "Move cards", width = 124, onClick = function() K.move() end,
-      desc = "Drag the green box, right-click it when done.", keywords = { "move", "drag", "position", "place" } },
+      desc = "Drag the green box. Right-click it when done; Esc puts the cards back where they were.", keywords = { "move", "drag", "position", "place" } },
     { label = "Reset spot", width = 124, onClick = function() K.resetPos() end,
       desc = "Back to the top right, under the loot cards.", keywords = { "reset", "position", "default" } },
   })
@@ -623,7 +639,7 @@ app:Command("skillcards", "skillcards [on | off | move | reset | test]",
     if w == "" then app:Open("skillcards") return end
     if w == "move" or w == "unlock" then
       local on = K.move(w == "unlock" and true or nil)
-      app:Print(on and "drag the green box, right-click it (or /ecraft skillcards lock) when done." or "skill-up cards locked.")
+      app:Print(on and "drag the green box. Right-click it (or /ecraft skillcards lock) when done; Esc puts the cards back." or "skill-up cards locked.")
       return
     end
     if w == "lock" then K.move(false); app:Print("skill-up cards locked.") return end

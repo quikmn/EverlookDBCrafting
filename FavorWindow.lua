@@ -262,6 +262,12 @@ local function buildControls(v, host, y, body)
     if n ~= (tonumber(S().favorGoal) or 0) then S().favorGoal = n; FW.render() end
   end
   v.goal:SetScript("OnEnterPressed", function(self) setGoal(self); self:ClearFocus() end)
+  -- Escape: the number that was there comes back
+  v.goal:SetScript("OnEscapePressed", function(self)
+    local g = tonumber(S().favorGoal) or 0
+    self:SetText(g > 0 and tostring(g) or "")
+    self:ClearFocus()
+  end)
   v.goal:HookScript("OnEditFocusLost", function(self) setGoal(self) end)
   v.goalFavor = chip(planBar, "Favor", function() S().favorGoalUnit = "favor"; FW.render() end, 54)
   v.goalFavor:SetPoint("LEFT", v.goal, "RIGHT", 6, 0)
