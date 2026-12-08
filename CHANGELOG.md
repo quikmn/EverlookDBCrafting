@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.20.1 (2026-12-08)
 - Windows no longer jump when you drag or resize them. The guide, the planner, the queue and the other Crafting windows follow your mouse and stay where you put them, also when the guide gets longer or shorter afterwards.
 
 ## v0.20.0 (2026-12-08)
