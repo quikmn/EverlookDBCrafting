@@ -42,3 +42,4 @@ Guild.lua
 Capture.lua
 Merchant.lua
 API.lua
+Home.lua

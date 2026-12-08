@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Has its own page in the EverlookDB window (/edb): where your skill-up route stands, and the guide, crafting queue, recipes, Merchant's Favor, Craftsman's Writs and the planner in one click.
+
 ## v0.15.0 (2026-12-08)
 - /ecraft now opens your skill-up guide, or the planner when you haven't planned a route yet. The gear in the guide (or /ecraft options) opens the window with every setting.
 - No route yet? The guide shows a "Plan a profession" button.
