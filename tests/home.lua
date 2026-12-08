@@ -113,7 +113,12 @@ step("each row opens its window", function()
   local rows = page.rows()
   for i = 2, 5 do rows[i].onClick() end
   eq(table.concat(calls, " "), "open open open open", "four windows")
-  check(rawget(_G, "EverlookCraftFavor") == nil or EverlookCraftFavor:IsShown(), "favor window")
+  -- one window at a time: each opened in the place of the one before, which knows the way back
+  local favor, writs = rawget(_G, "EverlookCraftFavor"), rawget(_G, "EverlookCraftWrits")
+  if favor and writs then
+    check(writs:IsShown() and not favor:IsShown(), "the writs window took the favor window's place")
+    check(writs.eluiCameFrom == favor, "with a way back")
+  end
   eq(rows[2].value(), "empty", "queue value")
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)

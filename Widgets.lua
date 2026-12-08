@@ -235,6 +235,9 @@ function W.Window(o)
   f.grip = grip
 
   UI.CloseOnEscape(f)
+  -- one of our windows (EverlookUI 22): opening it takes the place of the one on screen (the guide -> the planner),
+  -- with a back link; inside the EverlookDB window (/edb) it is drawn in the page as one of Crafting's tabs
+  if UI.FamilyWindow then UI.FamilyWindow(f) end
   local pos = EverlookCraftDB and EverlookCraftDB.windows and EverlookCraftDB.windows[o.posKey]
   if pos then
     f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])

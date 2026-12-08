@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## Unreleased
+- In the EverlookDB window (/edb), Crafting has tabs: the guide, the crafting queue, recipes, Merchant’s Favor, Craftsman’s Writs and the planner show right inside it.
+- Opening one Crafting window from another (the guide’s planner, say) puts it in the same spot, with a link at the top to go back, instead of stacking windows.
+
 ## v0.16.0 (2026-12-08)
 - Has its own page in the EverlookDB window (/edb): where your skill-up route stands, and the guide, crafting queue, recipes, Merchant's Favor, Craftsman's Writs and the planner in one click.
 
