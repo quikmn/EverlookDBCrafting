@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.20.0 (2026-12-08)
 - Crafting queue: deleting a plan is now in plain sight. The open plan's tab has a small x, and Rename and Delete plan sit on the line under the tabs. An empty plan goes at once; a plan with recipes asks first.
 - Crafting queue: empty "New plan" tabs no longer pile up. Pressing "+ New plan" while you're on an untouched new plan just lets you name that one, and a new plan you leave without naming it or adding anything is taken away.
 - Crafting queue and Recipes: Esc now closes these windows, and they open in each other's place with a Back link like the other windows. Esc in a window you came to from another takes you back there.
