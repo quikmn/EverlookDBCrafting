@@ -1,5 +1,15 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Crafting queue: deleting a plan is now in plain sight. The open plan's tab has a small x, and Rename and Delete plan sit on the line under the tabs. An empty plan goes at once; a plan with recipes asks first.
+- Crafting queue: empty "New plan" tabs no longer pile up. Pressing "+ New plan" while you're on an untouched new plan just lets you name that one, and a new plan you leave without naming it or adding anything is taken away.
+- Crafting queue and Recipes: Esc now closes these windows, and they open in each other's place with a Back link like the other windows. Esc in a window you came to from another takes you back there.
+- Recipes: "Add to queue" keeps you in Recipes, so you can add several in a row; the new "Open queue" button beside it takes you to the queue. The search box has an x, and Esc clears it.
+- Skill-up planner: "Forget route" takes a profession's route away again, and "Undo" brings back the route you had before the last Calculate or Forget, with the steps you had marked done.
+- Map and Waypoint buttons: press the same one again and the pin comes off the map, and the map pin you had before is back.
+- Moving the skill-up cards: Esc puts them back where they were; right-click keeps the new spot.
+- Esc in the "keep" box, the Merchant's Favor goal and the Writs reputation box puts back the number that was there.
+
 ## v0.19.3 (2026-12-08)
 - Skill-up guide: the card says what it is, "Craft this next to level up", and which plan it comes from. It moves on by itself when your skill passes the step.
 - Crafting queue: the name box for a plan now sits on that plan's own tab instead of covering the first one. It says what the keys do: Enter keeps the name, Esc cancels. Pressing Esc after "+ New plan" takes the new plan away again and opens the plan you were on.

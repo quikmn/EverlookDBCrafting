@@ -4,7 +4,8 @@
 -- Keep box for how many to keep in stock, and each one's status and profit), their material tree with what
 -- you have on every character, a craft-or-buy switch on each material one of your characters can make, a Map button to
 -- the nearest vendor for vendor goods, and "To buy" at the end. One filled button: send what is missing to EverlookDB
--- Auctions' shopping list (vendor goods stay off it). It stays open on its own: no other window opens or closes it.
+-- Auctions' shopping list (vendor goods stay off it). One of our windows at a time: it opens in the place of the one on
+-- screen, with Back (and Esc) to return.
 local _, ns = ...
 
 local UI = LibStub("EverlookUI-1")
@@ -181,6 +182,13 @@ local function buildRow(list, i)
     if (e and e.keep or 0) ~= v then ns.craftList.setKeep(n.spell, v) end
   end
   r.keep:SetScript("OnEnterPressed", function(self) saveKeep(self); self:ClearFocus() end)
+  -- Escape: the number that was there comes back (leaving the box any other way keeps what you typed)
+  r.keep:SetScript("OnEscapePressed", function(self)
+    local n = r.item and r.item.root and r.item
+    local e = n and ns.craftList.find(n.spell)
+    self:SetText(e and e.keep and tostring(e.keep) or "")
+    self:ClearFocus()
+  end)
   r.keep:HookScript("OnEditFocusLost", saveKeep)
   r.keep:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -372,6 +380,7 @@ end
 -- plan's tab, or a right-click on any, opens its menu: Rename, Clear, Delete plan.
 
 local TAB_GAP = 2
+local TAB_X = 14 -- the x on the open plan's tab
 
 local function confirm(owner, text, yes, fn)
   UI.OpenPopup(owner, { { title = true, text = text }, { value = "yes", text = yes }, { value = "no", text = "Keep it" } },
@@ -418,16 +427,24 @@ function LW.planMenu(owner, plan)
         L.clear()
       end)
     elseif v == "delete" then
-      local text = n > 0 and ("Delete \"%s\" and its %d %s?"):format(plan.name, n, n == 1 and "recipe" or "recipes")
-        or ("Delete \"%s\"?"):format(plan.name)
-      confirm(owner, text, "Delete plan", function() L.deletePlan(plan.id) end)
+      LW.deletePlan(owner, plan)
     end
   end, { width = 220 })
 end
 
+-- Delete a plan: an empty one goes at once (nothing is lost), one with recipes asks first
+function LW.deletePlan(owner, plan)
+  local L = ns.craftList
+  if not plan then return end
+  local n = #plan.list
+  if n == 0 then L.deletePlan(plan.id) return end
+  confirm(owner, ("Delete \"%s\" and its %d %s?"):format(plan.name, n, n == 1 and "recipe" or "recipes"), "Delete plan",
+    function() L.deletePlan(plan.id) end)
+end
+
 local function tabDesc(p)
   local who = p.char and ("For %s. "):format(p.char) or ""
-  return ("%s%d %s. Click it again, or right-click: rename, clear or delete this plan."):format(who, #p.list,
+  return ("%s%d %s. The x deletes this plan. Click it again, or right-click: rename, clear or delete."):format(who, #p.list,
     #p.list == 1 and "recipe" or "recipes")
 end
 
@@ -443,6 +460,28 @@ local function planTab(i)
     if not p then return end
     if button == "RightButton" or p == L.active() then LW.planMenu(self, p) else L.setActive(p.id) end
   end)
+  -- the x on the open plan's tab: delete it (an empty plan at once, one with recipes asks first)
+  b.x = CreateFrame("Button", nil, b)
+  b.x:SetSize(TAB_X, TAB_X)
+  b.x:SetPoint("RIGHT", b, "RIGHT", -4, 1)
+  b.x.icon = ns.widgets.LineIcon(b.x, "close", 8, T.muted)
+  b.x.icon:SetPoint("CENTER")
+  b.x:SetScript("OnEnter", function(self)
+    self.icon:SetVertexColor(rgba(T.danger))
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Delete plan", 1, 1, 1)
+    local p = ns.craftList.plan(b.planId)
+    if p then
+      GameTooltip:AddLine(#p.list == 0 and "It is empty: it goes at once." or "Asks first: it has recipes.", nil, nil, nil, true)
+    end
+    GameTooltip:Show()
+  end)
+  b.x:SetScript("OnLeave", function(self) self.icon:SetVertexColor(rgba(T.muted)); GameTooltip:Hide() end)
+  b.x:SetScript("OnClick", function()
+    GameTooltip:Hide()
+    LW.deletePlan(b, ns.craftList.plan(b.planId))
+  end)
+  b.x:Hide()
   f.tabs[i] = b
   return b
 end
@@ -480,7 +519,12 @@ function LW.renderTabs()
     b.desc = tabDesc(p)
     b:SetActive(p == act)
     widths[i] = b:FitWidth()
-    if p == act then activeIndex = i end
+    b.x:SetShown(p == act)
+    if p == act then
+      activeIndex = i
+      widths[i] = widths[i] + TAB_X - 4
+      b:SetWidth(widths[i])
+    end
   end
   for i = #plans + 1, #f.tabs do f.tabs[i]:Hide() end
   local newW = f.newTab:FitWidth()
@@ -530,6 +574,8 @@ local function make()
   f.newTab = UI.Tab(f.strip, T, function()
     local L = ns.craftList
     local was = L.active()
+    -- already on a new plan nothing was done with: name that one (pressing this again doesn't pile up empty plans)
+    if was and L.isBlank(was) then LW.startRename(was) return end
     local p = L.newPlan()
     if p then LW.startRename(p, was and was.id or false) end
   end)
@@ -591,8 +637,33 @@ local function make()
   f.search:SetPoint("TOPLEFT", f.strip, "BOTTOMLEFT", 0, -8)
   f.planLine = UI.Text(f.body, T.fontSmall + 1, T.muted)
   f.planLine:SetPoint("LEFT", f.search, "RIGHT", 12, 0)
-  f.planLine:SetPoint("RIGHT", f.body, "RIGHT", -4, 0)
   f.planLine:SetWordWrap(false)
+  -- Rename and Delete plan for the open plan, in plain sight (the tab's menu has them too)
+  local function link(label, hover, tip, onClick)
+    local b = CreateFrame("Button", nil, f.body)
+    b.label = UI.Text(b, T.fontSmall + 1, T.muted)
+    b.label:SetPoint("CENTER")
+    b.label:SetText(label)
+    b:SetSize(math.ceil((b.label.GetStringWidth and b.label:GetStringWidth() or 0)) + 6, 20)
+    b:SetScript("OnEnter", function(self)
+      self.label:SetTextColor(rgba(hover))
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+      GameTooltip:AddLine(label, 1, 1, 1)
+      GameTooltip:AddLine(tip, nil, nil, nil, true)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self) self.label:SetTextColor(rgba(T.muted)); GameTooltip:Hide() end)
+    b:SetScript("OnClick", function(self) GameTooltip:Hide(); onClick(self) end)
+    return b
+  end
+  f.planDelete = link("Delete plan", T.danger, "Delete the open plan. An empty plan goes at once; one with recipes asks first.",
+    function(self) LW.deletePlan(self, ns.craftList.active()) end)
+  f.planDelete:SetPoint("RIGHT", f.body, "RIGHT", -2, 0)
+  f.planDelete:SetPoint("TOP", f.search, "TOP", 0, -3)
+  f.planRename = link("Rename", T.accent, "Give the open plan another name. Enter keeps it, Esc cancels.",
+    function() LW.startRename(ns.craftList.active()) end)
+  f.planRename:SetPoint("RIGHT", f.planDelete, "LEFT", -8, 0)
+  f.planLine:SetPoint("RIGHT", f.planRename, "LEFT", -10, 0)
 
   f.list = ns.widgets.VList(f.body, T, ROW_H, buildRow, paintRow, 3, "")
   f.list:SetPoint("TOPLEFT", f.search, "BOTTOMLEFT", 0, -8)
@@ -627,7 +698,7 @@ local function make()
     GameTooltip:Show()
   end)
   p:HookScript("OnLeave", function() GameTooltip:Hide() end)
-  f:SetScript("OnShow", function() LW.render() end)
+  f:HookScript("OnShow", function() LW.render() end) -- a hook: the window's own OnShow (Escape, one window at a time) stays
   f:SetScript("OnSizeChanged", function() if f:IsShown() then f.list:Render(); LW.renderTabs() end end)
   return f
 end

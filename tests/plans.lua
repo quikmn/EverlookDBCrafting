@@ -232,6 +232,78 @@ step("+ New plan: the name box sits on the new plan's tab; Escape takes the plan
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("removing a plan is in plain sight: an x on the open tab, Rename and Delete plan in the plan line", function()
+  local UIL = LibStub("EverlookUI-1")
+  local f = EverlookCraftList
+  local was = L.active()
+  local before = #L.plans()
+  local function tabOf(p) for _, b in ipairs(f.tabs) do if b.planId == p.id and b:IsShown() then return b end end end
+  -- the x shows on the open plan's tab only
+  for i, p in ipairs(L.plans()) do eq(f.tabs[i].x:IsShown(), p == was, "x on the open tab only: " .. p.name) end
+  check(f.planRename:IsShown() and f.planDelete:IsShown(), "Rename and Delete plan under the tabs")
+  -- an empty plan: the x deletes it at once
+  local p = L.newPlan("Scratch")
+  local tab = tabOf(p)
+  check(tab and tab.x:IsShown(), "the new plan's x")
+  tab.x:GetScript("OnClick")(tab.x, "LeftButton")
+  check(not UIL.IsPopupShown(), "an empty plan doesn't ask")
+  eq(#L.plans(), before, "gone at once")
+  -- a plan with recipes asks first
+  p = L.newPlan("Scratch")
+  L.add(VEST, 2)
+  tab = tabOf(p)
+  tab.x:GetScript("OnClick")(tab.x, "LeftButton")
+  check(UIL.IsPopupShown(), "a plan with recipes asks first")
+  check(L.plan(p.id), "still there while it asks")
+  UIL.ClosePopup()
+  check(L.plan(p.id), "closing the question keeps the plan")
+  -- the plan line's links
+  f.planRename:GetScript("OnClick")(f.planRename, "LeftButton")
+  check(f.rename:IsShown() and f.rename.planId == p.id, "Rename opens the name box")
+  f.rename:GetScript("OnEscapePressed")(f.rename)
+  check(L.plan(p.id) and p.name == "Scratch", "Escape on a plain rename keeps the plan and its name")
+  f.planDelete:GetScript("OnClick")(f.planDelete, "LeftButton")
+  check(UIL.IsPopupShown(), "Delete plan asks for a plan with recipes")
+  UIL.ClosePopup()
+  L.clear()
+  f.planDelete:GetScript("OnClick")(f.planDelete, "LeftButton")
+  check(not L.plan(p.id), "Delete plan on an empty plan: gone at once")
+  L.setActive(was.id)
+  eq(#L.plans(), before, "plans as before")
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("new plans you leave untouched don't pile up", function()
+  local f = EverlookCraftList
+  local was = L.active()
+  local before = #L.plans()
+  f.newTab:GetScript("OnClick")(f.newTab, "LeftButton")
+  f.rename:GetScript("OnEnterPressed")(f.rename) -- Enter on the default name
+  eq(L.active().name, "New plan", "a new plan with the default name")
+  local blank = L.active()
+  -- + New plan again: no second empty plan, the name box is on the one you have
+  f.newTab:GetScript("OnClick")(f.newTab, "LeftButton")
+  eq(#L.plans(), before + 1, "pressing it again doesn't make another")
+  eq(f.rename.planId, blank.id, "the name box is on the empty one")
+  f.rename:GetScript("OnEscapePressed")(f.rename)
+  check(L.plan(blank.id), "Escape there keeps it (it was there before the press)")
+  -- going to another plan takes the untouched one away
+  L.setActive(was.id)
+  eq(#L.plans(), before, "left untouched: taken away")
+  -- one you named, or put a recipe in, stays
+  local named = L.newPlan("Gifts")
+  L.setActive(was.id)
+  check(L.plan(named.id), "a named plan stays")
+  L.deletePlan(named.id)
+  local used = L.newPlan()
+  L.add(VEST, 1)
+  L.setActive(was.id)
+  check(L.plan(used.id), "a plan with a recipe stays")
+  L.deletePlan(used.id)
+  L.setActive(was.id)
+  eq(#L.plans(), before, "plans as before")
+end)
+
 step("tabs that don't fit go under More; the open one always shows", function()
   local shown, more = LW.fitTabs({ 100, 100, 100, 100 }, 4, 330, 90, 60)
   check(more, "overflow")

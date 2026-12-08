@@ -152,9 +152,17 @@ function L.allEntries()
   return out
 end
 
+-- a new plan nothing was done with: no recipes, and still called "New plan" (or "New plan 2", ...)
+function L.isBlank(p)
+  return p ~= nil and #p.list == 0 and type(p.name) == "string" and (p.name == "New plan" or p.name:match("^New plan %d+$") ~= nil)
+end
+
+-- open a plan. A new plan you leave without naming it or adding anything is taken away (they don't pile up).
 function L.setActive(id)
   local d = db()
   if not d or not L.plan(id) then return false end
+  local was, wasIndex = L.plan(d.planActive)
+  if was and was.id ~= id and L.isBlank(was) then table.remove(d.plans, wasIndex) end
   d.planActive = id
   L.changed()
   return true

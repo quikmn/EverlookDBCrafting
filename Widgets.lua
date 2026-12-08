@@ -236,6 +236,10 @@ function W.Window(o)
   f.grip = grip
 
   UI.CloseOnEscape(f)
+  -- Escape in a window you came to from another of ours goes back there (like its Back link); else it closes
+  f.eluiEscape = function(self)
+    if self.eluiCameFrom and not self.eluiHosted and UI.HandBack then UI.HandBack(self) return true end
+  end
   -- one of our windows (EverlookUI 22): opening it takes the place of the one on screen (the guide -> the planner),
   -- with a back link; inside the EverlookDB window (/edb) it is drawn in the page as one of Crafting's tabs
   if UI.FamilyWindow then UI.FamilyWindow(f) end
