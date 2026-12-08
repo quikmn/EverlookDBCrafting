@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.18.0 (2026-12-08)
 - Every window has the same slim title bar: drag it to move the window; the gear and close sit on the right.
 
 ## v0.17.0 (2026-12-08)
