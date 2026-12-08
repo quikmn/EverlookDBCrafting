@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.15.0 (2026-12-08)
 - /ecraft now opens your skill-up guide, or the planner when you haven't planned a route yet. The gear in the guide (or /ecraft options) opens the window with every setting.
 - No route yet? The guide shows a "Plan a profession" button.
 - Every button that fills your auction house shopping list now says "Add to shopping list", and the reply names the list. The craft queue button is simply "Queue".
