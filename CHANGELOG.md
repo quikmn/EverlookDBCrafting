@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.19.3 (2026-12-08)
 - Skill-up guide: the card says what it is, "Craft this next to level up", and which plan it comes from. It moves on by itself when your skill passes the step.
 - Crafting queue: the name box for a plan now sits on that plan's own tab instead of covering the first one. It says what the keys do: Enter keeps the name, Esc cancels. Pressing Esc after "+ New plan" takes the new plan away again and opens the plan you were on.
 
