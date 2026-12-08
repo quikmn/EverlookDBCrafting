@@ -433,6 +433,7 @@ local function paintRow(r, row, rt, skillNow)
   r.icon:SetTexture(ns.recipeIcon(rec))
   r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   local col = rec and ns.widgets.colorCode(ns.colorAt(rec, math.max(st.from, skillNow or 0))) or "|cffffffff"
+  if row.done then col = "|cff8d94a3" end -- a step you finished is all grey: colour is for what is still ahead
   -- the skill it takes you from and to: "185-215  Elixir of Agility", then how many to craft
   r.name:SetText(("%s%d\226\128\147%d|r  %s"):format(col, st.from, st.to, rec and rec.name or "?"))
   if row.done then r.name:SetTextColor(rgba(T.muted)) end
