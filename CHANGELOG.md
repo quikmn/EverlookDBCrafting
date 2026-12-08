@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- A picture at the top of the planner and of the Crafting page in the EverlookDB window (/edb): a smith at the forge at night.
+
 ## v0.19.0 (2026-12-08)
 - The crafting queue now holds plans: a tab for each, so you can see what you planned and for whom. Make a new plan, rename, clear or delete one (click its tab again, or right-click it). Your old queue is split into plans by who crafts it, like "Fake: Engineering".
 - The plan made for the character you're on opens by itself. Queue buttons add to the open plan and say which one.
