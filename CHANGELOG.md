@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Skill-up guide: finished steps are now all grey. Before, a done step could still show in green or orange, which looked like the step you were on.
+
 ## v0.19.1 (2026-12-08)
 - A picture at the top of the planner and of the Crafting page in the EverlookDB window (/edb): a smith at the forge at night.
 
