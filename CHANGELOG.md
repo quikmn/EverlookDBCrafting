@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.13.2 (2026-12-08)
 - Skill-up guide: every step says the skill it takes you from and to, and how many to craft, like "185–215 Elixir of Agility, craft ~27x".
 
 ## v0.13.1 (2026-12-08)
