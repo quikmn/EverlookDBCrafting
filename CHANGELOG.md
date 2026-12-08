@@ -1,5 +1,8 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Skill-up guide: when you scroll the list, the section you're in keeps its title at the top (Shopping list, In your bags, Steps), and a thin scrollbar shows where you are.
+
 ## v0.13.0 (2026-12-05)
 - New: Craftsman's Writs (/ecraft writs, or the Writs button in Merchant's Favor). Pick a goal (Friendly to Exalted, or an amount) and see your standing, the cheapest writs per reputation on the auction house (the writ plus the item it asks for, bought or crafted with a recipe you know), the gold and the days it takes, each writ once a day.
 - "Hand in today" lists the writs in your bags and the ones you're buying, zone by zone, with the customer and a Waypoint button. Writs you've done today are marked.
