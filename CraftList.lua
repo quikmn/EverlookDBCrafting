@@ -1,5 +1,5 @@
--- The crafting queue (once the Crafting list): what you plan to craft, account wide (EverlookCraftDB.list, this PC
--- only). EverlookDB Auctions reads and writes it through the API (EverlookCraftAPI v8: its Crafting profit queues here,
+-- The crafting queue (once the Crafting list): what you plan to craft, account wide (this PC only), in named plans
+-- (EverlookCraftDB.plans; v0.19), one open at a time. EverlookDB Auctions reads and writes it through the API (EverlookCraftAPI v8: its Crafting profit queues here,
 -- its Buy materials buys what the whole queue misses). Each entry is a recipe and how many times to craft it, and
 -- optionally how many of its item to keep in stock (keep): such an entry's count is what is missing of the item
 -- everywhere (bags, bank, mail, alts, your auctions) and refills itself. Each entry has a status (ready, need
@@ -18,20 +18,212 @@ local MAX_DEPTH = 6
 
 local function db() return EverlookCraftDB end
 
-function L.entries()
-  local d = db()
-  if not d then return {} end
-  d.list = d.list or {}
-  return d.list
+---------------------------------------------------------------------------------------------------------------------
+-- Plans: the queue is a set of named plans (EverlookCraftDB.plans = { { id, name, char (who it's for), list } }), one
+-- of them open (planActive). Everything below (add, the tree, the shopping list, the API) works on the open plan.
+
+local function newId(d)
+  local top = d.planNext or 0
+  for _, p in ipairs(d.plans or {}) do top = math.max(top, p.id or 0) end
+  d.planNext = top + 1
+  return d.planNext
 end
 
--- the entry of a spell (its own or a twin's), its index
-function L.find(spell)
+-- a name no other plan has: "Tailoring", "Tailoring 2", ...
+local function freeName(d, name, except)
+  local taken = {}
+  for _, p in ipairs(d.plans or {}) do if p ~= except then taken[p.name] = true end end
+  if not taken[name] then return name end
+  local i = 2
+  while taken[name .. " " .. i] do i = i + 1 end
+  return name .. " " .. i
+end
+
+-- Who would craft a recipe: you when you know it, else the first of your characters who knows it, else you when you
+-- have its profession, else the one of your characters highest in it; nil when none has it.
+function L.crafter(r)
+  if not r then return nil end
+  local me = ns.me()
+  if me and L.knowsMe(r) then return me.name end
+  local by = ns.scan.knownBy(r.spell)
+  if by[1] then return by[1] end
+  if me and me.profs[r.skill] and me.profs[r.skill].rank then return me.name end
+  local best, bestRank
+  for _, c in pairs(EverlookCraftDB and EverlookCraftDB.chars or {}) do
+    local p = c.profs and c.profs[r.skill]
+    if p and p.rank and c.name and (not bestRank or p.rank > bestRank) then best, bestRank = c.name, p.rank end
+  end
+  return best
+end
+
+-- The single queue of v0.18 and older becomes plans, one per character and profession ("Fake: Engineering"), or per
+-- profession when none of your characters has it ("Alchemy"), so each one says who it was for.
+function L.migrate()
+  local d = db()
+  if not d then return end
+  local old = d.list
+  d.list = nil
+  d.plans = d.plans or {}
+  if type(old) ~= "table" then return end
+  local byKey = {}
+  for _, e in ipairs(old) do
+    if type(e) == "table" and e.spell then
+      local r = ns.recipeBySpell(e.spell)
+      local who = L.crafter(r)
+      local key = tostring(who) .. "\001" .. tostring(r and r.skill)
+      local p = byKey[key]
+      if not p then
+        local prof = r and ns.profName(r.skill) or "Other"
+        p = { id = newId(d), name = freeName(d, who and (who .. ": " .. prof) or prof), char = who, list = {} }
+        byKey[key] = p
+        d.plans[#d.plans + 1] = p
+      end
+      p.list[#p.list + 1] = e
+    end
+  end
+end
+
+-- every plan (there is always one)
+function L.plans()
+  local d = db()
+  if not d then return {} end
+  if not d.plans or d.list then L.migrate() end
+  if #d.plans == 0 then
+    local me = ns.me()
+    d.plans[1] = { id = newId(d), name = "My plan", char = me and me.name, list = {} }
+  end
+  return d.plans
+end
+
+function L.plan(id)
+  for i, p in ipairs(L.plans()) do if p.id == id then return p, i end end
+end
+
+-- the open plan
+function L.active()
+  local d = db()
+  if not d then return nil end
+  local plans = L.plans()
+  local p = L.plan(d.planActive)
+  if p then return p end
+  d.planActive = plans[1].id
+  return plans[1]
+end
+
+function L.entries()
+  local p = L.active()
+  return p and p.list or {}
+end
+
+-- "Tailoring" (the open plan's name)
+function L.planName(p)
+  p = p or L.active()
+  return p and p.name or "Crafting queue"
+end
+
+-- the entry of a spell (its own or a twin's) in a plan (default: the open one), its index
+function L.find(spell, plan)
   local r = ns.recipeBySpell(spell)
   local key = r and r.spell or spell
-  for i, e in ipairs(L.entries()) do
+  local list = plan and plan.list or L.entries()
+  for i, e in ipairs(list) do
     if e.spell == key then return e, i end
   end
+end
+
+-- the entry of a spell in the open plan, else in any other: entry, plan
+function L.findAny(spell)
+  local e = L.find(spell)
+  if e then return e, L.active() end
+  for _, p in ipairs(L.plans()) do
+    e = L.find(spell, p)
+    if e then return e, p end
+  end
+end
+
+-- every plan's entries, the open plan's first: { { e, plan } }
+function L.allEntries()
+  local out, act = {}, L.active()
+  if not act then return out end
+  for _, e in ipairs(act.list) do out[#out + 1] = { e, act } end
+  for _, p in ipairs(L.plans()) do
+    if p ~= act then for _, e in ipairs(p.list) do out[#out + 1] = { e, p } end end
+  end
+  return out
+end
+
+function L.setActive(id)
+  local d = db()
+  if not d or not L.plan(id) then return false end
+  d.planActive = id
+  L.changed()
+  return true
+end
+
+-- a new, empty plan for this character, opened; returns it
+function L.newPlan(name)
+  local d = db()
+  if not d then return nil end
+  L.plans()
+  local me = ns.me()
+  local p = { id = newId(d), name = freeName(d, (name and name ~= "") and name or "New plan"), char = me and me.name, list = {} }
+  d.plans[#d.plans + 1] = p
+  d.planActive = p.id
+  L.changed()
+  return p
+end
+
+function L.renamePlan(id, name)
+  local d, p = db(), L.plan(id)
+  name = type(name) == "string" and name:gsub("^%s+", ""):gsub("%s+$", "") or ""
+  if not d or not p or name == "" then return false end
+  p.name = freeName(d, name:sub(1, 40), p)
+  L.changed()
+  return true
+end
+
+-- delete a plan and its recipes; the plan beside it opens (a new empty one when it was the last)
+function L.deletePlan(id)
+  local d = db()
+  local p, i = L.plan(id)
+  if not d or not p then return false end
+  table.remove(d.plans, i)
+  if d.planActive == id then
+    local nextP = d.plans[i] or d.plans[i - 1]
+    d.planActive = nextP and nextP.id or nil
+  end
+  L.plans()
+  L.changed()
+  return true
+end
+
+-- The plan to open at login: one made for this character (the last used of those), else the one most of whose
+-- recipes are in this character's professions, else the last used.
+function L.pickDefault()
+  local d, me = db(), ns.me()
+  if not d or not me then return end
+  local plans, act = L.plans(), L.active()
+  local mine = {}
+  for _, p in ipairs(plans) do if p.char and p.char == me.name then mine[#mine + 1] = p end end
+  for _, p in ipairs(mine) do if p == act then return act end end
+  if mine[1] then d.planActive = mine[1].id return mine[1] end
+  local best, bestN = nil, 0
+  for _, p in ipairs(plans) do
+    local n = 0
+    for _, e in ipairs(p.list) do
+      local r = ns.recipeBySpell(e.spell)
+      if r and me.profs[r.skill] and me.profs[r.skill].rank then n = n + 1 end
+    end
+    if n > bestN or (n == bestN and n > 0 and p == act) then best, bestN = p, n end
+  end
+  if best then d.planActive = best.id return best end
+  return act
+end
+
+-- what a Queue button says: Linen Cloak: 2 in your crafting plan "Tailoring".
+function L.addedText(r, n)
+  local e = r and L.find(r.spell)
+  return ("%s: %d in your crafting plan \"%s\"."):format(r and r.name or "?", e and e.n or n or 1, L.planName())
 end
 
 -- the queue changed: this addon's windows, then whoever listens through the API (EverlookDB Auctions)
@@ -91,8 +283,10 @@ function L.remove(spell)
   return true
 end
 
+-- empty the open plan (the plan stays)
 function L.clear()
-  if db() then db().list = {} end
+  local p = L.active()
+  if p then p.list = {} end
   changed()
 end
 
@@ -144,7 +338,8 @@ end
 -- when a count changed. Runs when what you have changes, so a stale count puts itself right on the next read.
 function L.restock()
   local moved = false
-  for _, e in ipairs(L.entries()) do
+  for _, pe in ipairs(L.allEntries()) do
+    local e = pe[1]
     local r = e.keep and ns.recipeBySpell(e.spell)
     if r and r.creates and r.creates ~= 0 then
       local want = math.max(0, math.ceil((e.keep - L.stockOf(r.creates)) / (r.yield or 1) - 1e-6))
@@ -235,12 +430,13 @@ function L.status(e, r)
   return { key = "ready", text = can >= e.n and "ready" or ("ready: %d now"):format(can), can = can }
 end
 
--- The next entry to craft, top to bottom: the first one ready (you know it, its materials are in your bags, no
+-- The next entry to craft, top to bottom (the open plan, then the others): the first one ready (you know it, its materials are in your bags, no
 -- cooldown) that makes an item, of profession skill when given. Returns entry, recipe, crafts (as many as the bags allow, up to its
 -- count) and how many were skipped for want of materials.
 function L.next(skill)
   local skipped = 0
-  for _, e in ipairs(L.entries()) do
+  for _, pe in ipairs(L.allEntries()) do
+    local e = pe[1]
     local r = e.n > 0 and ns.recipeBySpell(e.spell)
     -- an enchant (it makes no item) needs an item to put it on: that one is cast by hand
     if r and r.creates and r.creates ~= 0 and (not skill or r.skill == skill) then
@@ -430,6 +626,9 @@ end
 
 L.LIST_NAME = "Crafting queue"
 
+-- the shopping list of the open plan: "Crafting: Tailoring"
+function L.listName() return "Crafting: " .. L.planName() end
+
 -- Where a shopping list can go: "EverlookDB Auctions", "Auctionator" or nil
 function L.shoppingTarget()
   local api = rawget(_G, "EverlookDBAuctionsAPI")
@@ -497,7 +696,7 @@ end
 -- Send the missing materials to EverlookDB Auctions' shopping list (else Auctionator's). true, or false and why.
 function L.sendToAuctions()
   local items = L.shoppingItems()
-  local ok, why = L.sendList(L.LIST_NAME, items, function(ok2, msg)
+  local ok, why = L.sendList(L.listName(), items, function(ok2, msg)
     ns.print(ok2 and L.sentText(#items, msg) or ("couldn't send the list: " .. tostring(msg)))
   end)
   if ok then return true, why end
@@ -505,7 +704,7 @@ function L.sendToAuctions()
 end
 
 function L.sentText(n, where)
-  return ns.shoppingSaid(n, L.LIST_NAME, where, " (vendor goods left out)")
+  return ns.shoppingSaid(n, L.listName(), where, " (vendor goods left out)")
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -516,8 +715,16 @@ ns.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
   if unit ~= "player" or not db() then return end
   spell = plain(spell)
   if type(spell) ~= "number" then return end
-  local e = L.find(spell)
-  if e and e.n > 0 then L.set(e.spell, e.n - 1) end
+  local e, p = L.findAny(spell)
+  if not (e and e.n > 0) then return end
+  if p == L.active() then L.set(e.spell, e.n - 1) return end
+  -- in another plan: one off there (the last one takes it off that plan)
+  e.n = e.n - 1
+  if e.n <= 0 and not e.keep then
+    local _, i = L.find(e.spell, p)
+    if i then table.remove(p.list, i) end
+  end
+  changed()
 end)
 
 local prevStock = ns.onStock
@@ -525,6 +732,8 @@ ns.onStock = function()
   if prevStock then prevStock() end
   if db() and L.restock() then changed() end
 end
+-- at login the plan made for this character opens (else the last used)
+ns.on("PLAYER_LOGIN", function() if db() then L.pickDefault() end end)
 ns.on("PLAYER_ENTERING_WORLD", function()
   if db() and C_Timer and C_Timer.After then C_Timer.After(4, function() if L.restock() then changed() end end) end
 end)

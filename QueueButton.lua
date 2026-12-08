@@ -223,8 +223,7 @@ local function makeMenu()
       if m.r and n and n > 0 then
         local ok = L().add(m.r.spell, n)
         if ok then
-          local e = L().find(m.r.spell)
-          ns.print(("%s: %d in the crafting queue."):format(m.r.name, e and e.n or n))
+          ns.print(L().addedText(m.r, n))
         end
       end
       m:Hide()
@@ -260,7 +259,7 @@ function Q.showMenu(r)
   local m = makeMenu()
   m.r = r
   m.away = 0
-  m.title:SetText("Queue " .. r.name)
+  m.title:SetText(#L().plans() > 1 and ("Queue in \"%s\""):format(L().planName()) or ("Queue " .. r.name))
   local all = L().knowsMe(r) and L().canNow(r) or 0
   for i, b in ipairs(m.buttons) do
     local n = b.kind == "all" and all or b.kind

@@ -368,7 +368,15 @@ function BW.paintPrimary(r)
   local p = f and f.primary
   if not p then return end
   local e = r and ns.craftList.find(r.spell)
-  p:SetText(e and ("In the queue (x%d): add 1"):format(e.n) or "Add to queue")
+  local L = ns.craftList
+  if #L.plans() > 1 then
+    -- several plans: the button names the one it adds to
+    local name = L.planName()
+    if #name > 16 then name = name:sub(1, 15) .. "..." end
+    p:SetText(e and ("%s (x%d): add 1"):format(name, e.n) or ("Add to " .. name))
+  else
+    p:SetText(e and ("In the queue (x%d): add 1"):format(e.n) or "Add to queue")
+  end
   p:SetUsable(r ~= nil)
 end
 
@@ -470,8 +478,7 @@ local function make()
     local r = BW.selected and ns.recipeBySpell(BW.selected)
     if not r then return end
     ns.craftList.add(r.spell, 1)
-    local e = ns.craftList.find(r.spell)
-    ns.print(("%s: %d in the crafting queue."):format(r.name, e and e.n or 1))
+    ns.print(ns.craftList.addedText(r))
     if ns.listWindow then ns.listWindow.open() end
     BW.paintPrimary(r)
   end, 190)
