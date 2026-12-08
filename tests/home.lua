@@ -115,9 +115,19 @@ step("each row opens its window", function()
   eq(table.concat(calls, " "), "open open open open", "four windows")
   -- one window at a time: each opened in the place of the one before, which knows the way back
   local favor, writs = rawget(_G, "EverlookCraftFavor"), rawget(_G, "EverlookCraftWrits")
+  check(favor and writs, "the favor and writs windows")
   if favor and writs then
     check(writs:IsShown() and not favor:IsShown(), "the writs window took the favor window's place")
     check(writs.eluiCameFrom == favor, "with a way back")
+    check(writs.titleBar and writs.titleBar.back == writs.eluiBack and writs.eluiBack:IsShown(), "the way back sits in the title bar")
+    -- drawn inside the EverlookDB window: its title bar hides (the home's is the one), and comes back on its own
+    local home = CreateFrame("Frame", nil, UIParent)
+    home:SetSize(800, 560)
+    check(writs.titleBar:IsShown(), "title bar shown on its own")
+    UI.HostFrame(writs, home)
+    check(not writs.titleBar:IsShown(), "title bar hidden inside the home")
+    UI.UnhostFrame(writs)
+    check(writs.titleBar:IsShown(), "title bar back on its own")
   end
   eq(rows[2].value(), "empty", "queue value")
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))

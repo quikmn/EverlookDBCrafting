@@ -178,13 +178,13 @@ end
 local function make()
   if f then return f end
   f = ns.widgets.Window({ name = "EverlookCraftWrits", posKey = "writs", title = "Craftsman's Writs", icon = "scroll",
-    width = 820, height = 640, minWidth = 780, minHeight = 420, point = "CENTER", x = 240, y = 10, top = 190,
+    width = 820, height = 640, minWidth = 780, minHeight = 420, point = "CENTER", x = 240, y = 10, top = 184,
     hint = "Hand in a writ and the item it asks for at its customer, once a day per writ." })
   T = f.T
   local v = { host = f }
   -- the goal: a standing, or this much more reputation; and the side
   local goalBar = CreateFrame("Frame", nil, f)
-  goalBar:SetPoint("TOPLEFT", 16, -62)
+  goalBar:SetPoint("TOPLEFT", 16, -ns.widgets.HEAD)
   goalBar:SetPoint("RIGHT", f, "RIGHT", -16, 0)
   goalBar:SetHeight(26)
   local gl = UI.Text(goalBar, T.fontSmall + 1, T.muted)
