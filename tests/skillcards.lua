@@ -323,6 +323,7 @@ step("move, lock and reset", function()
   local m
   for _, f in ipairs({ UIParent:GetChildren() }) do if f.__scripts and f.__scripts.OnDragStop and f:IsShown() and f.SetMovable then m = f end end
   check(m, "the mover")
+  m:GetScript("OnDragStart")(m)
   m:GetScript("OnDragStop")(m)
   check(S().skillPos and S().skillPos[1] == -700 and S().skillPos[2] == -100, "spot saved: " .. tostring(S().skillPos and S().skillPos[1]))
   local x, y, how = K.anchorXY()
