@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.16.0 (2026-12-08)
 - Has its own page in the EverlookDB window (/edb): where your skill-up route stands, and the guide, crafting queue, recipes, Merchant's Favor, Craftsman's Writs and the planner in one click.
 
 ## v0.15.0 (2026-12-08)
