@@ -855,6 +855,28 @@ step("not this one: a skipped recipe leaves the route, another takes its place, 
   check(back, "no route after bringing it back")
 end)
 
+step("camp features: a step crafted next to a Fermenter gets a row before it and the Fermenter on the shopping list", function()
+  local tool = ns.DATA.tools[-279970]
+  check(tool and tool[1] == "Fermenter" and tool[3] == 1, "the Fermenter is a camp tool in the data")
+  local dye = ns.plans.recipe(171, 1249632)
+  check(dye and dye.tools and dye.tools[1] == -279970, "Viridian Dye needs the Fermenter")
+  -- a route saved before the data had camp features: no camp tool in it
+  local rt = { skill = 171, from = 200, to = 230, steps = { { spell = 1249632, from = 215, to = 230, n = 12, n90 = 14 } }, trainings = {}, tools = {} }
+  local rows = ns.guide.rows(rt, 215)
+  local camp, at, stepAt
+  for j, r in ipairs(rows) do
+    if r.kind == "tool" and r.tl.camp then camp, at = r, j end
+    if r.kind == "step" and not stepAt then stepAt = j end
+  end
+  check(camp and camp.tl.item == 279970, "no Fermenter row")
+  check(at and stepAt and at < stepAt, "the Fermenter row comes before the step")
+  local title = ns.options.rowTitle(camp, 171)
+  check(title:find("Fermenter", 1, true) and title:find("campfire", 1, true), "title: " .. title)
+  check(ns.options.rowDetail(camp, 171):find("one camp item an hour", 1, true), "detail says one an hour")
+  check((ns.plans.remaining(rt, 215)[279970] or 0) == 1, "one Fermenter on the shopping list")
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("buy or craft in the guide: a click switches an intermediate, the list follows", function()
   local rt = ns.plans.calculate(197, 200, 120)
   local made

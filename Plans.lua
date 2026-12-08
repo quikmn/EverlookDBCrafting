@@ -146,7 +146,7 @@ function Pl.calculate(skill, to, from)
   out.tools = {}
   for _, tl in ipairs(res.tools or {}) do
     out.tools[#out.tools + 1] = { key = tl.key, name = tl.name, at = tl.at, kind = tl.kind, spell = tl.r and tl.r.spell or nil,
-      item = tl.item, price = tl.price }
+      item = tl.item, price = tl.price, camp = tl.camp }
   end
   for _, x in ipairs(res.shop.raw) do out.raw[#out.raw + 1] = { id = x.id, n = x.n, price = x.price } end
   for _, x in ipairs(res.shop.crafted) do out.crafted[#out.crafted + 1] = { id = x.id, n = x.n, crafts = x.crafts, spell = x.via.spell } end
@@ -265,6 +265,7 @@ function Pl.remaining(route, skillNow)
     end
   end
   local lastTo
+  local camps = {} -- camp features the steps ahead are crafted next to (a Fermenter): key -> the item that places it
   for i, st in ipairs(route.steps) do
     if not done[i] and not (skillNow and skillNow >= st.to) then
       lastTo = st.to
@@ -280,12 +281,21 @@ function Pl.remaining(route, skillNow)
           if want - use > 0 then take(m[1], want - use, 0) end
         end
         if r.creates and r.creates ~= 0 then made[r.creates] = (made[r.creates] or 0) + crafts * (r.yield or 1) end
+        for _, key in ipairs(r.tools or {}) do
+          local tool = ns.DATA.tools and ns.DATA.tools[key]
+          if tool and tool[3] == 1 then camps[key] = tool[2][1] end
+        end
       end
     end
   end
   -- tools for the steps still ahead
   for _, tl in ipairs(route.tools or {}) do
     if lastTo and tl.item and (tl.kind == "make" or tl.kind == "buy") and toolMissing(tl) then take(tl.item, 1, 0) end
+    if tl.camp then camps[tl.key] = nil end
+  end
+  -- one of each camp feature you have none of (also on a route planned before the data had them)
+  for key, item in pairs(camps) do
+    if item and toolMissing({ key = key, item = item }) then take(item, 1, 0) end
   end
   return need
 end

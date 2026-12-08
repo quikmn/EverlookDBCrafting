@@ -68,6 +68,8 @@ step("loads in TOC order; 30 crates, each with its bundles", function()
   MOCK.Fire("PLAYER_LOGIN")
   F = ns.favor
   check(F and ns.favorWindow, "modules missing")
+  -- one crate with an unknown Favor, whatever the data knows by now (the "unknown" paths below)
+  ns.DATA.crates[ART_ORE][6] = 0
   local cs = F.crates()
   eq(#cs, 30, "crates")
   local h = F.crate(HERBS)

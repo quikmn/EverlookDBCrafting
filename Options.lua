@@ -208,7 +208,9 @@ function O.rowTitle(row, skill)
   elseif row.kind == "tool" then
     local tl = row.tl
     local verb = tl.kind == "make" and "Make" or tl.kind == "buy" and "Buy" or "Get"
-    return ("%s %s"):format(verb, tl.item and (ns.itemInfo(tl.item)) or tl.name or "a tool")
+    local name = tl.item and (ns.itemInfo(tl.item)) or tl.name or "a tool"
+    if tl.camp then return ("%s a %s, place it at your campfire"):format(verb, name) end
+    return ("%s %s"):format(verb, name)
   end
   local r = ns.plans.recipe(skill, row.st.spell)
   return r and r.name or ("spell " .. row.st.spell)
@@ -227,6 +229,12 @@ function O.rowDetail(row, skill)
   elseif row.kind == "tool" then
     local tl = row.tl
     local parts = { ("a tool (%s) the steps from %d need"):format(tl.name or "?", tl.at) }
+    if tl.camp then
+      -- a camp feature: crafted next to it, not from your bags
+      parts[1] = ("the steps from %d are crafted next to a %s. Light your own campfire (one in town may go out), "
+        .. "place it there and craft them all in one go: you can place one camp item an hour, so bring every material")
+        :format(tl.at, (ns.itemInfo(tl.item or 0)) or tl.name or "camp feature")
+    end
     if tl.kind == "make" then
       local r = tl.spell and ns.recipeBySpell(tl.spell)
       parts[#parts + 1] = "craft one: " .. (r and r.name or "its recipe")

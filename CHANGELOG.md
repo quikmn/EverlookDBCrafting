@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Skill-up guide: recipes that have to be crafted next to a camp feature (a Fermenter for Viridian Dye, a Tanning Rack, Spinning Wheel, Iron Oven, Master Forge and more) now get a step before them: buy one, light your own campfire, place it and craft them all there. It's on the shopping list too, with its price.
+- Fresh recipe and price data.
+
 ## v0.13.2 (2026-12-08)
 - Skill-up guide: every step says the skill it takes you from and to, and how many to craft, like "185–215 Elixir of Agility, craft ~27x".
 

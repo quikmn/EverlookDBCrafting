@@ -350,9 +350,11 @@ function P.toolSteps(steps, recipes, o, cost)
     handled[key] = true
     local tool = o.tools[key]
     if not tool then return end
+    -- a camp feature (a Fermenter) is placed at a campfire each time: the step stays as a reminder, also with one in bags
+    local camp = tool[3] == 1
     local isItem = {}
     for _, id in ipairs(tool[2]) do
-      if made[id] or (o.hasItem and o.hasItem(id)) then return end
+      if not camp and (made[id] or (o.hasItem and o.hasItem(id))) then return end
       isItem[id] = true
     end
     local best, bestCost
@@ -363,7 +365,7 @@ function P.toolSteps(steps, recipes, o, cost)
         if not bestCost or c < bestCost then best, bestCost = r, c end
       end
     end
-    local t = { key = key, name = tool[1], at = at }
+    local t = { key = key, name = tool[1], at = at, camp = camp or nil }
     if best then
       for _, k in ipairs(best.tools or {}) do need(k, at, guard + 1) end
       t.kind, t.r, t.item = "make", best, best.creates
