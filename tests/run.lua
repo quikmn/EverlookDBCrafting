@@ -762,6 +762,22 @@ step("the planner page and the guide window build and show a route", function()
   local i = ns.plans.currentStep(ns.plans.saved(197), 120)
   eq(i, 2, "the next step is current after marking the first done")
   EverlookCraftChar.done[197] = {}
+  -- scrolled into a section, its heading stays on top; the scrollbar shows when there is more than fits
+  local G = ns.guide
+  ns.settings().guideRows = 6
+  local all = G.rows(ns.plans.saved(197), ns.plans.skillNow(197))
+  local bagsAt
+  for j, r in ipairs(all) do if r.text == "In your bags" then bagsAt = j end end
+  G.offset = bagsAt -- the row after the heading is the first one scrolled to
+  G.render()
+  if #all > 6 then
+    eq(G.view[1].kind, "head", "the section heading stays on top when scrolled")
+    check(EverlookCraftGuide.thumb:IsShown(), "no scrollbar with more rows than fit")
+  end
+  G.offset = 9999; G.render()
+  local function key(r) return r.kind .. ":" .. tostring(r.i or r.id or r.text or r.skipped) end
+  eq(key(G.view[#G.view]), key(all[#all]), "scrolled to the end, the last row shows")
+  G.offset = 0; ns.settings().guideRows = nil; G.render()
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 

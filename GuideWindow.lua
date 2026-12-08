@@ -503,6 +503,15 @@ local function makeFrame()
   f.list:SetPoint("TOPLEFT", PAD, -188)
   f.list:SetPoint("RIGHT", -PAD, 0)
   f.rows = {}
+  f.track = f:CreateTexture(nil, "ARTWORK")
+  f.track:SetWidth(3)
+  f.track:SetPoint("TOPLEFT", f.list, "TOPRIGHT", 5, 0)
+  f.track:SetColorTexture(1, 1, 1, 0.06)
+  f.track:Hide()
+  f.thumb = f:CreateTexture(nil, "OVERLAY")
+  f.thumb:SetWidth(3)
+  f.thumb:SetColorTexture(rgba(T.muted))
+  f.thumb:Hide()
   f.hint = text(f, T.fontSmall, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
@@ -597,17 +606,43 @@ function G.render()
 
   local rows = G.rows(rt, skillNow)
   local max = settings().guideRows or 18
-  G.offset = math.max(0, math.min(G.offset, #rows - max))
+  -- scrolled into a section, its heading stays on top (it takes a row, so the end is one row further)
+  local maxOff = #rows - max
+  if maxOff > 0 then maxOff = maxOff + 1 end
+  G.offset = math.max(0, math.min(G.offset, maxOff))
   local top = cst and -188 or -86
   f.list:ClearAllPoints()
   f.list:SetPoint("TOPLEFT", PAD, top)
   f.list:SetPoint("RIGHT", -PAD, 0)
   local shown = math.min(max, #rows)
+  local view, first = {}, G.offset + 1
+  if G.offset > 0 and rows[first] and rows[first].kind ~= "head" then
+    for j = first - 1, 1, -1 do
+      if rows[j].kind == "head" then view[1] = rows[j] break end
+    end
+  end
+  for j = first, #rows do
+    if #view >= shown then break end
+    view[#view + 1] = rows[j]
+  end
   for i = 1, shown do
     local r = f.rows[i] or makeRow(f, i)
     f.rows[i] = r
-    paintRow(r, rows[i + G.offset], rt, skillNow)
-    r:Show()
+    if view[i] then paintRow(r, view[i], rt, skillNow) end
+    r:SetShown(view[i] ~= nil)
+  end
+  G.view = view
+  -- a thin scrollbar when there is more than fits
+  if #rows > max and maxOff > 0 then
+    local h = shown * ROW
+    local th = math.max(16, math.floor(h * max / #rows))
+    f.track:SetHeight(h)
+    f.thumb:SetHeight(th)
+    f.thumb:ClearAllPoints()
+    f.thumb:SetPoint("TOP", f.track, "TOP", 0, -math.floor((h - th) * G.offset / maxOff + 0.5))
+    f.track:Show(); f.thumb:Show()
+  else
+    f.track:Hide(); f.thumb:Hide()
   end
   for i = shown + 1, #f.rows do f.rows[i]:Hide() end
   f.list:SetHeight(shown * ROW)
