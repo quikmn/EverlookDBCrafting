@@ -526,10 +526,6 @@ function K.move(show)
     mover = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     mover:SetSize(W, H)
     mover:SetFrameStrata("DIALOG")
-    mover:SetMovable(true)
-    mover:EnableMouse(true)
-    mover:RegisterForDrag("LeftButton")
-    mover:SetClampedToScreen(true)
     if mover.SetBackdrop then
       mover:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
       mover:SetBackdropColor(0.2, 0.6, 0.3, 0.35)
@@ -538,9 +534,8 @@ function K.move(show)
     local t = mover:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     t:SetPoint("CENTER")
     t:SetText("Skill-up cards: drag me. Right-click: done. Esc: cancel")
-    mover:SetScript("OnDragStart", mover.StartMoving)
-    mover:SetScript("OnDragStop", function(self)
-      self:StopMovingOrSizing()
+    -- moving: the family's own mover (EverlookUI 30), never the game's
+    LibStub("EverlookUI-1").Movable(mover, { name = "Crafting: skill-up cards", onMoved = function(self)
       if self:GetRight() and UIParent:GetRight() then
         S().skillPos = { math.floor(self:GetRight() - UIParent:GetRight() + 0.5), math.floor(self:GetTop() - UIParent:GetTop() + 0.5) }
       end
@@ -548,7 +543,7 @@ function K.move(show)
       local x, y = K.anchorXY()
       self:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", x, y)
       layout()
-    end)
+    end })
     mover:SetScript("OnMouseUp", function(self, button) if button == "RightButton" then self:Hide() end end)
     -- Escape: out of moving, the cards back where they were when you started
     mover.eluiEscape = function(self) K.cancelMove() return true end

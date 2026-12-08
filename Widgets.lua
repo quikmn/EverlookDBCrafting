@@ -172,15 +172,11 @@ function W.Window(o)
   f:SetSize(o.width, o.height)
   f:SetFrameStrata("MEDIUM")
   f:SetToplevel(true)
-  f:SetClampedToScreen(true)
-  f:EnableMouse(true)
-  f:SetMovable(true)
   f:SetResizable(true)
   local minW, minH = o.minWidth or o.width, o.minHeight or 360
   if f.SetResizeBounds then f:SetResizeBounds(minW, minH) elseif f.SetMinResize then f:SetMinResize(minW, minH) end
-  f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-  f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); savePos(self) end)
+  -- moving and resizing: the family's own (EverlookUI 30), never the game's
+  UI.Movable(f, { name = o.title or o.name, onMoved = savePos })
   UI.WindowChrome(f, T)
   local section = o.settings
   UI.TitleBar(f, { title = o.title or "", icon = o.icon or "hammer",
@@ -231,8 +227,7 @@ function W.Window(o)
       d:SetPoint("BOTTOMRIGHT", -(2 + j * 4), 2 + (i - j) * 4)
     end
   end
-  grip:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then f:StartSizing("BOTTOMRIGHT") end end)
-  grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); savePos(f) end)
+  UI.Sizable(f, grip, { onSized = savePos, minW = minW, minH = minH })
   f.grip = grip
 
   UI.CloseOnEscape(f)
@@ -251,6 +246,7 @@ function W.Window(o)
     f:SetPoint(o.point or "CENTER", UIParent, o.point or "CENTER", o.x or 0, o.y or 0)
   end
   f:SetScale(ns.settings().windowScale or 1)
+  if pos then UI.HoldTopLeft(f) end -- a place the game's mover saved by another corner: by its top left from now on
   f:Hide()
   return f
 end

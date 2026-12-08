@@ -452,16 +452,13 @@ local function makeFrame()
   f:SetWidth(W)
   f:SetFrameStrata("MEDIUM")
   f:SetToplevel(true)
-  f:SetClampedToScreen(true)
-  f:EnableMouse(true)
-  f:SetMovable(true)
-  f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", function(self) if not settings().guideLocked then self:StartMoving() end end)
-  f:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local p, _, rp, x, y = self:GetPoint()
-    EverlookCraftDB.guidePos = { p, rp, x, y }
-  end)
+  -- moving: the family's own mover (EverlookUI 30). The guide is held by its top left corner, so it never jumps
+  -- when its height follows the steps
+  UI.Movable(f, { name = "Crafting: guide", canMove = function() return not settings().guideLocked end,
+    onMoved = function(self)
+      local p, _, rp, x, y = self:GetPoint()
+      EverlookCraftDB.guidePos = { p, rp, x, y }
+    end })
   f:EnableMouseWheel(true)
   f:SetScript("OnMouseWheel", function(_, delta)
     G.offset = math.max(0, G.offset - delta * 3)
@@ -563,6 +560,8 @@ local function makeFrame()
   f:Hide()
   G.frame = f
   G.applyScale()
+  -- a place the game's mover saved by another corner: by its top left from now on (the guide's height follows its steps)
+  if pos then UI.HoldTopLeft(f) end
   return f
 end
 
