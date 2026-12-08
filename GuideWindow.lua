@@ -75,6 +75,7 @@ function G.rows(rt, skillNow)
   local cur = ns.plans.currentStep(rt, skillNow)
   local stepRows = {}
   local trs, ti, tls, ki = rt.trainings or {}, 1, rt.tools or {}, 1
+  local campSeen = {}
   for i, st in ipairs(rt.steps) do
     while trs[ti] and trs[ti].cap <= st.from do
       local tr = trs[ti]
@@ -82,8 +83,22 @@ function G.rows(rt, skillNow)
       ti = ti + 1
     end
     while tls[ki] and tls[ki].at <= st.from do
+      if tls[ki].camp then campSeen[tls[ki].key] = true end
       stepRows[#stepRows + 1] = { kind = "tool", tl = tls[ki], have = not ns.plans.toolMissing(tls[ki]) }
       ki = ki + 1
+    end
+    -- a camp feature the step is crafted next to (a Fermenter): once, before the first step that needs it, also
+    -- on a route planned before the data had them
+    local rec = ns.plans.recipe(rt.skill, st.spell)
+    for _, key in ipairs(rec and rec.tools or {}) do
+      local tool = ns.DATA.tools and ns.DATA.tools[key]
+      if tool and tool[3] == 1 and not campSeen[key] then
+        campSeen[key] = true
+        local item = tool[2][1]
+        local price = item and ns.prices.unit(item)
+        local tl = { key = key, name = tool[1], at = st.from, item = item, price = price, kind = price and "buy" or "get", camp = true }
+        stepRows[#stepRows + 1] = { kind = "tool", tl = tl, have = not ns.plans.toolMissing(tl) }
+      end
     end
     local isDone = done[i] or (skillNow and skillNow >= st.to) or false
     if not isDone then allDone = false end
