@@ -10,6 +10,7 @@ local rgba = U.rgba
 local app = UI:NewApp({
   name = ns.NAME,
   addon = ADDON,
+  banner = "Interface\\AddOns\\" .. ADDON .. "\\Media\\CraftingBanner", -- the forge at night: the first page and the /edb page
   slash = ns.SLASH,
   aliases = { "/eprof" },
   windowDesc = "the skill-up guide (the planner when you have no route yet); /ecraft options opens this window",

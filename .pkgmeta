@@ -6,3 +6,4 @@ ignore:
   - .github
   - screenshots
   - curseforge
+  - Media/forge_art.py
