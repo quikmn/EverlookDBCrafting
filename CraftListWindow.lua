@@ -378,10 +378,24 @@ local function confirm(owner, text, yes, fn)
     nil, function(v) if v == "yes" then fn() end end, { width = 280 })
 end
 
-function LW.startRename(plan)
+-- the name box sits over that plan's own tab (it was over the first tab, whichever plan you named). cancelTo: a plan
+-- just made with + New plan; Escape takes it away again and opens the plan you were on (cancelTo's id).
+function LW.startRename(plan, cancelTo)
   if not f or not plan then return end
+  if f:IsShown() then LW.renderTabs() end
   local box = f.rename
   box.planId = plan.id
+  box.cancelTo = cancelTo
+  local tab
+  for _, b in ipairs(f.tabs) do if b.planId == plan.id and b:IsShown() then tab = b break end end
+  box:ClearAllPoints()
+  if tab then
+    box:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", 0, 3)
+    box:SetWidth(math.max(160, tab:GetWidth()))
+  else
+    box:SetPoint("BOTTOMLEFT", f.strip, "BOTTOMLEFT", 0, 3)
+    box:SetWidth(200)
+  end
   box:SetText(plan.name)
   box:Show()
   box:SetFocus()
@@ -514,8 +528,10 @@ local function make()
   f.strip:SetPoint("TOPRIGHT", f.body, "TOPRIGHT", 0, 0)
   f.tabs = {}
   f.newTab = UI.Tab(f.strip, T, function()
-    local p = ns.craftList.newPlan()
-    if p then LW.startRename(p) end
+    local L = ns.craftList
+    local was = L.active()
+    local p = L.newPlan()
+    if p then LW.startRename(p, was and was.id or false) end
   end)
   f.newTab.label:SetText("+ New plan")
   f.newTab.desc = "A new, empty plan. Queue buttons then add to it while it's open here."
@@ -533,15 +549,37 @@ local function make()
   f.rename:SetMaxLetters(40)
   f.rename:SetFrameLevel((f.strip:GetFrameLevel() or 0) + 10)
   f.rename:Hide()
+  -- what the keys do, beside the box
+  f.renameHint = UI.Text(f.body, T.fontSmall, T.muted)
+  f.renameHint:SetPoint("LEFT", f.rename, "RIGHT", 8, 0)
+  f.renameHint:Hide()
+  f.rename:HookScript("OnShow", function(self)
+    f.renameHint:SetText(self.cancelTo ~= nil and "Enter: make it  \194\183  Esc: cancel" or "Enter: keep  \194\183  Esc: cancel")
+    f.renameHint:Show()
+  end)
+  f.rename:HookScript("OnHide", function() f.renameHint:Hide() end)
   local function keepName(self)
     if not self:IsShown() then return end
     local id = self.planId
+    self.cancelTo = nil
     self:Hide()
     if id then ns.craftList.renamePlan(id, self:GetText()) end
   end
   f.rename:SetScript("OnEnterPressed", function(self) keepName(self); self:ClearFocus() end)
   f.rename:HookScript("OnEditFocusLost", keepName)
-  f.rename:SetScript("OnEscapePressed", function(self) self.planId = nil; self:Hide(); self:ClearFocus() end)
+  -- Escape: the name stays as it was; a plan just made (and still empty) is taken away and you're back where you were
+  f.rename:SetScript("OnEscapePressed", function(self)
+    local id, back = self.planId, self.cancelTo
+    self.planId, self.cancelTo = nil, nil
+    self:Hide()
+    self:ClearFocus()
+    local L = ns.craftList
+    local p = id and back ~= nil and L.plan(id)
+    if p and #p.list == 0 then
+      L.deletePlan(id)
+      if back and L.plan(back) then L.setActive(back) end
+    end
+  end)
 
   -- the search, and what the open plan comes to
   f.search = ns.widgets.SearchBox(f.body, T, 200, "Search this plan", function(text)

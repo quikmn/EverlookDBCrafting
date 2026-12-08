@@ -207,6 +207,31 @@ step("the window: a tab per plan, the open one marked; a click opens a plan, the
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("+ New plan: the name box sits on the new plan's tab; Escape takes the plan away and you're back where you were", function()
+  local f = EverlookCraftList
+  local before, was = #L.plans(), L.active()
+  f.newTab:GetScript("OnClick")(f.newTab, "LeftButton")
+  eq(#L.plans(), before + 1, "a new plan")
+  check(f.rename:IsShown(), "its name box")
+  local tab
+  for _, b in ipairs(f.tabs) do if b.planId == f.rename.planId then tab = b end end
+  local _, rel = f.rename:GetPoint()
+  check(tab and rel == tab, "the box is over the new plan's own tab")
+  check(f.renameHint:IsShown() and f.renameHint:GetText():find("Esc", 1, true), "says how to cancel")
+  f.rename:GetScript("OnEscapePressed")(f.rename)
+  eq(#L.plans(), before, "Escape: the new plan is gone")
+  eq(L.active(), was, "and the plan you were on is open again")
+  check(not f.rename:IsShown() and not f.renameHint:IsShown(), "box and hint gone")
+  -- Enter keeps it
+  f.newTab:GetScript("OnClick")(f.newTab, "LeftButton")
+  f.rename:SetText("Gifts")
+  f.rename:GetScript("OnEnterPressed")(f.rename)
+  eq(L.active().name, "Gifts", "Enter: the plan is made with its name")
+  L.deletePlan(L.active().id)
+  L.setActive(was.id)
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("tabs that don't fit go under More; the open one always shows", function()
   local shown, more = LW.fitTabs({ 100, 100, 100, 100 }, 4, 330, 90, 60)
   check(more, "overflow")
