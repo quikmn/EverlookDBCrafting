@@ -113,6 +113,12 @@ ns.DEFAULTS = {
 }
 
 function ns.db() return EverlookCraftDB end
+
+-- The one reply after "Add to shopping list", in every window: names the list and where it waits.
+function ns.shoppingSaid(n, name, where, extra)
+  return ("Added %d %s to your shopping list \"%s\"%s%s. It's ready at the auction house."):format(n,
+    n == 1 and "item" or "items", name, where and where ~= "EverlookDB Auctions" and (" in " .. where) or "", extra or "")
+end
 function ns.settings() return EverlookCraftDB and EverlookCraftDB.settings or ns.DEFAULTS.settings end
 
 local function fill(dst, src)

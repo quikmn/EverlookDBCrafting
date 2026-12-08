@@ -505,7 +505,7 @@ function L.sendToAuctions()
 end
 
 function L.sentText(n, where)
-  return ("%d materials are on the shopping list \"%s\" in %s (vendor goods left out)."):format(n, L.LIST_NAME, where or "EverlookDB Auctions")
+  return ns.shoppingSaid(n, L.LIST_NAME, where, " (vendor goods left out)")
 end
 
 ---------------------------------------------------------------------------------------------------------------------

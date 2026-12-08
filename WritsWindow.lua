@@ -287,8 +287,8 @@ local function make()
   v.list = ns.widgets.VList(f.body, T, ROW_H, buildRow, paintRow, 4, "Nothing here yet.")
   v.list:SetAllPoints(f.body)
   v.list.emptyFn = WW.emptyText
-  v.primary = f:SetPrimary("Send plan to Auctions", function() WW.sendPlan() end, 190)
-  tipOn(v.primary, "Send plan to Auctions", "Puts every writ and item the plan buys at the auction house (or the " ..
+  v.primary = f:SetPrimary("Add to shopping list", function() WW.sendPlan() end, 190)
+  tipOn(v.primary, "Add to shopping list", "Puts every writ and item the plan buys at the auction house (or the " ..
     "materials, when crafting it is cheaper) on one shopping list, \"" .. W().PLAN_LIST .. "\", in EverlookDB Auctions, " ..
     "minus what you already have. Buy them in its Shopping tab.")
   f:HookScript("OnShow", function() WW.render() end)

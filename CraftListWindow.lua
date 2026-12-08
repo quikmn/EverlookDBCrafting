@@ -304,7 +304,7 @@ local function make()
   e.text:SetJustifyH("CENTER")
   e.text:SetText("Queue a recipe: \"Add to queue\" in the recipe browser, right-click a recipe in your profession window, \"Queue next steps\" in the skill-up guide, or Crafting profit in EverlookDB Auctions. The queue shows every material, what you have on each character, and what is missing.")
   f.emptyState = e
-  f:SetPrimary("Send missing to Auctions", function() LW.primary() end, 190)
+  f:SetPrimary("Add to shopping list", function() LW.primary() end, 190)
   f:SetScript("OnShow", function() LW.render() end)
   f:SetScript("OnSizeChanged", function() if f:IsShown() then f.list:Render() end end)
   return f
@@ -339,7 +339,7 @@ function LW.render()
     p:SetText("Browse recipes")
     p:SetUsable(true)
   else
-    p:SetText("Send missing to Auctions")
+    p:SetText("Add to shopping list")
     p:SetUsable(ns.craftList.shoppingTarget() ~= nil and #ns.craftList.shoppingItems(tree) > 0)
   end
   f.emptyState:SetShown(#tree.roots == 0)

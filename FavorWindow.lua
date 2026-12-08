@@ -73,7 +73,7 @@ local function tooltip(owner, res)
   end
   for _, x in ipairs(c.learned or {}) do GameTooltip:AddLine(x, 0.4, 0.8, 0.53) end
   if res.why then GameTooltip:AddLine("Not ranked: " .. res.why, 1, 0.5, 0.5, true) end
-  GameTooltip:AddLine("Click: pick it for \"Send missing to Auctions\".", 0.55, 0.58, 0.64, true)
+  GameTooltip:AddLine("Click: pick it for \"Add to shopping list\".", 0.55, 0.58, 0.64, true)
   GameTooltip:Show()
 end
 
@@ -100,24 +100,24 @@ local function buildRow(list)
   r.fav:SetJustifyH("RIGHT")
   r.per = UI.Text(r, T.font, T.text)
   r.per:SetJustifyH("RIGHT")
-  r.map = ns.widgets.SmallButton(r, "Map", function() local id = F().npc(); if id then ns.map.pin(id) end end, 96)
+  r.map = ns.widgets.SmallButton(r, "Map", function() local id = F().npc(); if id then ns.map.pin(id) end end, 122)
   r.map:SetPoint("TOPRIGHT", -8, -10)
-  r.add = ns.widgets.SmallButton(r, "Craft list", function()
+  r.add = ns.widgets.SmallButton(r, "Queue", function()
     if not r.item then return end
     local _, msg = F().addToList(r.item)
     ns.print(msg)
   end, 84)
   -- this crate's shopping list: the crate (unless you have it) and its cheapest fill, to EverlookDB Auctions
-  r.shop = ns.widgets.SmallButton(r, "Shopping list", function()
+  r.shop = ns.widgets.SmallButton(r, "Add to shopping list", function()
     if not r.item then return end
     local ok, msg = F().sendToAuctions(r.item)
     if ok == nil then ns.print("loading item names, one moment...")
     else ns.print(ok and msg or ("couldn't make the list: " .. tostring(msg))) end
-  end, 96)
+  end, 122)
   r.shop:SetPoint("TOPRIGHT", r.map, "BOTTOMRIGHT", 0, -4)
   r.shop:HookScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Shopping list", 1, 1, 1)
+    GameTooltip:AddLine("Add to shopping list", 1, 1, 1)
     GameTooltip:AddLine("Puts this crate and its cheapest fill on the shopping list \"" .. F().listName(r.item) ..
       "\" in EverlookDB Auctions, minus what you already have. Each crate has its own list. Buy them in its Shopping tab.",
       0.8, 0.8, 0.8, true)
@@ -125,12 +125,12 @@ local function buildRow(list)
   end)
   r.shop:HookScript("OnLeave", function() GameTooltip:Hide() end)
   r.add:ClearAllPoints()
-  r.add:SetWidth(96)
+  r.add:SetWidth(122)
   r.add:SetPoint("TOPRIGHT", r.shop, "BOTTOMRIGHT", 0, -4)
-  r.tot:SetPoint("TOPRIGHT", -114, -10)
+  r.tot:SetPoint("TOPRIGHT", -140, -10)
   r.fav:SetPoint("TOPRIGHT", r.tot, "BOTTOMRIGHT", 0, -4)
   r.per:SetPoint("TOPRIGHT", r.fav, "BOTTOMRIGHT", 0, -4)
-  for _, t in ipairs({ r.name, r.l2, r.l3 }) do t:SetPoint("RIGHT", r, "RIGHT", -280, 0) end
+  for _, t in ipairs({ r.name, r.l2, r.l3 }) do t:SetPoint("RIGHT", r, "RIGHT", -306, 0) end
   r:SetScript("OnClick", function(self)
     if not self.item then return end
     FW.selected = self.item.c.id
@@ -267,11 +267,11 @@ local function buildControls(v, host, y, body)
   v.goalFavor:SetPoint("LEFT", v.goal, "RIGHT", 6, 0)
   v.goalCrates = chip(planBar, "Crates", function() S().favorGoalUnit = "crates"; FW.render() end, 58)
   v.goalCrates:SetPoint("LEFT", v.goalFavor, "RIGHT", 4, 0)
-  v.sendPlan = ns.widgets.SmallButton(planBar, "Send plan to Auctions", function() FW.sendPlan() end, 150)
+  v.sendPlan = ns.widgets.SmallButton(planBar, "Add plan to shopping list", function() FW.sendPlan() end, 170)
   v.sendPlan:SetPoint("RIGHT", 0, 0)
   v.sendPlan:HookScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Send plan to Auctions", 1, 1, 1)
+    GameTooltip:AddLine("Add plan to shopping list", 1, 1, 1)
     GameTooltip:AddLine("Puts every crate and bundle the plan buys at the auction house on one shopping list, \"" ..
       ns.favor.PLAN_LIST .. "\", in EverlookDB Auctions, minus what you already have. Buy them in its Shopping tab.",
       0.8, 0.8, 0.8, true)
@@ -305,13 +305,13 @@ local function make()
   T = f.T
   local v = { host = f, sub = f.sub, hint = f.hint }
   buildControls(v, f, -62, f.body)
-  v.primary = f:SetPrimary("Send missing to Auctions", function() FW.primary() end, 190)
+  v.primary = f:SetPrimary("Add to shopping list", function() FW.primary() end, 190)
   f.view, f.list = v, v.list
   return f
 end
 
 -- The crate list inside another addon's frame (EverlookDB Auctions' main window): filters, the list, a line about
--- prices and where to turn in, and the "Send missing to Auctions" button, all inside parent. Built once per parent.
+-- prices and where to turn in, and the "Add to shopping list" button, all inside parent. Built once per parent.
 local embedded = {}
 function FW.embed(parent)
   if embedded[parent] then FW.render(); return embedded[parent] end
@@ -327,7 +327,7 @@ function FW.embed(parent)
   footer:SetPoint("BOTTOMLEFT", 0, 0)
   footer:SetPoint("BOTTOMRIGHT", 0, 0)
   footer:SetHeight(46)
-  v.primary = UI.Button(footer, "Send missing to Auctions", function() FW.primary() end, 190, "accent")
+  v.primary = UI.Button(footer, "Add to shopping list", function() FW.primary() end, 190, "accent")
   v.primary:SetPoint("RIGHT", -16, 0)
   v.hint = UI.Text(footer, T.fontSmall, T.muted)
   v.hint:SetPoint("LEFT", 16, 0)
