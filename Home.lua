@@ -84,7 +84,7 @@ function H.rows()
   rows[#rows + 1] = { label = "Merchant's Favor", icon = "coins", onClick = H.openFavor,
     desc = "Waylaid Crates ranked by gold per Favor." }
   rows[#rows + 1] = { label = "Craftsman's Writs", icon = "scroll", onClick = H.openWrits,
-    desc = "Your reputation plan and today's hand-ins." }
+    desc = "Your reputation plan and what to hand in." }
   if hasRoute then
     rows[#rows + 1] = { label = "Planner", icon = "map", onClick = H.openPlanner,
       desc = "Plan another profession or a new target." }

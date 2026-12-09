@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## Unreleased
+- Reputation recipes (the Merchant's Favor ones) now use Blizzard's new, much lower material counts, so the planner, your plans and the guide cost them right.
+- Craftsman's Writs are one-time quests now: each writ once per character. The Writs window marks the ones you've done and no longer counts down to a daily reset.
+- Writ reputation is up: Journeyman +175, Expert +225, Artisan +300. Expert writs need level 20 and Artisan writs level 35; the plan leaves out the ones you can't take yet.
+- The reputation plan now includes "You're Hired!" (+3,000) and "Special Deliveries" (+4,000), and the Merchant's Favor plan counts the 25 Favor "You're Hired!" gives.
+
 ## v0.20.1 (2026-12-08)
 - Windows no longer jump when you drag or resize them. The guide, the planner, the queue and the other Crafting windows follow your mouse and stay where you put them, also when the guide gets longer or shorter afterwards.
 

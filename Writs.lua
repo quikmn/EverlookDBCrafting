@@ -3,14 +3,18 @@
 -- stock modules, so the tests run it offline.
 --
 -- A Sealed Journeyman's, Expert's or Artisan's Writ drops from monsters all over the world and opens into a random
--- Craftsman's Writ of that rank. Each writ starts a daily quest: bring the writ and one crafted item (you don't need
--- the profession) to a customer somewhere in the world. Writs aren't bound, so they are on the auction house. One
--- writ costs:
+-- Craftsman's Writ of that rank. Each writ starts a one-time quest (since the hotfix of 2026-12-08; they were dailies):
+-- bring the writ and one crafted item (you don't need the profession) to a customer somewhere in the world. Each
+-- character does each writ once. Expert writs need level 20, Artisan writs level 35. Writs aren't bound, so they are on
+-- the auction house. One writ costs:
 --   the writ: its auction house price, nothing when you have it
 --   + the item it asks for: the cheaper of buying it (vendor, then the auction house) or crafting it with a recipe one
 --     of your characters knows (Merchant's Favor's craft-or-buy costing); nothing for the ones you have.
--- Each writ's quest can be done once a day (the game says which you've done today). The plan is the cheapest mix of
--- writs per reputation for your goal, no more of a writ than the auction house has up, each writ once per day.
+-- The game says which writs this character has done. The plan is the cheapest mix of writs per reputation for your
+-- goal, no more of a writ than the auction house has up, each writ once, none above your level. It also takes the two
+-- one-time quests from Dokimi and Marcy Baker (W.STEPS): "You're Hired!" (after the Shipping Label: 3 more stocked
+-- Waylaid Crates, +3000 reputation and 25 Merchant's Favor) and "Special Deliveries" (after "You're Hired!": 3 writs,
+-- +4000 reputation and 30 Merchant's Favor).
 -- Prices come from EverlookDB Auctions, else Auctionator; nothing is guessed. A writ whose customer isn't known stays
 -- out of the plan and says so. The data (Data.lua's writs): AllTheThings (quest, rank, item, customer and spot),
 -- the Blizzard API (reputation), EG Link (customers AllTheThings lacks, reputation seen at a turn-in).
@@ -28,10 +32,16 @@ W.MAX = 42999
 W.PLAN_MAX = 400 -- writs at most in one plan
 W.PLAN_LIST = "Writs: plan"
 W.LABEL_REP = 2000
+-- the level a writ of each rank needs (the data's own, per writ, wins)
+W.MIN_LEVEL = { [2] = 10, [3] = 20, [4] = 35 }
+-- the one-time quests (hotfix of 2026-12-08), in the order they come; quest IDs per side in Data.lua's writ table
+W.STEPS = {
+  { key = "hired", name = "You're Hired!", rep = 3000, favor = 25, crates = 3 },
+  { key = "special", name = "Special Deliveries", rep = 4000, favor = 30, writs = 3 },
+}
 
 ns.DEFAULTS.settings.writTarget = 8 -- the standing to reach (5 Friendly .. 8 Exalted)
 ns.DEFAULTS.settings.writGain = 0   -- or this much more reputation (0: the standing)
-ns.DEFAULTS.settings.writDays = 0   -- plan within this many days (0: any)
 ns.DEFAULTS.settings.writTier = 0   -- 0 all, else 2..4
 ns.DEFAULTS.settings.writMode = "today" -- the list: "today" (hand in), "plan", "all"
 ns.DEFAULTS.settings.writSide = nil -- "a" / "h"; nil: yours
@@ -41,7 +51,7 @@ local try, plain = ns.try, ns.plain
 local cache
 -- every writ in the data: { id (the writ item), quest, tier, skill, rep (nil unknown), seen (a player's turn-in showed
 -- the reputation), item, n, npc (nil: an object or unknown), who (nil unknown), map, x, y (nil: no spot), side ("n",
--- "a", "h"), object, disputed, pouch }
+-- "a", "h"), object, disputed, pouch, level (the level it needs) }
 function W.all()
   if cache then return cache end
   local out = {}
@@ -50,7 +60,7 @@ function W.all()
       item = d[6], n = d[7], npc = d[8] ~= 0 and d[8] or nil, who = d[9] ~= "" and d[9] or nil,
       map = d[10] ~= 0 and d[10] or nil, x = d[10] ~= 0 and d[11] or nil, y = d[10] ~= 0 and d[12] or nil,
       side = d[13], object = d[14]:find("o", 1, true) ~= nil, disputed = d[14]:find("d", 1, true) ~= nil,
-      pouch = d[14]:find("p", 1, true) ~= nil }
+      pouch = d[14]:find("p", 1, true) ~= nil, level = (d[15] or 0) > 0 and d[15] or W.MIN_LEVEL[d[2]] or 0 }
   end
   table.sort(out, function(a, b) return a.id < b.id end)
   out.byId, out.byQuest = {}, {}
@@ -77,18 +87,18 @@ end
 function W.tierName(w) return W.TIERS[w.tier] or "?" end
 
 ---------------------------------------------------------------------------------------------------------------------
--- The game: what you've done today, your standing, what you have
+-- The game: what you've done, your level and standing, what you have
 
--- has this character done the writ's quest today (dailies clear at the daily reset)
+-- has this character done the writ's quest (one-time quests: done for good)
 function W.isDone(quest)
   local f = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted or rawget(_G, "IsQuestFlaggedCompleted")
   return plain(try(f, quest)) == true
 end
 
--- seconds to the daily reset, or nil
-function W.resetIn()
-  local s = plain(try(C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset or rawget(_G, "GetQuestResetTime")))
-  return type(s) == "number" and s > 0 and s or nil
+-- this character's level (nil when the game doesn't say)
+function W.level()
+  local l = plain(try(rawget(_G, "UnitLevel"), "player"))
+  return type(l) == "number" and l > 0 and l or nil
 end
 
 -- the standing index (1 Hated .. 8 Exalted) of a value counted from Neutral 0
@@ -152,6 +162,20 @@ function W.labelDone(side)
   return q and W.isDone(q) or false, q
 end
 
+-- the one-time quests for a side: { { key, name, rep, favor, crates, writs, quest (nil unknown), done } }
+function W.steps(side, isDone)
+  side = side or W.side()
+  isDone = isDone or W.isDone
+  local ids = ns.DATA and ns.DATA.writ or {}
+  local out = {}
+  for _, st in ipairs(W.STEPS) do
+    local q = ids[st.key] and ids[st.key][side]
+    out[#out + 1] = { key = st.key, name = st.name, rep = st.rep, favor = st.favor, crates = st.crates, writs = st.writs,
+      quest = q, done = q and isDone(q) and true or false }
+  end
+  return out
+end
+
 ---------------------------------------------------------------------------------------------------------------------
 -- One writ: what it costs, and the gold per reputation
 
@@ -173,27 +197,31 @@ function W.evaluate(w, o)
   if it.buy == 0 then it.cost = 0 elseif u then it.cost = u * it.buy end
   res.item = it
   if res.writ.cost and it.cost then res.total = res.writ.cost + it.cost end
-  if not w.rep then res.why = "its reputation isn't known yet"
+  if o.level and w.level and o.level < w.level then res.why, res.low = ("it needs level %d"):format(w.level), true
+  elseif not w.rep then res.why = "its reputation isn't known yet"
   elseif not res.writ.cost then res.why = "the writ isn't on the auction house"
   elseif not it.cost then res.why = ("no price for %s"):format((ns.itemInfo(w.item)))
   end
-  if res.total and w.rep and w.rep > 0 then res.perRep = res.total / w.rep end
+  if res.total and w.rep and w.rep > 0 and not res.low then res.perRep = res.total / w.rep end
   return res
 end
 
 -- Every writ for a side (and tier), ranked by gold per reputation; the ones that can't be ranked last. Each row also
--- says done (today), bags (this character has the writ) and spot (a customer and where).
--- o = { side, tier (0/nil all), isDone(quest), bags(id), unit, have }
+-- says done (this character did it), low (above this character's level), bags (this character has the writ) and spot
+-- (a customer and where).
+-- o = { side, tier (0/nil all), isDone(quest), bags(id), unit, have, level (nil: this character's) }
 function W.rank(o)
   o = o or {}
   local side = o.side or W.side()
   local unit = o.unit or ns.favor.unitCoster()
   local doneOf, bagsOf = o.isDone or W.isDone, o.bags or bags
+  local level = o.level or W.level()
   local out = {}
   for _, w in ipairs(W.all()) do
     if W.forSide(w, side) and (not o.tier or o.tier == 0 or w.tier == o.tier) then
-      local res = W.evaluate(w, { unit = unit, have = o.have })
+      local res = W.evaluate(w, { unit = unit, have = o.have, level = level })
       res.done = doneOf(w.quest) and true or false
+      res.low = level ~= nil and w.level ~= nil and level < w.level
       res.bags = bagsOf(w.id) or 0
       res.spot = w.map ~= nil
       out[#out + 1] = res
@@ -217,14 +245,19 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- The plan: the cheapest mix of writs for the reputation you need. Greedy: each next writ is the one whose next copy
 -- costs the least per reputation, given what is left: your own writs and items first (they cost nothing), no more of
--- an auction house item than is up (EverlookDB Auctions' count, when known), each writ once a day (so a writ you've
--- done today starts tomorrow, and within `days` days a writ is done at most that many times). A writ whose customer
--- isn't known stays out. Prices are each item's lowest price: deeper auctions can cost more.
+-- an auction house item than is up (EverlookDB Auctions' count, when known), each writ once (one-time quests: the
+-- ones this character did and the ones above its level are out). A writ whose customer isn't known stays out. Prices
+-- are each item's lowest price: deeper auctions can cost more.
+-- The one-time quests (W.STEPS) join in: "You're Hired!" is a candidate like a writ, costing its stocked Waylaid
+-- Crates at the cheapest crate's price (o.crateCost; one more crate, and the Shipping Label's reputation, when the
+-- label isn't done yet); "Special Deliveries" comes free with the plan's third writ once "You're Hired!" is done or
+-- planned.
 
--- rows: a ranking (W.rank / W.current). need: reputation. o = { days (0/nil any), have(id), qty(id) }. Returns
--- { writs, rep, gold, days, unconfirmed (reputation not yet seen at a player's turn-in), short, picks = { { res, n,
--- rep, gold } } (cheapest per reputation first), buy = { { id, n } } (the auction house), vendor, crafts = { { recipe,
--- n } }, skipped (writs left out: customer unknown) }
+-- rows: a ranking (W.rank / W.current). need: reputation. o = { have(id), qty(id), steps (W.steps()), crateCost
+-- (gold for one stocked crate, nil unknown), labelDone }. Returns { writs, rep, gold, favor (Merchant's Favor the
+-- quests give), unconfirmed (reputation not yet seen at a player's turn-in), short, picks = { { res, n, rep, gold } }
+-- (cheapest per reputation first), steps = { { step, rep, gold, crates } } (the one-time quests taken), buy = { { id,
+-- n } } (the auction house), vendor, crafts = { { recipe, n } }, skipped (writs left out: customer unknown) }
 function W.plan(rows, need, o)
   o = o or {}
   local haveRaw, qtyRaw = o.have or have, o.qty or ns.favor.ahQty
@@ -237,7 +270,6 @@ function W.plan(rows, need, o)
     if qtyMemo[id] == nil then qtyMemo[id] = qtyRaw(id) or false end
     return qtyMemo[id] or nil
   end
-  local days = math.floor(tonumber(o.days) or 0)
   local usedOwn, usedAH = {}, {}
   local function ownLeft(id) return math.max(0, haveOf(id) - (usedOwn[id] or 0)) end
   local function ahLeft(id)
@@ -245,7 +277,7 @@ function W.plan(rows, need, o)
     if not q then return math.huge end
     return math.max(0, q - (usedAH[id] or 0))
   end
-  local plan = { writs = 0, rep = 0, gold = 0, days = 0, unconfirmed = 0, picks = {}, buy = {}, vendor = {},
+  local plan = { writs = 0, rep = 0, gold = 0, favor = 0, unconfirmed = 0, picks = {}, steps = {}, buy = {}, vendor = {},
     crafts = {}, skipped = 0 }
   local pickOf, buyIdx, vendIdx, craftIdx = {}, {}, {}, {}
   local function add(list, idx, id, n)
@@ -256,18 +288,37 @@ function W.plan(rows, need, o)
   end
   local cands = {}
   for _, res in ipairs(rows or {}) do
-    if res.w.rep and res.w.rep > 0 then
+    if res.w.rep and res.w.rep > 0 and not res.done and not res.low then
       if not res.w.map then plan.skipped = plan.skipped + 1
       elseif res.item.unit or res.item.buy == 0 or haveOf(res.w.item) > 0 then cands[#cands + 1] = res end
     end
   end
-  local function limit(res)
-    if days <= 0 then return math.huge end
-    return days - (res.done and 1 or 0)
+  -- the one-time quests
+  local hiredDone, hired, special = false, nil, nil
+  for _, st in ipairs(o.steps or {}) do
+    if st.key == "hired" then
+      if st.done then hiredDone = true
+      elseif o.crateCost then
+        local extra = o.labelDone == false and 1 or 0
+        hired = { step = st, crates = st.crates + extra, gold = (st.crates + extra) * o.crateCost,
+          rep = st.rep + extra * W.LABEL_REP }
+      end
+    elseif st.key == "special" and not st.done then
+      special = st
+    end
+  end
+  local function take(x)
+    plan.steps[#plan.steps + 1] = x
+    plan.rep, plan.gold, plan.favor = plan.rep + x.rep, plan.gold + x.gold, plan.favor + (x.step.favor or 0)
+  end
+  local function bonus()
+    if special and not plan.special and (hiredDone or plan.hired) and plan.writs >= (special.writs or 3) then
+      plan.special = true
+      take({ step = special, rep = special.rep, gold = 0 })
+    end
   end
   local function nextOf(res)
-    local p = pickOf[res.w.id]
-    if (p and p.n or 0) >= limit(res) then return nil end
+    if (pickOf[res.w.id] and pickOf[res.w.id].n or 0) >= 1 then return nil end
     local w, it = res.w, res.item
     local writCost, writOwn
     if ownLeft(w.id) > 0 then writCost, writOwn = 0, true
@@ -297,50 +348,50 @@ function W.plan(rows, need, o)
         end
       end
     end
-    if not best then
-      plan.short = days > 0 and ("not enough writs within %d day%s (as far as the last scan saw)"):format(days, days == 1 and "" or "s")
-        or "the auction house has no more writs or items (as far as the last scan saw)"
+    if hired and not plan.hired and (not bestKey or hired.gold / hired.rep <= bestKey) then
+      plan.hired = true
+      take(hired)
+      bonus()
+    elseif not best then
+      plan.short = "the auction house has no more writs or items (as far as the last scan saw)"
       break
-    end
-    local res, w, it = best.res, best.res.w, best.res.item
-    if best.writOwn then usedOwn[w.id] = (usedOwn[w.id] or 0) + 1
-    else usedAH[w.id] = (usedAH[w.id] or 0) + 1; add(plan.buy, buyIdx, w.id, 1) end
-    usedOwn[w.item] = (usedOwn[w.item] or 0) + best.own
-    if best.buy > 0 then
-      if it.how == "ah" then
-        usedAH[w.item] = (usedAH[w.item] or 0) + best.buy
-        add(plan.buy, buyIdx, w.item, best.buy)
-      elseif it.how == "vendor" then
-        add(plan.vendor, vendIdx, w.item, best.buy)
-      elseif it.how == "craft" and it.via then
-        local r = it.via
-        local crafts = math.ceil(best.buy / (r.yield or 1) - 1e-6)
-        if craftIdx[r.spell] then craftIdx[r.spell][2] = craftIdx[r.spell][2] + crafts
-        else craftIdx[r.spell] = { r, crafts }; plan.crafts[#plan.crafts + 1] = craftIdx[r.spell] end
-        for _, m in ipairs((ns.matsOf(r))) do
-          local needM = crafts * m[2]
-          local own = math.min(needM, ownLeft(m[1]))
-          usedOwn[m[1]] = (usedOwn[m[1]] or 0) + own
-          if ns.prices.where(m[1]) == "vendor" then add(plan.vendor, vendIdx, m[1], needM - own)
-          else usedAH[m[1]] = (usedAH[m[1]] or 0) + (needM - own); add(plan.buy, buyIdx, m[1], needM - own) end
+    else
+      local res, w, it = best.res, best.res.w, best.res.item
+      if best.writOwn then usedOwn[w.id] = (usedOwn[w.id] or 0) + 1
+      else usedAH[w.id] = (usedAH[w.id] or 0) + 1; add(plan.buy, buyIdx, w.id, 1) end
+      usedOwn[w.item] = (usedOwn[w.item] or 0) + best.own
+      if best.buy > 0 then
+        if it.how == "ah" then
+          usedAH[w.item] = (usedAH[w.item] or 0) + best.buy
+          add(plan.buy, buyIdx, w.item, best.buy)
+        elseif it.how == "vendor" then
+          add(plan.vendor, vendIdx, w.item, best.buy)
+        elseif it.how == "craft" and it.via then
+          local r = it.via
+          local crafts = math.ceil(best.buy / (r.yield or 1) - 1e-6)
+          if craftIdx[r.spell] then craftIdx[r.spell][2] = craftIdx[r.spell][2] + crafts
+          else craftIdx[r.spell] = { r, crafts }; plan.crafts[#plan.crafts + 1] = craftIdx[r.spell] end
+          for _, m in ipairs((ns.matsOf(r))) do
+            local needM = crafts * m[2]
+            local own = math.min(needM, ownLeft(m[1]))
+            usedOwn[m[1]] = (usedOwn[m[1]] or 0) + own
+            if ns.prices.where(m[1]) == "vendor" then add(plan.vendor, vendIdx, m[1], needM - own)
+            else usedAH[m[1]] = (usedAH[m[1]] or 0) + (needM - own); add(plan.buy, buyIdx, m[1], needM - own) end
+          end
         end
       end
-    end
-    local p = pickOf[w.id]
-    if not p then
-      p = { res = res, n = 0, rep = 0, gold = 0 }
+      local p = { res = res, n = 1, rep = w.rep, gold = best.cost }
       pickOf[w.id] = p
       plan.picks[#plan.picks + 1] = p
+      plan.writs, plan.rep, plan.gold = plan.writs + 1, plan.rep + w.rep, plan.gold + best.cost
+      if not w.seen then plan.unconfirmed = plan.unconfirmed + w.rep end
+      bonus()
     end
-    p.n, p.rep, p.gold = p.n + 1, p.rep + w.rep, p.gold + best.cost
-    plan.writs, plan.rep, plan.gold = plan.writs + 1, plan.rep + w.rep, plan.gold + best.cost
-    if not w.seen then plan.unconfirmed = plan.unconfirmed + w.rep end
-    plan.days = math.max(plan.days, p.n + (res.done and 1 or 0))
   end
   if not plan.short and plan.writs >= W.PLAN_MAX and plan.rep < need then
     plan.short = ("stopped at %d writs"):format(W.PLAN_MAX)
   end
-  if not plan.short and #cands == 0 then plan.short = "no writ has a price yet" end
+  if not plan.short and #cands == 0 and #plan.steps == 0 then plan.short = "no writ has a price yet" end
   table.sort(plan.picks, function(x, y)
     local a, b = x.gold / x.rep, y.gold / y.rep
     if a ~= b then return a < b end
@@ -349,11 +400,20 @@ function W.plan(rows, need, o)
   return plan
 end
 
+-- the gold for one stocked Waylaid Crate: the cheapest crate (with its fill) the Merchant's Favor window ranks, nil
+-- when none has a price
+function W.crateCost()
+  local best
+  for _, res in ipairs(ns.favor.current()) do
+    if res.total and (not best or res.total < best) then best = res.total end
+  end
+  return best
+end
+
 -- the plan for the saved goal and filters
 function W.currentPlan(rows, st)
-  local s = ns.settings()
   st = st or W.status()
-  return W.plan(rows or W.current(), st.need, { days = s.writDays })
+  return W.plan(rows or W.current(), st.need, { steps = W.steps(), crateCost = W.crateCost(), labelDone = (W.labelDone()) })
 end
 
 -- send the plan's auction house items (writs and items, or the materials to craft them) to EverlookDB Auctions as one
@@ -365,9 +425,10 @@ function W.sendPlan(plan)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Today: what to hand in, in an order that goes zone by zone (where you are first, then your continent)
+-- Hand in: what to hand in, in an order that goes zone by zone (where you are first, then your continent)
 
--- the list for today: writs not done today that you have in your bags or that the plan buys, then the ones done today.
+-- the hand-in list: writs not done yet that you have in your bags or that the plan buys, then the ones in your bags
+-- this character has already done (one-time: sell those).
 -- Each entry is a ranking row with .todo ("bags" | "plan" | "done"). Sorted: to do first, then by zone (yours first,
 -- then your continent, then the rest by name), then customer; no spot last.
 function W.today(rows, plan, here)
@@ -423,7 +484,7 @@ function W.whereText(w)
   return ("%s, %s %.1f %.1f"):format(w.who or "customer", zone, w.x, w.y)
 end
 
--- "+75 rep" / "+200 rep (not confirmed yet)" / "rep unknown"
+-- "+175 rep" / "+300 rep (not confirmed yet)" / "rep unknown"
 function W.repText(w)
   if not w.rep then return "reputation unknown" end
   if w.seen then return ("+%d rep"):format(w.rep) end
@@ -454,7 +515,7 @@ ns.on("QUEST_TURNED_IN", function(_, quest) if W.byQuest(quest) then W.onChange(
 ns.on("UPDATE_FACTION", function() W.onChange() end)
 
 ---------------------------------------------------------------------------------------------------------------------
--- The tooltip lines on a writ: "Craftsman's Writ  +75 rep", the customer, gold per reputation (worked out at most once
+-- The tooltip lines on a writ: "Craftsman's Writ  +175 rep", the customer, gold per reputation (worked out at most once
 -- a second)
 
 ns.DEFAULTS.settings.tipWrits = true
@@ -474,5 +535,7 @@ function W.tipLines(t, id)
   t:Detail("Customer", W.whereText(w))
   if not W.forSide(w, ns.side()) then t:Detail("Side", (w.side == "h" and "Horde" or "Alliance") .. " only") end
   if res.perRep then t:Detail("Gold per rep", money(res.perRep), { always = true }) end
-  if W.isDone(w.quest) then t:Detail("Today", "done") end
+  local level = W.level()
+  if level and w.level and level < w.level then t:Detail("Needs", "level " .. w.level) end
+  if W.isDone(w.quest) then t:Detail("Done", "you've done this one (once per character)") end
 end

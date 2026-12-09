@@ -354,6 +354,17 @@ step("bulk plan: the cheapest mix for a Favor goal, within what the auction hous
   -- nothing left on the auction house: short, says why
   plan = F.plan(rows, 100, { have = none, qty = qty({ [HERBS] = 1, [FABRICS] = 0 }) })
   eq(plan.crates, 1, "only one crate up"); check(plan.short and plan.short:find("no more", 1, true), "short: " .. tostring(plan.short))
+  -- "You're Hired!" (once): +25 Favor once the plan has 3 crates, 4 while the Shipping Label isn't done
+  local hired = { key = "hired", favor = 25, crates = 3, done = false }
+  plan = F.plan(rows, 40, { have = none, hired = hired, labelDone = true })
+  eq(plan.crates, 3, "3 herb crates + You're Hired!"); eq(plan.favor, 40, "15 + 25"); check(plan.hired == hired, "counted")
+  plan = F.plan(rows, 40, { have = none, hired = hired, labelDone = false })
+  eq(plan.crates, 4, "one more for the Shipping Label"); eq(plan.favor, 45, "20 + 25")
+  hired.done = true
+  plan = F.plan(rows, 40, { have = none, hired = hired, labelDone = true })
+  eq(plan.crates, F.plan(rows, 40, { have = none }).crates, "done: crates alone"); check(plan.hired == nil, "not counted")
+  check(ns.favorWindow.planLine(F.plan(rows, 40, { have = none, hired = { favor = 25, crates = 3 }, labelDone = true }))
+    :find("You're Hired!", 1, true), "said on the plan bar")
   -- to EverlookDB Auctions as one list
   sent = nil
   plan = F.plan(rows, 10, { have = none })
