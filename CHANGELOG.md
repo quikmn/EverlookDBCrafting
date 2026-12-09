@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.21.0 (2026-12-09)
 - Reputation recipes (the Merchant's Favor ones) now use Blizzard's new, much lower material counts, so the planner, your plans and the guide cost them right.
 - Craftsman's Writs are one-time quests now: each writ once per character. The Writs window marks the ones you've done and no longer counts down to a daily reset.
 - Writ reputation is up: Journeyman +175, Expert +225, Artisan +300. Expert writs need level 20 and Artisan writs level 35; the plan leaves out the ones you can't take yet.
