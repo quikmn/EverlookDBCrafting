@@ -1,7 +1,8 @@
 -- Offline tests for Craftsman's Writs (Writs.lua, WritsWindow.lua) against wowmock.lua and the real Data.lua: the writs
 -- in the data (customers, spots, unknowns), your side, what one writ costs (the writ plus its item, bought or crafted
--- with a recipe one of your characters knows), the plan (cheapest per reputation, each writ once a day, the auction
--- house's quantities, what you have first, unknown customers left out), today's hand-in order, your standing and goal,
+-- with a recipe one of your characters knows), the plan (cheapest per reputation, each writ once per character, none
+-- above your level, the auction house's quantities, what you have first, unknown customers left out, the one-time
+-- quests "You're Hired!" and "Special Deliveries"), the hand-in order, your standing and goal,
 -- the waypoint (TomTom, else the game's pin), the shopping list, /ecraft writs and the window.
 local ROOT = ...
 local ADDON = "EverlookDBCrafting"
@@ -34,12 +35,11 @@ GetSkillLineInfo = function(i) local s = MOCK.skills[i]; if s then return s[1], 
 GetRealmName = function() return "Mock Realm" end
 IsShiftKeyDown = IsShiftKeyDown or function() return false end
 
--- the game: quests done today, your reputation
+-- the game: quests done, your reputation
 local DONE = {}
 C_QuestLog = { IsQuestFlaggedCompleted = function(q) return DONE[q] == true end }
 local REP = { [2586] = 4000 }
 C_Reputation = { GetFactionDataByID = function(id) local v = REP[id]; if v then return { name = "x", currentStanding = v } end end }
-GetQuestResetTime = function() return 5 * 3600 end
 
 local PRICES, QTY = {}, {}
 local sent
@@ -84,14 +84,15 @@ step("loads in TOC order; 150 writs with their customers, spots and unknowns", f
   check(W and ns.writsWindow, "modules missing")
   eq(#W.all(), 150, "writs")
   local o = W.get(OGRE)
-  eq(o.quest, 94004, "quest"); eq(o.tier, 2, "Journeyman"); eq(o.skill, 171, "Alchemy"); eq(o.rep, 75, "rep")
+  eq(o.quest, 94004, "quest"); eq(o.tier, 2, "Journeyman"); eq(o.skill, 171, "Alchemy"); eq(o.rep, 175, "rep")
   eq(o.item, OGRE_ITEM, "item"); eq(o.n, 1, "one"); eq(o.npc, 257281, "Sos'mol"); eq(o.map, ALTERAC, "Alterac")
   eq(o.side, "n", "both sides"); check(not o.seen, "no turn-in seen"); check(o.pouch, "coin pouch")
-  check(W.get(SHADOWP).seen, "a player saw +75 for Shadow Protection Potion")
+  check(not W.get(SHADOWP).seen, "the +75 a player saw before the hotfix confirms nothing now")
   eq(W.get(SHOT).n, 200, "200 shot")
-  eq(W.get(FROST).rep, 125, "Expert +125")
+  eq(W.get(FROST).rep, 225, "Expert +225"); eq(W.get(FROST).level, 20, "Expert: level 20"); eq(o.level, 10, "Journeyman: 10")
   local c = W.get(CHROMATIC)
-  eq(c.tier, 4, "Artisan"); eq(c.rep, 200, "Artisan +200"); check(c.npc == nil and c.who == nil and c.map == nil, "customer unknown")
+  eq(c.tier, 4, "Artisan"); eq(c.rep, 300, "Artisan +300"); eq(c.level, 35, "Artisan: level 35")
+  check(c.npc == nil and c.who == nil and c.map == nil, "customer unknown")
   local k = W.get(KEY)
   check(k.object and k.disputed and k.who == "Battered Trunk" and k.map == DUSKWOOD, "the trunk, spot disputed")
   check(W.get(GHOST).object and W.get(GHOST).map ~= nil, "a tombstone")
@@ -104,6 +105,10 @@ step("loads in TOC order; 150 writs with their customers, spots and unknowns", f
   eq(W.byQuest(94255).id, SPIDER, "by quest")
   eq(ns.DATA.writ.sealed[262889], 3, "Sealed Expert's Writ"); eq(ns.DATA.writ.quill, 262896, "Forger's Quill")
   eq(W.faction("a"), 2586, "ACA"); eq(W.faction("h"), 2587, "DSL")
+  eq(ns.DATA.writ.hired.a, 100360, "You're Hired!, Alliance"); eq(ns.DATA.writ.special.h, 100363, "Special Deliveries, Horde")
+  local steps = W.steps("h", function(q) return q == 100361 end)
+  eq(#steps, 2, "two one-time quests"); eq(steps[1].name, "You're Hired!", "first"); eq(steps[1].quest, 100361, "Horde's")
+  check(steps[1].done and not steps[2].done, "done per quest"); eq(steps[2].rep, 4000, "+4000")
 end)
 
 step("your side: Alliance-only and Horde-only writs", function()
@@ -128,7 +133,7 @@ step("a writ costs the writ plus its item, the item crafted when that is cheaper
   local res = W.evaluate(W.get(SHADOWP))
   eq(res.writ.cost, 1000, "writ"); eq(res.writ.how, "ah", "on the auction house")
   eq(res.item.cost, 500, "potion"); eq(res.item.how, "ah", "bought")
-  eq(res.total, 1500, "total"); eq(res.perRep, 20, "1500 / 75")
+  eq(res.total, 1500, "total"); eq(res.perRep, 1500 / 175, "1500 / 175")
   check(res.why == nil, "ranked")
   res = W.evaluate(W.get(OGRE))
   eq(res.item.how, "craft", "crafted: known recipe")
@@ -158,46 +163,76 @@ step("unranked writs say why; you have it: nothing to pay", function()
   end
 end)
 
-step("plan: cheapest per reputation, within the auction house's quantities, each writ once a day", function()
+step("plan: cheapest per reputation, within the auction house's quantities, each writ once, none above your level", function()
   PRICES = { [SHADOWP] = 1000, [SHADOWP_ITEM] = 500, [OGRE] = 800, [OGRE_ITEM] = 5000, [EARTH] = 10, [KINGS] = 20,
     [FROST] = 2000, [FROST_ITEM] = 1000 }
   QTY = {}
   local none = function() return 0 end
   local rows = { W.evaluate(W.get(SHADOWP)), W.evaluate(W.get(OGRE)), W.evaluate(W.get(FROST)) }
   for _, r in ipairs(rows) do r.done, r.bags = false, 0 end
-  -- per rep: Ogre ~ (800+30+vial)/75, Shadow 1500/75 = 20, Frost 3000/125 = 24
+  -- per rep: Ogre ~ (800+30+vial)/175, Shadow 1500/175, Frost 3000/225
   eq(W.plan(rows, 0, { have = none }).writs, 0, "no need, no plan")
-  local plan = W.plan(rows, 150, { have = none, qty = function(id) return ({ [OGRE] = 1 })[id] end })
-  eq(plan.writs, 2, "two writs"); eq(plan.rep, 150, "rep")
+  local plan = W.plan(rows, 350, { have = none, qty = function(id) return ({ [OGRE] = 1 })[id] end })
+  eq(plan.writs, 2, "two writs"); eq(plan.rep, 350, "rep")
   eq(plan.picks[1].res.w.id, OGRE, "the cheapest per rep first"); eq(plan.picks[2].res.w.id, SHADOWP, "then shadow protection")
-  eq(plan.days, 1, "one each: today")
   local buy = {}
   for _, it in ipairs(plan.buy) do buy[it[1]] = it[2] end
   eq(buy[OGRE], 1, "the ogre writ"); eq(buy[SHADOWP], 1, "the shadow writ"); eq(buy[SHADOWP_ITEM], 1, "the potion")
   eq(buy[EARTH], 1, "earthroot to craft"); eq(buy[KINGS], 1, "kingsblood"); check(buy[OGRE_ITEM] == nil, "the elixir is crafted, not bought")
   eq(plan.crafts[1][1].spell, OGRE_SPELL, "craft"); eq(plan.crafts[1][2], 1, "one elixir")
   eq(plan.vendor[1][1], VIAL, "the vial from a vendor")
-  -- no quantity limit: the same writ again and again, one a day
-  plan = W.plan(rows, 300, { have = none })
-  eq(plan.writs, 4, "four"); eq(plan.picks[1].n, 4, "all ogre"); eq(plan.days, 4, "four days")
-  -- within one day: each writ once, then the next cheapest
-  plan = W.plan(rows, 300, { have = none, days = 1 })
-  eq(plan.writs, 3, "three different writs"); eq(plan.days, 1, "today"); eq(plan.rep, 275, "75 + 75 + 125")
-  check(plan.short and plan.short:find("within 1 day", 1, true), "short: " .. tostring(plan.short))
-  -- done today: not today, so within a day it is left out; with any time it starts tomorrow
-  rows[1].done = false; rows[2].done = true
-  plan = W.plan(rows, 75, { have = none, days = 1 })
-  eq(plan.picks[1].res.w.id, SHADOWP, "ogre done today: shadow protection")
-  plan = W.plan(rows, 75, { have = none })
-  eq(plan.picks[1].res.w.id, OGRE, "any time: still ogre"); eq(plan.days, 2, "tomorrow: two days")
+  -- one-time quests: each writ once, then the next cheapest; then short
+  plan = W.plan(rows, 1000, { have = none })
+  eq(plan.writs, 3, "three different writs"); eq(plan.rep, 575, "175 + 175 + 225")
+  for _, p in ipairs(plan.picks) do eq(p.n, 1, "once each") end
+  check(plan.short and plan.short:find("no more", 1, true), "short: " .. tostring(plan.short))
+  -- done: out for good
+  rows[2].done = true
+  plan = W.plan(rows, 175, { have = none })
+  eq(plan.picks[1].res.w.id, SHADOWP, "ogre done: shadow protection")
   rows[2].done = false
+  -- above your level: out
+  rows[2].low = true
+  plan = W.plan(rows, 175, { have = none })
+  eq(plan.picks[1].res.w.id, SHADOWP, "ogre too high: shadow protection")
+  rows[2].low = nil
+  local low = W.rank({ side = "a", isDone = always(false), bags = always(0), level = 15 })
+  local fr = find(low, FROST)
+  check(fr.low and fr.why == "it needs level 20" and not fr.perRep, "Expert at 15: " .. tostring(fr.why))
+  check(not find(low, OGRE).low, "Journeyman at 15")
   -- yours first: an owned writ and potion cost nothing
   local owned = { [SHADOWP] = 1, [SHADOWP_ITEM] = 1 }
-  plan = W.plan(rows, 75, { have = function(id) return owned[id] or 0 end })
+  plan = W.plan(rows, 175, { have = function(id) return owned[id] or 0 end })
   eq(plan.picks[1].res.w.id, SHADOWP, "yours"); eq(plan.gold, 0, "free"); eq(#plan.buy, 0, "nothing to buy")
   -- nothing up at all: short, says why
   plan = W.plan(rows, 1000, { have = none, qty = function() return 0 end })
   eq(plan.writs, 0, "none"); check(plan.short and plan.short:find("no more", 1, true), "short: " .. tostring(plan.short))
+end)
+
+step("plan: You're Hired! and Special Deliveries, once each", function()
+  local none = function() return 0 end
+  local rows = { W.evaluate(W.get(SHADOWP)), W.evaluate(W.get(OGRE)), W.evaluate(W.get(FROST)) }
+  for _, r in ipairs(rows) do r.done, r.bags = false, 0 end
+  local function steps(done) return W.steps("a", function(q) return done[q] == true end) end
+  -- 3 crates at 10s for +3000: cheaper per rep than any writ, so first; the third writ brings Special Deliveries
+  local plan = W.plan(rows, 7000, { have = none, steps = steps({}), crateCost = 1000, labelDone = true })
+  eq(#plan.steps, 2, "both"); eq(plan.steps[1].step.key, "hired", "You're Hired! first"); eq(plan.steps[1].crates, 3, "3 crates")
+  eq(plan.steps[1].gold, 3000, "3 crates' gold"); eq(plan.steps[2].step.key, "special", "then Special Deliveries")
+  eq(plan.writs, 3, "three writs"); eq(plan.rep, 3000 + 575 + 4000, "rep"); eq(plan.favor, 55, "25 + 30 Favor")
+  local line = ns.writsWindow.planLine(plan, { need = 7000 })
+  check(line:find("3 writs + You're Hired! + Special Deliveries", 1, true), "plan bar: " .. line)
+  -- the Shipping Label not done yet: one more crate, and its +2000
+  plan = W.plan(rows, 3000, { have = none, steps = steps({}), crateCost = 1000, labelDone = false })
+  eq(plan.steps[1].crates, 4, "4 crates"); eq(plan.steps[1].rep, 5000, "+3000 and the label's +2000"); eq(plan.writs, 0, "enough")
+  -- You're Hired! done: Special Deliveries with the third writ
+  plan = W.plan(rows, 4000, { have = none, steps = steps({ [100360] = true }), crateCost = 1000, labelDone = true })
+  eq(#plan.steps, 1, "one"); eq(plan.steps[1].step.key, "special", "Special Deliveries"); eq(plan.writs, 3, "after 3 writs")
+  -- no crate price: You're Hired! stays out, and so does Special Deliveries (it comes after)
+  plan = W.plan(rows, 1000, { have = none, steps = steps({}) })
+  eq(#plan.steps, 0, "neither"); eq(plan.rep, 575, "writs only")
+  -- both done: writs only
+  plan = W.plan(rows, 1000, { have = none, steps = steps({ [100360] = true, [100362] = true }), crateCost = 1000 })
+  eq(#plan.steps, 0, "done")
 end)
 
 step("plan: unknown customers stay out, unconfirmed reputation is counted and said", function()
@@ -206,18 +241,18 @@ step("plan: unknown customers stay out, unconfirmed reputation is counted and sa
   local rows = { W.evaluate(W.get(CHROMATIC)), W.evaluate(W.get(264116)) }
   for _, r in ipairs(rows) do r.done, r.bags = false, 0 end
   check(rows[1].perRep < rows[2].perRep, "the unknown one is cheaper")
-  local plan = W.plan(rows, 200, { have = function() return 0 end })
+  local plan = W.plan(rows, 300, { have = function() return 0 end })
   eq(plan.skipped, 1, "one left out"); eq(plan.picks[1].res.w.id, 264116, "the known customer")
-  eq(plan.unconfirmed, 200, "Artisan reputation not seen yet")
-  local line = ns.writsWindow.planLine(plan, { need = 200 })
+  eq(plan.unconfirmed, 300, "Artisan reputation not seen yet")
+  local line = ns.writsWindow.planLine(plan, { need = 300 })
   check(line:find("not confirmed", 1, true), "said: " .. line)
-  eq(W.repText(W.get(CHROMATIC)), "+200 rep (not confirmed yet)", "rep text")
-  eq(W.repText(W.get(SHADOWP)), "+75 rep", "seen")
+  eq(W.repText(W.get(CHROMATIC)), "+300 rep (not confirmed yet)", "rep text")
+  eq(W.repText(W.get(SHADOWP)), "+175 rep (not confirmed yet)", "the new reputation, not seen at a turn-in yet")
   eq(W.whereText(W.get(CHROMATIC)), "customer unknown", "where")
   check(W.whereText(W.get(SHADOWP)):find("Kzixx, Duskwood 81.4 19.8", 1, true), "where: " .. W.whereText(W.get(SHADOWP)))
 end)
 
-step("today: in your bags or in the plan, zone by zone from where you are; done last", function()
+step("hand in: in your bags or in the plan, zone by zone from where you are; done last", function()
   local rows = W.rank({ side = "a", isDone = function(q) return q == 94212 end,
     bags = function(id) return ({ [OGRE] = 1, [WISDOM] = 1, [CHROMATIC] = 1 })[id] or 0 end })
   local plan = { picks = { { res = find(rows, SHADOWP) }, { res = find(rows, FROST) } } }
@@ -228,7 +263,7 @@ step("today: in your bags or in the plan, zone by zone from where you are; done 
   eq(list[2].w.id, OGRE, "Alterac Mountains"); eq(list[2].todo, "bags", "in bags")
   eq(list[3].w.id, FROST, "Badlands")
   eq(list[4].w.id, CHROMATIC, "no spot last of the to-dos")
-  eq(list[5].w.id, WISDOM, "done today at the end"); eq(list[5].todo, "done", "done")
+  eq(list[5].w.id, WISDOM, "done (sell it) at the end"); eq(list[5].todo, "done", "done")
   check(W.isDone(94004) == false, "not done"); DONE[94004] = true; check(W.isDone(94004), "done"); DONE[94004] = nil
 end)
 
@@ -258,7 +293,7 @@ step("the tooltip lines on a writ", function()
   local lines = {}
   local t = { Line = function(_, a, b, o) lines[#lines + 1] = { a, b, o } end, Detail = function(_, a, b, o) lines[#lines + 1] = { a, b, o } end }
   ns.tooltips.lines(t, SHADOWP)
-  eq(lines[1][1], "Craftsman's Writ", "label"); eq(lines[1][2], "+75 rep", "rep alone")
+  eq(lines[1][1], "Craftsman's Writ", "label"); eq(lines[1][2], "+175 rep", "rep alone")
   check(lines[2][1] == "Customer" and lines[2][2]:find("Kzixx", 1, true), "customer")
   check(lines[3][1] == "Gold per rep" and lines[3][2]:find("^~%d"), "gold per rep: " .. tostring(lines[3][2]))
   lines = {}
@@ -292,7 +327,8 @@ step("sealed writs and the Forger's Quill in your bags", function()
   check(any, "some"); eq(sealed[3], 2, "two Expert"); eq(quills, 1, "a quill")
   local short = ns.writsWindow.notes()
   check(short:find("Open your sealed writs", 1, true) and short:find("2 Expert", 1, true), short)
-  check(short:find("daily reset in 5 h", 1, true), "reset: " .. short)
+  check(short:find("You're Hired!: +3,000 once", 1, true), "the one-time quest: " .. short)
+  check(not short:find("daily", 1, true), "no daily reset: " .. short)
   me.bags = {}
 end)
 
@@ -303,10 +339,10 @@ step("/ecraft writs: the window, its lists and the plan sent to Auctions", funct
   SlashCmdList.EVERLOOKCRAFT("writs")
   check(EverlookCraftWrits and EverlookCraftWrits:IsShown(), "window not shown")
   eq(ns.writsWindow.plan.writs, 0, "goal reached: no plan")
-  EverlookCraftDB.settings.writGain = 150
+  EverlookCraftDB.settings.writGain = 300
   ns.writsWindow.render()
   local plan = ns.writsWindow.plan
-  eq(plan.writs, 2, "two writs for 150"); eq(plan.rep, 150, "rep")
+  eq(plan.writs, 2, "two writs for 300"); eq(plan.rep, 350, "rep")
   EverlookCraftDB.settings.writMode = "plan"
   ns.writsWindow.render()
   eq(#EverlookCraftWrits.list.items, 2, "the plan list")

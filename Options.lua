@@ -727,7 +727,7 @@ app:Section("writs", "Craftsman's Writs", function(stack)
     local st = ns.writs.status()
     return ("%s: %s"):format(st.name, ns.writs.STANDINGS[st.standing])
   end)
-  UI.Note(stack, "A Sealed Writ drops from monsters all over the world and opens into a random Craftsman's Writ of its rank. Hand in the writ and the crafted item it asks for at its customer (you don't need the profession) for Azeroth Commerce Authority or Durotar Supply and Logistics reputation: Journeyman +75, Expert +125, Artisan +200 (no player has reported an Artisan turn-in yet). Each writ once a day. Writs aren't bound, so the plan buys the cheapest ones per reputation on the auction house, with the item bought or crafted (a recipe one of your characters knows), whichever is cheaper.")
+  UI.Note(stack, "A Sealed Writ drops from monsters all over the world and opens into a random Craftsman's Writ of its rank. Hand in the writ and the crafted item it asks for at its customer (you don't need the profession) for Azeroth Commerce Authority or Durotar Supply and Logistics reputation: Journeyman +175, Expert +225 (level 20), Artisan +300 (level 35). Each writ once per character. \"You're Hired!\" (+3,000) and \"Special Deliveries\" (+4,000) from Dokimi or Marcy Baker are in the plan too. Writs aren't bound, so the plan buys the cheapest ones per reputation on the auction house, with the item bought or crafted (a recipe one of your characters knows), whichever is cheaper.")
 end, { icon = "scroll", desc = "Reputation with your side's trade-logistics faction for the least gold: what to buy, what to hand in today, and where." })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -827,7 +827,7 @@ app:Section("about", "About", function(stack)
   UI.Note(stack, "WoW Forever client data, classic-db (CMaNGOS, GPL-3.0), Efficient Games' EG Link (CC BY 4.0, changed by EverlookDB) and AllTheThings (MIT, changed by EverlookDB). Prices: EverlookDB Auctions or Auctionator, on your PC.")
   UI.Stat(stack, "Data build", function() return ns.DATA and ns.DATA.build or "?" end)
   UI.Header(stack, "Chat commands")
-  UI.Note(stack, "/ecraft  the skill-up guide, or the planner when you have no route (also /eprof)\n/ecraft options  this window\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and today's hand-ins\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
+  UI.Note(stack, "/ecraft  the skill-up guide, or the planner when you have no route (also /eprof)\n/ecraft options  this window\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and what to hand in\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
 end, { icon = "info" })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -926,7 +926,7 @@ app:Command("favor", "favor", "Merchant's Favor: Waylaid Crates ranked by gold p
   ns.favorWindow.toggle()
 end, { "crates", "crate", "waylaid" })
 
-app:Command("writs", "writs", "Craftsman's Writs: reputation plan and today's hand-ins", function()
+app:Command("writs", "writs", "Craftsman's Writs: reputation plan and what to hand in", function()
   ns.writsWindow.toggle()
 end, { "writ", "craftsman" })
 

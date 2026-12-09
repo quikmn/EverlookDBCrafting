@@ -328,7 +328,10 @@ end
 F.PLAN_MAX = 400 -- crates at most in one plan
 
 -- rows: a ranking (F.rank / F.current: the filters already applied). goal: a number. o = { unit = "favor" | "crates",
--- bagsFree, have(id), qty(id) }. Returns { crates, favor, gold, short (why the goal wasn't reached), picks = { { c, n,
+-- bagsFree, have(id), qty(id), hired (the "You're Hired!" step from ns.writs.steps(), when not done), labelDone }.
+-- "You're Hired!" (once per character, after the Shipping Label) pays 25 Merchant's Favor for 3 more stocked crates:
+-- the plan counts it once it has that many (one more while the Shipping Label isn't done: the first crate brings it).
+-- Returns { crates, favor, gold, short (why the goal wasn't reached), hired (the step, once counted), picks = { { c, n,
 -- favor, gold, fills = { { id, n, count } } } } (most first), buy = { { id, n } } (the auction house), vendor = { { id,
 -- n } }, crafts = { { recipe, n } } }
 function F.plan(rows, goal, o)
@@ -445,6 +448,10 @@ function F.plan(rows, goal, o)
     if p.fillIdx[opt.id] then p.fillIdx[opt.id].count = p.fillIdx[opt.id].count + 1
     else p.fillIdx[opt.id] = { id = opt.id, n = opt.n, count = 1 }; p.fills[#p.fills + 1] = p.fillIdx[opt.id] end
     plan.crates, plan.favor, plan.gold = plan.crates + 1, plan.favor + c.favor, plan.gold + best.cost
+    local h = o.hired
+    if h and not h.done and not plan.hired and plan.crates >= (h.crates or 3) + (o.labelDone == false and 1 or 0) then
+      plan.hired, plan.favor = h, plan.favor + (h.favor or 0)
+    end
   end
   if not plan.short and plan.crates >= F.PLAN_MAX and (byCrates and plan.crates or plan.favor) < goal then
     plan.short = ("stopped at %d crates"):format(F.PLAN_MAX)
@@ -459,7 +466,11 @@ end
 function F.currentPlan(rows)
   local s = ns.settings()
   if (tonumber(s.favorGoal) or 0) <= 0 then return nil end
-  return F.plan(rows or F.current(), s.favorGoal, { unit = s.favorGoalUnit, bagsFree = s.favorBagsFree })
+  local hired
+  for _, x in ipairs(ns.writs and ns.writs.steps(F.side()) or {}) do if x.key == "hired" then hired = x end end
+  local labelDone = ns.writs and (ns.writs.labelDone(F.side()))
+  return F.plan(rows or F.current(), s.favorGoal, { unit = s.favorGoalUnit, bagsFree = s.favorBagsFree, hired = hired,
+    labelDone = labelDone })
 end
 
 F.PLAN_LIST = "Favor: bulk"

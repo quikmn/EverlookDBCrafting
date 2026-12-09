@@ -1,10 +1,11 @@
 -- The Craftsman's Writs window (/ecraft writs): your trade-logistics reputation (Azeroth Commerce Authority or Durotar
 -- Supply and Logistics), how far it is to the next standing and to your goal, and three lists:
---   Hand in today: the writs in your bags and the ones the plan buys, not done today, zone by zone (where you are
---     first), each with its customer, where they stand and a Waypoint button (TomTom, else the game's map pin); the
---     ones done today at the end.
---   Plan: the cheapest mix of writs (writ + the item it asks for, bought or crafted) for your goal, each writ once a
---     day, within what the auction house has up: how many, the gold, the reputation and the days it takes.
+--   Hand in: the writs in your bags and the ones the plan buys that this character hasn't done, zone by zone (where
+--     you are first), each with its customer, where they stand and a Waypoint button (TomTom, else the game's map
+--     pin); writs in your bags it has already done at the end (writs are one-time quests: sell those).
+--   Plan: the cheapest mix of writs (writ + the item it asks for, bought or crafted) for your goal, each writ once,
+--     none above your level, within what the auction house has up, plus the one-time quests "You're Hired!" and
+--     "Special Deliveries": how many, the gold and the reputation.
 --   All writs: every writ for your side, ranked by gold per reputation; the ones that can't be ranked say why.
 -- Unknowns are said plainly: a customer nobody has found yet, a spot that isn't confirmed, Artisan reputation no
 -- player has seen yet. One filled button: send the plan to EverlookDB Auctions as one shopping list. It stays open on
@@ -63,7 +64,8 @@ end
 
 -- what the status column says
 function WW.statusText(res)
-  if res.done then return GREEN .. "done today|r" end
+  if res.done then return GREEN .. "done|r" end
+  if res.low then return WARN .. "level " .. res.w.level .. "|r" end
   if res.bags > 0 then return ON .. "in your bags|r" end
   if res.writ.how == "owned" then return ON .. "on an alt|r" end
   if res.writ.how == "ah" then return MUTE .. "buy|r" end
@@ -83,8 +85,8 @@ local function tooltip(owner, res)
   if w.rep and not w.seen then
     GameTooltip:AddLine("No player has reported this turn-in yet; the reputation is what the quest data says.", 0.55, 0.58, 0.64, true)
   end
-  GameTooltip:AddLine("Once a day per writ.", 0.55, 0.58, 0.64)
-  if res.done then GameTooltip:AddLine("You've done this one today.", 0.4, 0.8, 0.53) end
+  GameTooltip:AddLine("Once per character" .. (w.level and w.level > 0 and (", from level " .. w.level) or "") .. ".", 0.55, 0.58, 0.64)
+  if res.done then GameTooltip:AddLine("You've done this one: sell the writ.", 0.4, 0.8, 0.53) end
   if res.why then GameTooltip:AddLine("Not ranked: " .. res.why, 1, 0.5, 0.5, true) end
   GameTooltip:Show()
 end
@@ -179,7 +181,7 @@ local function make()
   if f then return f end
   f = ns.widgets.Window({ name = "EverlookCraftWrits", posKey = "writs", title = "Craftsman's Writs", icon = "scroll",
     width = 820, height = 640, minWidth = 780, minHeight = 420, point = "CENTER", x = 240, y = 10, top = 184,
-    hint = "Hand in a writ and the item it asks for at its customer, once a day per writ." })
+    hint = "Hand in a writ and the item it asks for at its customer, once per writ per character." })
   T = f.T
   local v = { host = f }
   -- the goal: a standing, or this much more reputation; and the side
@@ -234,7 +236,7 @@ local function make()
   sl:SetText("Show")
   v.modes = {}
   prev = sl
-  for _, m in ipairs({ { "today", "Hand in today", 110 }, { "plan", "Plan", 56 }, { "all", "All writs", 80 } }) do
+  for _, m in ipairs({ { "today", "Hand in", 74 }, { "plan", "Plan", 56 }, { "all", "All writs", 80 } }) do
     local b = chip(showBar, m[2], function() S().writMode = m[1]; WW.render() end, m[3])
     b:SetPoint("LEFT", prev, "RIGHT", prev == sl and 8 or 4, 0)
     v.modes[m[1]] = b
@@ -250,22 +252,15 @@ local function make()
       right = b
     end
   end
-  -- the plan: within how many days, what it comes to
+  -- the plan: what it comes to
   local planBar = CreateFrame("Frame", nil, f)
   planBar:SetPoint("TOPLEFT", showBar, "BOTTOMLEFT", 0, -6)
   planBar:SetPoint("RIGHT", f, "RIGHT", -16, 0)
   planBar:SetHeight(24)
   local pl = UI.Text(planBar, T.fontSmall + 1, T.muted)
   pl:SetPoint("LEFT", 0, 0)
-  pl:SetText("Plan within")
-  v.days = {}
+  pl:SetText("Plan")
   prev = pl
-  for _, d in ipairs({ { 1, "Today", 56 }, { 7, "7 days", 60 }, { 14, "14 days", 66 }, { 0, "Any time", 74 } }) do
-    local b = chip(planBar, d[2], function() S().writDays = d[1]; WW.render() end, d[3])
-    b:SetPoint("LEFT", prev, "RIGHT", prev == pl and 8 or 4, 0)
-    v.days[d[1]] = b
-    prev = b
-  end
   v.favor = ns.widgets.SmallButton(planBar, "Merchant's Favor", function() ns.favorWindow.open() end, 124)
   v.favor:SetPoint("RIGHT", 0, 0)
   tipOn(v.favor, "Merchant's Favor", "Opens the Waylaid Crates window: which crate gives the most Merchant's Favor for the least gold.")
@@ -279,7 +274,7 @@ local function make()
   v.planText.text:SetWordWrap(false)
   v.planText:SetScript("OnEnter", function(self) WW.planTooltip(self) end)
   v.planText:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  -- notes: sealed writs to open, the Forger's Quill, the Shipping Label, the daily reset (hover for all of them)
+  -- notes: sealed writs to open, the Forger's Quill, the Shipping Label and the one-time quests (hover for all of them)
   v.notes = CreateFrame("Button", nil, f)
   v.notes:SetPoint("TOPLEFT", planBar, "BOTTOMLEFT", 0, -8)
   v.notes:SetPoint("RIGHT", f, "RIGHT", -16, 0)
@@ -321,12 +316,20 @@ function WW.standingLine(st)
   return table.concat(t, DOT)
 end
 
--- what the plan bar says: "23 writs · +2,875 rep · ~45g · 5 days"
+-- "23 writs" / "23 writs + You're Hired!" (the one-time quests the plan takes)
+local function planWhat(plan)
+  local t = ("%d writ%s"):format(plan.writs, plan.writs == 1 and "" or "s")
+  for _, x in ipairs(plan.steps or {}) do t = t .. " + " .. x.step.name end
+  return t
+end
+
+-- what the plan bar says: "23 writs + You're Hired! · +9,875 rep · ~45g"
 function WW.planLine(plan, st)
   if st and st.need <= 0 then return GREEN .. "Goal reached. Pick a higher one to plan more.|r" end
-  if not plan or plan.writs == 0 then return "|cffff8080No plan: " .. (plan and plan.short or "nothing to buy") .. ".|r" end
-  local t = ("%s%d writ%s|r%s%s+%s rep|r%s%s~%s|r%s%d day%s"):format(ON, plan.writs, plan.writs == 1 and "" or "s", DOT,
-    GOLD, commas(plan.rep), DOT, ON, ns.money(plan.gold), DOT, plan.days, plan.days == 1 and "" or "s")
+  if not plan or (plan.writs == 0 and #(plan.steps or {}) == 0) then
+    return "|cffff8080No plan: " .. (plan and plan.short or "nothing to buy") .. ".|r"
+  end
+  local t = ("%s%s|r%s%s+%s rep|r%s%s~%s|r"):format(ON, planWhat(plan), DOT, GOLD, commas(plan.rep), DOT, ON, ns.money(plan.gold))
   if plan.short then t = t .. DOT .. WARN .. "short: " .. plan.short .. "|r" end
   if plan.unconfirmed > 0 then t = t .. DOT .. WARN .. "* " .. commas(plan.unconfirmed) .. " not confirmed|r" end
   return t
@@ -334,10 +337,17 @@ end
 
 function WW.planTooltip(owner)
   local plan = WW.plan
-  if not plan or plan.writs == 0 then return end
+  if not plan or (plan.writs == 0 and #(plan.steps or {}) == 0) then return end
   GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
-  GameTooltip:AddLine(("%d writs for +%s reputation, ~%s, %d day%s"):format(plan.writs, commas(plan.rep),
-    ns.money(plan.gold, true), plan.days, plan.days == 1 and "" or "s"), 1, 1, 1)
+  GameTooltip:AddLine(("%s for +%s reputation, ~%s"):format(planWhat(plan), commas(plan.rep), ns.money(plan.gold, true)), 1, 1, 1)
+  for _, x in ipairs(plan.steps or {}) do
+    local how = x.crates and ("%d stocked Waylaid Crates"):format(x.crates) or "comes with your third writ"
+    GameTooltip:AddDoubleLine(("%s  |cffffd100+%s|r  (%s)"):format(x.step.name, commas(x.rep), how),
+      x.gold > 0 and ("~" .. ns.money(x.gold)) or "free", 1, 1, 1, 1, 1, 1)
+  end
+  if (plan.favor or 0) > 0 then
+    GameTooltip:AddLine(("The quests also give %d Merchant's Favor."):format(plan.favor), 0.4, 0.8, 0.53, true)
+  end
   for i, p in ipairs(plan.picks) do
     if i > 20 then GameTooltip:AddLine(("... and %d more"):format(#plan.picks - 20), 0.55, 0.58, 0.64); break end
     GameTooltip:AddDoubleLine(("%d x %s  |cffffd100+%d|r"):format(p.n, W().title(p.res.w), p.rep), "~" .. ns.money(p.gold), 1, 1, 1, 1, 1, 1)
@@ -345,13 +355,13 @@ function WW.planTooltip(owner)
   for _, x in ipairs(plan.crafts) do GameTooltip:AddLine(("Craft: %d x %s"):format(x[2], x[1].name), 0.4, 0.8, 0.53) end
   for _, x in ipairs(plan.vendor) do GameTooltip:AddLine(("Vendor: %d %s"):format(x[2], (ns.itemInfo(x[1]))), 0.7, 0.72, 0.78) end
   if plan.unconfirmed > 0 then
-    GameTooltip:AddLine(("* %s of it is Artisan (or other) reputation no player has reported yet: it is what the quest data says."):format(
+    GameTooltip:AddLine(("* %s of it is writ reputation no player has reported yet: it is what the quest data says."):format(
       commas(plan.unconfirmed)), 1, 0.6, 0.2, true)
   end
   if plan.skipped > 0 then
     GameTooltip:AddLine(("%d writ%s left out: nobody has found the customer yet."):format(plan.skipped, plan.skipped == 1 and "" or "s"), 0.55, 0.58, 0.64, true)
   end
-  GameTooltip:AddLine("Each writ once a day. Each item at its lowest price; deeper auctions can cost more.", 0.55, 0.58, 0.64, true)
+  GameTooltip:AddLine("Each writ once per character. Each item at its lowest price; deeper auctions can cost more.", 0.55, 0.58, 0.64, true)
   GameTooltip:Show()
 end
 
@@ -372,11 +382,19 @@ function WW.notes()
   local labelDone = W_.labelDone()
   if not labelDone then
     short[#short + 1] = "Shipping Label: +2,000 once"
-    long[#long + 1] = "The Shipping Label (it appears the first time you seal a Waylaid Crate) gives +2,000 reputation once. The plan doesn't count it."
+    long[#long + 1] = "The Shipping Label (it appears the first time you seal a Waylaid Crate) gives +2,000 reputation once. The plan counts it with \"You're Hired!\"."
   end
-  local left = W_.resetIn()
-  if left then short[#short + 1] = "daily reset in " .. ns.prices.ageText(left) end
-  long[#long + 1] = "Artisan writs: +200 reputation by the quest data; no player has reported one yet."
+  for _, x in ipairs(W_.steps()) do
+    if not x.done then
+      if x.key == "hired" then
+        short[#short + 1] = "You're Hired!: +3,000 once"
+        long[#long + 1] = "\"You're Hired!\" (from Dokimi or Marcy Baker, after the Shipping Label): stock 3 more Waylaid Crates for +3,000 reputation, 25 Merchant's Favor and a Sealed Journeyman's Writ. Once per character."
+      elseif x.key == "special" then
+        long[#long + 1] = "\"Special Deliveries\" (after \"You're Hired!\"): fulfil 3 Craftsman's Writs for +4,000 reputation, 30 Merchant's Favor and a Sealed Writ of your choice. Writs you hand in before you have the quest count too."
+      end
+    end
+  end
+  long[#long + 1] = "Each writ is a one-time quest: once per character. Expert writs need level 20, Artisan writs level 35."
   long[#long + 1] = "Sealed crates give Merchant's Favor, not reputation."
   if #short == 0 then short[1] = "Hover for notes" end
   return table.concat(short, DOT), long
@@ -392,7 +410,7 @@ end
 
 function WW.emptyText()
   local m = S().writMode
-  if m == "today" then return "No writs to hand in today: none in your bags, and the plan buys none. See Plan or All writs." end
+  if m == "today" then return "No writs to hand in: none in your bags you haven't done, and the plan buys none. See Plan or All writs." end
   if m == "plan" then return "No plan: scan the auction house in EverlookDB Auctions for writ prices, or pick a goal." end
   return "No writ matches the filters."
 end
@@ -434,11 +452,10 @@ function WW.render()
   v.horde:SetActive(side == "h")
   for m, b in pairs(v.modes) do b:SetActive((s.writMode or "today") == m) end
   for t, b in pairs(v.tiers) do b:SetActive((s.writTier or 0) == t) end
-  for d, b in pairs(v.days) do b:SetActive((tonumber(s.writDays) or 0) == d) end
   v.planText.text:SetText(WW.planLine(plan, st))
   v.notes.text:SetText((WW.notes()))
   local src = ns.prices.auctionsLoaded() and "EverlookDB Auctions" or ns.prices.auctionatorLoaded() and "Auctionator" or nil
-  f.hint:SetText(src and ("Prices: %s. Once a day per writ; you don't need the profession."):format(src)
+  f.hint:SetText(src and ("Prices: %s. Each writ once per character; you don't need the profession."):format(src)
     or "|cffffd100No auction prices: install EverlookDB Auctions (or Auctionator) and scan the auction house.|r")
   v.primary:SetUsable(ns.favor.auctionsCanShop() and plan ~= nil and #plan.buy > 0)
   v.list:SetItems(WW.items(rows, plan), true)

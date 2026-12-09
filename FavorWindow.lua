@@ -391,6 +391,7 @@ function FW.planLine(plan)
   if plan.crates == 0 then return "|cffff8080No plan: " .. (plan.short or "nothing to buy") .. ".|r" end
   local t = ("|cffffffff%d crate%s|r%s|cffffd100+%d Favor|r%s|cffffffff~%s|r"):format(plan.crates,
     plan.crates == 1 and "" or "s", DOT, plan.favor, DOT, ns.money(plan.gold))
+  if plan.hired then t = t .. DOT .. "with You're Hired!" end
   if plan.short then t = t .. DOT .. "|cffff9933short: " .. plan.short .. "|r" end
   if #plan.crafts > 0 then t = t .. DOT .. #plan.crafts .. " to craft" end
   if #plan.vendor > 0 then t = t .. DOT .. #plan.vendor .. " from a vendor" end
@@ -414,6 +415,10 @@ function FW.planTooltip(owner)
   end
   for _, x in ipairs(plan.vendor) do
     GameTooltip:AddLine(("Vendor: %d %s"):format(x[2], (ns.itemInfo(x[1]))), 0.7, 0.72, 0.78)
+  end
+  if plan.hired then
+    GameTooltip:AddLine(("Includes +%d Favor from \"You're Hired!\" (once per character: hand it in at Dokimi or Marcy Baker after the crates)."):format(
+      plan.hired.favor or 25), 0.4, 0.8, 0.53, true)
   end
   GameTooltip:AddLine("Each item at its lowest price; deeper auctions can cost more.", 0.55, 0.58, 0.64, true)
   GameTooltip:Show()
