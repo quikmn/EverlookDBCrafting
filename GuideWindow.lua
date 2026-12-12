@@ -547,6 +547,28 @@ local function makeFrame()
   f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0)
   UI.Tooltip(f.queue, "Queue next steps", "Puts this step and the next two in your crafting queue, with the crafts each still takes. Then Craft next in your profession window crafts them, one click at a time.")
 
+  -- start from scratch: a second click within 4 seconds does it (Undo in the planner brings the old route back)
+  f.reset = UI.Button(f, "Start over", function(self)
+    local b = f.reset
+    if not b.armed or GetTime() - b.armed > 4 then
+      b.armed = GetTime()
+      b:SetText("Sure? Click")
+      C_Timer.After(4, function() if b.armed and GetTime() - b.armed >= 4 then b.armed = nil; b:SetText("Start over") end end)
+      return
+    end
+    b.armed = nil
+    b:SetText("Start over")
+    local skill = skillOf()
+    local route, err = ns.plans.startOver(skill)
+    if route then ns.print("a fresh route from your skill now; the old one is gone (Undo in the planner brings it back).")
+    else ns.print(err or "couldn't work out a new route") end
+    G.render()
+  end, 84)
+  f.reset:SetHeight(20)
+  U.SetFont(f.reset.label, T.fontSmall)
+  f.reset:SetPoint("BOTTOMLEFT", PAD, 8)
+  UI.Tooltip(f.reset, "Start over", "Throws this route away: its marks, the recipes you swapped out and its shopping list. Works out a fresh route from your skill now with today's prices. Click twice. Undo in the planner brings the old one back.")
+
   -- no route yet: one button to the planner
   f.plan = UI.Button(f, "Plan a profession", function() ns.openPlanner() end, 150, "accent")
   f.plan:SetHeight(22)
@@ -603,6 +625,7 @@ function G.render()
     f.card:Hide()
     for _, r in ipairs(f.rows) do r:Hide() end
     f.queue:SetUsable(false)
+    f.reset:Hide()
     f.plan:Show()
     f:SetHeight(134)
     return
@@ -690,6 +713,7 @@ function G.render()
   f.queue:ClearAllPoints()
   if f.send:IsShown() then f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0) else f.queue:SetPoint("BOTTOMRIGHT", -PAD, 8) end
   f.queue:SetUsable(cst ~= nil)
+  f.reset:SetShown(route() ~= nil)
   f.send:SetUsable(#items > 0)
 end
 
