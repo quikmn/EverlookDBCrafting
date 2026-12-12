@@ -67,14 +67,7 @@ end
 local function make(form)
   local f = CreateFrame("Frame", nil, form)
   f:SetSize(260, 32)
-  local anchor = form.OutputText or form.OutputIcon
-  if form.OutputText then
-    f:SetPoint("TOPLEFT", form.OutputText, "BOTTOMLEFT", 0, -4)
-  elseif anchor then
-    f:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 10, -22)
-  else
-    f:SetPoint("TOPLEFT", form, "TOPLEFT", 70, -45)
-  end
+
   f.buy = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   f.buy:SetPoint("TOPLEFT", 0, 0)
   f.buy:SetJustifyH("LEFT")
@@ -100,6 +93,30 @@ local function make(form)
   return f
 end
 
+-- Under the recipe's name, and under the game's own lines there (the red "Requires Fermenter", its description) so
+-- it never covers them.
+local function shown(fs)
+  if not (fs and fs.IsShown and fs:IsShown()) then return false end
+  local t = fs.GetText and fs:GetText()
+  return type(t) == "string" and t ~= ""
+end
+function B.place(form)
+  if not box then return end
+  box:ClearAllPoints()
+  local below
+  for _, key in ipairs({ "OutputText", "RequiredTools", "Description" }) do
+    local fs = form[key]
+    if key == "OutputText" and fs then below = fs elseif shown(fs) then below = fs end
+  end
+  if below then
+    box:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -4)
+  elseif form.OutputIcon then
+    box:SetPoint("TOPLEFT", form.OutputIcon, "TOPRIGHT", 10, -22)
+  else
+    box:SetPoint("TOPLEFT", form, "TOPLEFT", 70, -45)
+  end
+end
+
 function B.update(form, info)
   if not form then return end
   local on = ns.settings().profitBox ~= false
@@ -114,6 +131,7 @@ function B.update(form, info)
     return
   end
   box = box or make(form)
+  B.place(form)
   box.figures = x
   local buy = x.buyMissing > 0 and (ns.money(x.buy) .. " |cff8d94a3+ " .. x.buyMissing .. " without a price|r") or ns.money(x.buy)
   if x.buy == 0 and x.buyMissing > 0 then buy = "|cff8d94a3no prices yet|r" end
@@ -271,6 +289,8 @@ function B.tryHook()
   hooked = true
   addButton(page)
   hooksecurefunc(form, "Init", function(self, info) B.update(self, info) end)
+  -- the game fills in its "Requires ..." line on its own too (a tool placed, a campfire lit): keep below it
+  if form.UpdateRequiredTools then hooksecurefunc(form, "UpdateRequiredTools", function(self) B.place(self) end) end
   if form:IsShown() then B.update(form) end
   return true
 end
