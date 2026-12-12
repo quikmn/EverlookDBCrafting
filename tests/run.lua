@@ -1061,5 +1061,22 @@ step("characters list: with the shared inventory, its bags and never this addon'
   eq(ns.stock.charCounts(alt).bags, 99, "without it: the own counts again")
 end)
 
+step("profit box: materials at the auction house (vendor where cheaper), sold after the 5% cut", function()
+  local B, Pr = ns.profitBox, ns.prices
+  local real = { unit = Pr.unit, ah = Pr.ah, reagents = ns.profColors.reagents, bySpell = ns.recipeBySpell }
+  ns.profColors.reagents = function() return { { 501, 2 }, { 502, 1 } } end
+  ns.recipeBySpell = function() return { creates = 600, yield = 1 } end
+  Pr.unit = function(id) if id == 501 then return 1000, "ah", "EverlookDB Auctions", 600 elseif id == 502 then return 20, "vendor" end end
+  Pr.ah = function(id) if id == 600 then return 4000, "EverlookDB Auctions", 300 end end
+  local x = B.figures(1)
+  eq(x.buy, 2020, "two at 10s and a 20c vial")
+  eq(x.sell, 3800, "40s less the 5% cut")
+  eq(x.buyMissing, 0, "every material priced")
+  Pr.unit = function(id) if id == 501 then return 1000, "ah" end end
+  x = B.figures(1)
+  eq(x.buyMissing, 1, "a material without a price is counted as missing, not as free")
+  Pr.unit, Pr.ah, ns.profColors.reagents, ns.recipeBySpell = real.unit, real.ah, real.reagents, real.bySpell
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures

@@ -54,6 +54,13 @@ setting("noown", "noOwn", "Buy everything for the route",
 setting("buffer", "buffer", "Shop for the 90% safety buffer",
   "Buy enough to reach the target 9 times out of 10, not just the expected number of crafts. The extra crafts go to the steps whose skill-ups are least certain (yellow and green), never to orange ones.",
   { "safety", "buffer", "extra", "spare" }, routeChanged)
+setting("profitbox", "profitBox", "Profit box in the profession window",
+  "Under the selected recipe: what its materials cost at the auction house and what it sells for there after the 5% cut. Also the Best profit button above the recipe list.",
+  { "profit", "price", "sell", "auction", "money", "gold" }, function() if ns.profitBox and ns.profitBox.update then
+    local page = rawget(_G, "ProfessionsFrame") and ProfessionsFrame.CraftingPage
+    if page and page.SchematicForm then ns.profitBox.update(page.SchematicForm) end
+    if ns.profitBox.button then ns.profitBox.button:SetShown(ns.settings().profitBox ~= false) end
+  end end)
 setting("auctions", "useAuctions", "Prices from EverlookDB Auctions",
   "The lowest buyout from EverlookDB Auctions' scans for your realm and side, when that addon is installed.",
   { "price", "ah", "auction", "scan", "eah" }, routeChanged)
