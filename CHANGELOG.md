@@ -4,7 +4,7 @@
 
 
 
-## Unreleased
+## v0.22.1 (2026-12-12)
 - The profit box no longer covers the game's red "Requires ..." line (for example "Requires Fermenter" on Shadow Oil): it sits below it.
 ## v0.22.0 (2026-12-12)
 - New in the profession window: under the selected recipe, "Buy mats on AH for" and "Sell on AH after cut", from your newest auction scan, with the profit or loss beside it. A material a vendor sells for less counts at the vendor price. Hover for each price and how old the prices are.
