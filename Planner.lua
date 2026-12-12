@@ -428,12 +428,12 @@ function P.plan(recipes, o)
   if o.banned then
     for _, r in ipairs(recipes) do if o.banned[r.spell] then banned[r] = true end end
   end
-  local function best(base)
+  local reach = function(r) return r.stall or o.to end
+  local function bestWith(base, o)
     local excluded = {}
     for r in pairs(banned) do excluded[r] = true end
     local res = route(recipes, o, excluded, base)
     if o.oneTime == false then return res end
-    local reach = function(r) return r.stall or o.to end
     for _ = 1, 12 do
       local tried, improved = {}, false
       local cands = {}
@@ -455,6 +455,17 @@ function P.plan(recipes, o)
         if not banned[st.r] then excluded[st.r] = nil end
       end
       if not improved then break end
+    end
+    return res
+  end
+  -- Patterns from the auction house are an extra choice: switching them on must never make the route dearer. Plan
+  -- without them too and keep the cheaper one, as long as it gets as far.
+  local withoutAH = setmetatable({ ahPatterns = false }, { __index = o })
+  local function best(base)
+    local res = bestWith(base, o)
+    if o.ahPatterns and o.oneTime ~= false then
+      local alt = bestWith(base, withoutAH)
+      if reach(alt) >= reach(res) and alt.total < res.total then res = alt end
     end
     return res
   end
