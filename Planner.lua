@@ -411,7 +411,7 @@ returns { steps, stall, trainings, tools = { { key, name, at, kind = make|buy|ge
   shop = { raw = { { id, n, price } }, crafted = { { id, n, crafts, via } } },
   totals = { mats, matsUnpriced, patterns, patternsUnknown, fees, feesUnknown, total }, estimated }
 ]]
-function P.plan(recipes, o)
+local function planOnce(recipes, o)
   local matsOf = o.matsOf or function(r) return r.mats end
   o.matsOf = matsOf
   local function makeBase(free)
@@ -533,6 +533,22 @@ function P.plan(recipes, o)
   t.total = t.mats + t.patterns + t.fees
   return { steps = res.steps, stall = res.stall, trainings = trainings, tools = tools, shop = { raw = raw, crafted = crafted },
     totals = t, estimated = estimated, from = o.from, to = o.to }
+end
+
+-- "Patterns from the auction house" is one more choice: it must never show a bigger total. With it on, the plan is
+-- also made without it, and the one with the smaller total (what you pay: materials, patterns, fees) wins, as long as
+-- it gets as far and leaves no more materials or patterns unpriced.
+function P.plan(recipes, o)
+  local res = planOnce(recipes, o)
+  if o.ahPatterns and o.oneTime ~= false then
+    local alt = planOnce(recipes, setmetatable({ ahPatterns = false }, { __index = o }))
+    -- an unknown trainer fee is common and small; an unpriced material or pattern could hide a big cost
+    local unknown = function(p) return p.totals.matsUnpriced + p.totals.patternsUnknown end
+    if (alt.stall or o.to) >= (res.stall or o.to) and unknown(alt) <= unknown(res) and alt.totals.total < res.totals.total then
+      res = alt
+    end
+  end
+  return res
 end
 
 return P
