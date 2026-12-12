@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v0.22.4 (2026-12-12)
 - Planner: a material is only made from scratch when that saves at least 10% over buying it ready-made. Before, saving a few coppers was enough, so a Leatherworking route could have you buy hundreds of Ruined Leather Scraps and turn them into Light Leather one by one.
 - Skill-up guide: scrolling the list no longer leaves random rows highlighted.
 - Skill-up guide: the next recipe's name shows in full at the top again (it could shrink to "..").
