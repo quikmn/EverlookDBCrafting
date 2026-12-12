@@ -142,6 +142,29 @@ step("learn tiers: a drop pattern only with 'from the auction house' on and a pr
   for _, st in ipairs(off.steps) do check(st.r.name ~= "Dungeon Hat", "routed with the switch off") end
 end)
 
+step("patterns from the auction house never make the route dearer", function()
+  -- a trainer recipe that is yellow the whole way, and a drop recipe (orange, cheap materials) whose pattern is up for
+  -- sale: a dear pattern must lose to the trainer recipe even though it gives more sure points
+  local fx = {
+    R({ spell = 11, name = "Trainer Tonic", creates = 110, learn = 40, yellow = 70, green = 95, gray = 110, mats = { { 11, 15 } } }),
+    R({ spell = 12, name = "Rare Elixir", creates = 111, learn = 70, yellow = 95, green = 100, gray = 110, mats = { { 10, 1 } },
+      item = 902, tier = { a = 3, h = 3 }, why = { a = "drop", h = "drop" }, trained = false }),
+  }
+  local function plan(on, pr)
+    return P.plan(fx, { from = 70, to = 90, side = "a", known = {}, price = function(id) return prices[id] end,
+      ahPatterns = on, ahPatternPrice = function(r) return r.spell == 12 and pr or nil end })
+  end
+  local off = plan(false)
+  for _, pr in ipairs({ 100, 1000, 3000, 10000 }) do
+    local on = plan(true, pr)
+    check(on.totals.total <= off.totals.total, ("AH pattern at %d: %d with the switch on, %d off"):format(pr, on.totals.total, off.totals.total))
+  end
+  local cheap = plan(true, 100)
+  local used = false
+  for _, st in ipairs(cheap.steps) do if st.r.name == "Rare Elixir" then used = true end end
+  check(used, "a cheap auction-house pattern still wins")
+end)
+
 step("known recipes are always usable, and cost nothing to learn", function()
   local res = fixPlan({ known = { [4] = true } })
   local used = false
