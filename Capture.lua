@@ -58,6 +58,8 @@ local function patchRecipe(r, f)
     r.learn = f[2]
     r.learnKnown = true
   end
+  -- the data has no trainer for it: only the trainer seen teaching it (f[5], npc id; 0 = not recorded) is named
+  if not r.trained or r.seenTrainer then r.seenTrainer = f[5] or 0 end
   r.trained = true
   -- a trainer teaches it: learnable for that side, whatever the data said
   if f[3] and r.tier and (r.tier[f[3]] or 9) > 0 then r.tier[f[3]] = 0 end
@@ -134,6 +136,8 @@ function C.readTrainer()
   local rec = C.realm(true)
   local side = ns.side()
   local fees, ranks = 0, 0
+  local guid = plain(try(UnitGUID, "npc"))
+  local npc = type(guid) == "string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)")) or nil
   local trainerSkill   -- the profession the trainer teaches (from any service that names it)
   local services = {}
   for i = 1, n do
@@ -163,7 +167,7 @@ function C.readTrainer()
       else
         local r = recipeFor(skill, s.name, s.item)
         if r then
-          local f = { s.cost, (type(s.req) == "number" and s.req > 0) and s.req or nil, side, time() }
+          local f = { s.cost, (type(s.req) == "number" and s.req > 0) and s.req or nil, side, time(), npc }
           rec.fees[r.spell] = f
           patchRecipe(r, f)
           fees = fees + 1
