@@ -6,6 +6,11 @@
 
 
 
+## Unreleased
+- Planner: a material is only made from scratch when that saves at least 10% over buying it ready-made. Before, saving a few coppers was enough, so a Leatherworking route could have you buy hundreds of Ruined Leather Scraps and turn them into Light Leather one by one.
+- Skill-up guide: scrolling the list no longer leaves random rows highlighted.
+- Skill-up guide: the next recipe's name shows in full at the top again (it could shrink to "..").
+
 ## v0.22.3 (2026-12-12)
 - Planner: turning on "Patterns from the auction house" really can't raise your total any more. The last fix compared the routes after taking off what the crafts sell for, but the Total you see doesn't take that off, so a route could still show more (100g instead of 88g). It now compares the Total you see.
 ## v0.22.2 (2026-12-12)

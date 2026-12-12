@@ -49,6 +49,8 @@ end
 -- (a recipe that needs a cooldown is bought, not made). base(id) -> { e = copper, gold = copper, est = bool }.
 -- Same algorithm as the site's analyse(): the memo keeps only answers made outside a loop.
 -- choice(id) (optional): "buy" never crafts it, "craft" crafts it even when buying is cheaper (the player's pick).
+P.CRAFT_MARGIN = 0.9
+
 local function costing(pool, base, matsOf, choice)
   local makers = {}
   for _, r in ipairs(pool) do
@@ -74,7 +76,8 @@ local function costing(pool, base, matsOf, choice)
             e, gold, est = e + x.e * m[2], gold + x.gold * m[2], est or x.est
           end
           e = e / r.yield
-          if e < best.e or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
+          -- crafting a material yourself must save real money: a few coppers aren't worth hundreds of extra crafts
+          if e < best.e * P.CRAFT_MARGIN or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
         end
       end
       stack[id], depth = nil, depth - 1
