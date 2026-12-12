@@ -4,6 +4,9 @@
 
 
 
+
+## Unreleased
+- New "Start over" button in the skill-up guide (bottom left, click twice). It throws away the route, its marks, the recipes you swapped out and its shopping list, then works out a fresh route from your skill now with today's prices. Undo in the planner brings the old one back.
 ## v0.22.1 (2026-12-12)
 - The profit box no longer covers the game's red "Requires ..." line (for example "Requires Fermenter" on Shadow Oil): it sits below it.
 ## v0.22.0 (2026-12-12)

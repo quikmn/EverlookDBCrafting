@@ -117,6 +117,15 @@ function Pl.forget(skill)
   return true
 end
 
+-- Start over: the recipes you left out ("find me another recipe") count again, the step marks go, and a fresh route
+-- is worked out from your skill now with today's prices. Undo in the planner brings the old route back.
+function Pl.startOver(skill)
+  local c = EverlookCraftChar
+  if not c or not skill then return nil, "no profession" end
+  if c.skipped then c.skipped[skill] = nil end
+  return Pl.calculate(skill)
+end
+
 -- Calculate a route now and keep it. from defaults to your skill (1 when unknown), to to the default target.
 function Pl.calculate(skill, to, from)
   local recipes = ns.recipes(skill)
