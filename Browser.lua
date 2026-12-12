@@ -201,7 +201,14 @@ function B.learnLines(r, side)
   local sources = 0
   if r.trained then
     local fee = r.fee and r.fee > 0 and ns.money(r.fee) or (r.fee == 0 and "free" or "fee not in the data")
-    add(("Trainer: %s, from skill %s"):format(fee, B.learnText(r)), { npcs = trainersFor(r.skill, r.learn), icon = "user" })
+    if r.seenTrainer then
+      -- not a trainer recipe in the data: a trainer window you opened listed it; name that trainer only
+      add(("Trainer: %s, from skill %s (a trainer you visited listed it%s)"):format(fee, B.learnText(r),
+        r.seenTrainer > 0 and "" or "; which one wasn't recorded"),
+        { npcs = r.seenTrainer > 0 and { r.seenTrainer } or nil, icon = "user" })
+    else
+      add(("Trainer: %s, from skill %s"):format(fee, B.learnText(r)), { npcs = trainersFor(r.skill, r.learn), icon = "user" })
+    end
     sources = sources + 1
   end
   local ri = r.item and r.item ~= 0 and D.recipeItems[r.item]
