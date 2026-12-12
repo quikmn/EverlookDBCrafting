@@ -3,7 +3,7 @@
 
 
 
-## Unreleased
+## v0.22.0 (2026-12-12)
 - New in the profession window: under the selected recipe, "Buy mats on AH for" and "Sell on AH after cut", from your newest auction scan, with the profit or loss beside it. A material a vendor sells for less counts at the vendor price. Hover for each price and how old the prices are.
 - New "Best profit" button above the recipe list: the recipes you know, most gold per craft first. Click one to select it. Both can be turned off in the settings ("Profit box in the profession window").
 ## v0.21.2 (2026-12-12)
