@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v0.22.5 (2026-12-12)
 - Planner: materials that take more items than they make (3 leather scraps for 1 Light Leather) are now bought ready-made unless making them saves at least 40%. Hundreds of scraps through the mail and your bags aren't worth a few silver.
 - Skill-up guide: when you could make a material you're buying for less, its shopping-list row says so ("make it: save 55s"). Click the row to make it yourself, click again to go back to buying. Your call.
 
