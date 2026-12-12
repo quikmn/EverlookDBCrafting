@@ -6,6 +6,10 @@
 
 
 
+## Unreleased
+- Planner: materials that take more items than they make (3 leather scraps for 1 Light Leather) are now bought ready-made unless making them saves at least 40%. Hundreds of scraps through the mail and your bags aren't worth a few silver.
+- Skill-up guide: when you could make a material you're buying for less, its shopping-list row says so ("make it: save 55s"). Click the row to make it yourself, click again to go back to buying. Your call.
+
 ## v0.22.4 (2026-12-12)
 - Planner: a material is only made from scratch when that saves at least 10% over buying it ready-made. Before, saving a few coppers was enough, so a Leatherworking route could have you buy hundreds of Ruined Leather Scraps and turn them into Light Leather one by one.
 - Skill-up guide: scrolling the list no longer leaves random rows highlighted.

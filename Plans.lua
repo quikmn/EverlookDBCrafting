@@ -161,7 +161,7 @@ function Pl.calculate(skill, to, from)
     price = function(id) return (ns.prices.unit(id)) end,
     estimate = ns.prices.estimator(),
     patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and ns.prices.patternAH or nil,
-    vendorPatterns = s.vendorPatterns, ahPatterns = s.ahPatterns,
+    vendorPatterns = s.vendorPatterns, ahPatterns = s.ahPatterns, hassle = true,
     owned = ns.stock.owned(), buffer = s.buffer, matsOf = ns.matsOf,
     ranks = ranks, maxSkill = (from == (rank or from)) and max or nil,
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,

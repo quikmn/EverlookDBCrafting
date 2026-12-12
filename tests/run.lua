@@ -237,6 +237,25 @@ step("buy or craft: your pick for an intermediate wins over the cheaper way", fu
   prices[100] = 300
 end)
 
+step("bulk materials: 3 scraps for 1 leather only when it saves a lot, not a few coppers", function()
+  local fx = {
+    R({ spell = 41, name = "Light Leather", creates = 140, learn = 1, yellow = 20, green = 25, gray = 30, mats = { { 141, 3 } } }),
+    R({ spell = 42, name = "Leather Thing", creates = 142, learn = 1, yellow = 60, green = 70, gray = 80, mats = { { 140, 2 } } }),
+  }
+  local pr = { [140] = 84, [141] = 21 }
+  local function made(hassle)
+    local res = P.plan(fx, { from = 1, to = 50, side = "a", known = { [41] = true, [42] = true }, price = function(id) return pr[id] end, hassle = hassle })
+    for _, c in ipairs(res.shop.crafted) do if c.id == 140 then return true end end
+    return false
+  end
+  check(made(nil), "without the hassle rule the cheaper scraps win")
+  check(not made(true), "63c of scraps vs 84c leather: buy the leather")
+  eq(ns.guide.saving({ buying = true, craftU = 63, price = 84, short = 100 }), 2100, "the offer: make it, save 21s")
+  check(ns.guide.saving({ buying = true, craftU = 90, price = 84, short = 100 }) == nil, "no offer when making costs more")
+  pr[141] = 15  -- 45c vs 84c: worth it
+  check(made(true), "a big saving still makes it")
+end)
+
 step("reputation: a vendor pattern behind a standing only once you have it", function()
   local fx = {
     R({ spell = 31, name = "Plain", creates = 130, learn = 1, yellow = 30, green = 40, gray = 50, mats = { { 10, 3 } } }),
@@ -931,7 +950,10 @@ step("camp features: a step crafted next to a Fermenter gets a row before it and
 end)
 
 step("buy or craft in the guide: a click switches an intermediate, the list follows", function()
+  local keep = ns.planner.BULK_MARGIN
+  ns.planner.BULK_MARGIN = 1  -- bolts made whenever cheaper, so there's an intermediate to switch
   local rt = ns.plans.calculate(197, 200, 120)
+  ns.planner.BULK_MARGIN = keep
   local made
   for _, e in ipairs(ns.plans.shopping(rt, 120).items) do if e.make then made = e break end end
   check(made, "the route makes nothing first (bolts)")
