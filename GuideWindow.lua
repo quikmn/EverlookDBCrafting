@@ -214,9 +214,20 @@ local function itemTooltip(self, row)
       local _, vname, zone = ns.plans.vendorOf(row.id)
       if vname then GameTooltip:AddLine(("Nearest vendor: %s, %s"):format(vname, zone), 0.8, 0.8, 0.8) end
     end
-    if e.buying then GameTooltip:AddLine(("Click: make it again (crafted %s each)."):format(ns.money(e.craftU)), 0.55, 0.58, 0.64, true) end
+    if e.buying then
+      local save = G.saving(e)
+      GameTooltip:AddLine(save and ("Click: make it yourself instead, %s each, saves %s. More crafting and more items to carry."):format(ns.money(e.craftU), ns.money(save))
+        or ("Click: make it yourself instead (crafted %s each)."):format(ns.money(e.craftU)), 0.55, 0.58, 0.64, true)
+    end
   end
   GameTooltip:Show()
+end
+
+-- what making a bought item yourself would save on what you still need; nil when it saves nothing
+function G.saving(e)
+  if not (e and e.buying and e.craftU and e.price and e.short and e.short > 0) then return nil end
+  local save = math.floor((e.price - e.craftU) * e.short)
+  return save > 0 and save or nil
 end
 
 local function makeRow(f, i)
@@ -382,7 +393,9 @@ local function paintRow(r, row, rt, skillNow)
     else
       local e = row.e
       local where = row.mode == "ah" and "AH" or row.mode == "vendor" and "vendor" or "find"
-      r.name:SetText(label .. "  |cff8d94a3" .. where .. "|r")
+      -- bought, but you could make it for less: offered, your call (a click switches it)
+      local save = G.saving(e)
+      r.name:SetText(label .. "  |cff8d94a3" .. where .. "|r" .. (save and ("  |cff62cf88make it: save %s|r"):format(ns.money(save)) or ""))
       r.right:SetText(ok and count or ("%s  %s"):format(count, e.price and ns.money(e.price * row.short) or ns.money(nil)))
       if not ok and row.mode == "vendor" then
         if ns.merchant and ns.merchant.sells(row.id) then

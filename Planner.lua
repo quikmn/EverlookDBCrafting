@@ -50,8 +50,9 @@ end
 -- Same algorithm as the site's analyse(): the memo keeps only answers made outside a loop.
 -- choice(id) (optional): "buy" never crafts it, "craft" crafts it even when buying is cheaper (the player's pick).
 P.CRAFT_MARGIN = 0.9
+P.BULK_MARGIN = 0.6
 
-local function costing(pool, base, matsOf, choice)
+local function costing(pool, base, matsOf, choice, hassle)
   local makers = {}
   for _, r in ipairs(pool) do
     if r.creates and r.creates ~= 0 and r.skip ~= "unavailable" and r.skip ~= "missing" and #matsOf(r) > 0 then
@@ -76,8 +77,12 @@ local function costing(pool, base, matsOf, choice)
             e, gold, est = e + x.e * m[2], gold + x.gold * m[2], est or x.est
           end
           e = e / r.yield
-          -- crafting a material yourself must save real money: a few coppers aren't worth hundreds of extra crafts
-          if e < best.e * P.CRAFT_MARGIN or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
+          -- crafting a material yourself must save real money: a few coppers aren't worth hundreds of extra crafts. When it
+          -- takes more items than it makes (3 scraps for 1 leather), that's 3x the mail, bag space and vendor trips: much more
+          local items = 0
+          for _, m in ipairs(matsOf(r)) do items = items + m[2] end
+          local margin = not hassle and 1 or items > r.yield and P.BULK_MARGIN or P.CRAFT_MARGIN
+          if e < best.e * margin or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
         end
       end
       stack[id], depth = nil, depth - 1
@@ -250,7 +255,7 @@ local function route(recipes, o, excluded, base)
     end
   end
   local matsOf = o.matsOf or function(r) return r.mats end
-  local cost = costing(pool, base, matsOf, o.choice)
+  local cost = costing(pool, base, matsOf, o.choice, o.hassle)
   local rcost, est, net = {}, {}, {}
   for _, r in ipairs(pool) do
     local e, isEst = 0, false
