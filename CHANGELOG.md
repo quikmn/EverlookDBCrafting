@@ -2,7 +2,7 @@
 
 
 
-## Unreleased
+## v0.21.2 (2026-12-12)
 - A recipe you saw at a trainer, but which no trainer teaches in our data, no longer lists every Artisan trainer as a place to learn it. The tooltip says a trainer you visited listed it and, from now on, names that trainer.
 ## v0.21.1 (2026-12-12)
 - Planner: "Patterns from the auction house" can no longer make your route more expensive. It now also plans the route without those patterns and keeps the cheaper one, so a pricey drop recipe like Greater Arcane Elixir is only picked when it actually saves gold.
