@@ -1,7 +1,7 @@
 # EverlookDB Crafting
 
 
-## Unreleased
+## v0.21.1 (2026-12-12)
 - Planner: "Patterns from the auction house" can no longer make your route more expensive. It now also plans the route without those patterns and keeps the cheaper one, so a pricey drop recipe like Greater Arcane Elixir is only picked when it actually saves gold.
 ## v0.21.0 (2026-12-09)
 - Reputation recipes (the Merchant's Favor ones) now use Blizzard's new, much lower material counts, so the planner, your plans and the guide cost them right.
