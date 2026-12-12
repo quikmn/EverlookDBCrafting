@@ -5,6 +5,9 @@
 
 
 
+
+## Unreleased
+- Planner: turning on "Patterns from the auction house" really can't raise your total any more. The last fix compared the routes after taking off what the crafts sell for, but the Total you see doesn't take that off, so a route could still show more (100g instead of 88g). It now compares the Total you see.
 ## v0.22.2 (2026-12-12)
 - New "Start over" button in the skill-up guide (bottom left, click twice). It throws away the route, its marks, the recipes you swapped out and its shopping list, then works out a fresh route from your skill now with today's prices. Undo in the planner brings the old one back.
 ## v0.22.1 (2026-12-12)

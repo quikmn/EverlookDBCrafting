@@ -159,6 +159,19 @@ step("patterns from the auction house never make the route dearer", function()
     local on = plan(true, pr)
     check(on.totals.total <= off.totals.total, ("AH pattern at %d: %d with the switch on, %d off"):format(pr, on.totals.total, off.totals.total))
   end
+  -- what the crafts sell for back is not in the shown total: a route that only wins thanks to resale must not show a
+  -- bigger total with the switch on
+  local function planBack(on, pr)
+    return P.plan(fx, { from = 70, to = 90, side = "a", known = {}, price = function(id) return prices[id] end,
+      back = function(r) return r.spell == 12 and 900 or 0 end,
+      ahPatterns = on, ahPatternPrice = function(r) return r.spell == 12 and pr or nil end })
+  end
+  local offB = planBack(false)
+  for _, pr in ipairs({ 1000, 3000, 6000 }) do
+    local onB = planBack(true, pr)
+    local function d(x) local t = x.totals return ("total %d mats %d pat %d fees %d unp %d/%d/%d stall %s"):format(t.total, t.mats, t.patterns, t.fees, t.matsUnpriced, t.patternsUnknown, t.feesUnknown, tostring(x.stall)) end
+    check(onB.totals.total <= offB.totals.total, ("with resale, AH pattern at %d: on {%s} off {%s}"):format(pr, d(onB), d(offB)))
+  end
   local cheap = plan(true, 100)
   local used = false
   for _, st in ipairs(cheap.steps) do if st.r.name == "Rare Elixir" then used = true end end
