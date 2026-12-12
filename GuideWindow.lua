@@ -331,6 +331,8 @@ end
 
 local function paintRow(r, row, rt, skillNow)
   r.row = row
+  -- rows are reused while scrolling: the highlight is set fresh every time (the current step, or the row under the mouse)
+  r.hl:SetShown(row.current or (r:IsMouseOver() and (row.kind == "item" or row.kind == "step" or row.kind == "learn")) or false)
   r.map:Hide()
   r.map.npcs = nil
   r.buy:Hide()
@@ -441,7 +443,6 @@ local function paintRow(r, row, rt, skillNow)
   r.right:SetText(row.done and "done" or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) or ("craft ~%dx"):format(left))
   r.tick:SetShown(row.done)
   r.tick:SetVertexColor(rgba(T.ok))
-  if row.current then r.hl:Show() end
 end
 
 local function makeFrame()
@@ -491,7 +492,7 @@ local function makeFrame()
   f.card.what:SetJustifyH("RIGHT")
   f.card.name = text(f.card, T.font + 1, T.text)
   f.card.name:SetPoint("TOPLEFT", f.card.icon, "TOPRIGHT", 8, -1)
-  f.card.name:SetPoint("RIGHT", f.card.what, "LEFT", -10, 0)
+  f.card.name:SetPoint("RIGHT", -10, 0)  -- the name wins; the small note hides when they would overlap (render)
   f.card.info = text(f.card, T.fontSmall + 1, T.muted)
   f.card.info:SetPoint("TOPLEFT", f.card.name, "BOTTOMLEFT", 0, -4)
   f.card.info:SetPoint("RIGHT", -10, 0)
@@ -649,6 +650,13 @@ function G.render()
     -- it moves on by itself when your skill passes the step's end, or when you plan again
     local when = rt.at and date and date("%d %b", rt.at)
     card.what:SetText("Craft this next to level up  \194\183  " .. (when and ("from your plan of " .. (when:gsub("^0", ""))) or "from your plan"))
+    local function wide(fs) return fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() end
+    local room = (card:GetWidth() or 0) - 10 - 30 - 8 - 10
+    card.what:Show()
+    if wide(card.name) + 12 + wide(card.what) > room then
+      card.what:SetText("next")
+      card.what:SetShown(wide(card.name) + 12 + wide(card.what) <= room)
+    end
     local s = math.max(cst.from, skillNow or cst.from)
     local chance = rec and ns.planner.chance(rec, s) or 0
     local cname = rec and ns.colorAt(rec, s) or "gray"
