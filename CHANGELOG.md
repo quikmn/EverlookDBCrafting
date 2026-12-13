@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v0.22.6 (2026-12-13)
 
 - Skill-up routes no longer include patterns that cost a token instead of gold, like Mystic Thick Armor Kit from the Desolace centaurs (Carved Centaur Totems) and the Spiritcaller patterns. Recalculate your route to drop them.
 
