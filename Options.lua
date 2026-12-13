@@ -54,6 +54,9 @@ setting("noown", "noOwn", "Buy everything for the route",
 setting("buffer", "buffer", "Shop for the 90% safety buffer",
   "Buy enough to reach the target 9 times out of 10, not just the expected number of crafts. The extra crafts go to the steps whose skill-ups are least certain (yellow and green), never to orange ones.",
   { "safety", "buffer", "extra", "spare" }, routeChanged)
+setting("sellback", "sellBack", "Count selling crafts on the auction house",
+  "Off: a route is cheapest in what you pay; only what a vendor gives for the crafts is taken off. On: crafts that sell well on the auction house count at that price, so a dear craft you resell can win a step.",
+  { "sell", "resell", "profit", "back", "auction" }, routeChanged)
 setting("profitbox", "profitBox", "Profit box in the profession window",
   "Under the selected recipe: what its materials cost at the auction house and what it sells for there after the 5% cut. Also the Best profit button above the recipe list.",
   { "profit", "price", "sell", "auction", "money", "gold" }, function() if ns.profitBox and ns.profitBox.update then
@@ -463,6 +466,7 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "noalts")
   app:Widget(stack, "noown")
   app:Widget(stack, "buffer")
+  app:Widget(stack, "sellback")
   local row = UI.ButtonRow(stack, {
     { label = "Calculate", width = 150, style = "accent", onClick = function()
       local skill = O.selected()
