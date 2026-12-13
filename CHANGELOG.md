@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v0.22.7 (2026-12-13)
 
 - Skill-up guide: the current step counts what you've made ("Made 3 · ~11 crafts left") until it ticks off.
 
