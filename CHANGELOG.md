@@ -6,7 +6,7 @@
 
 
 
-## Unreleased
+## v0.22.8 (2026-12-13)
 
 - Skill-up guide: the header says when the route was planned, in green ("new route at 11:10") for the first hour, so you can see that Start over worked.
 
