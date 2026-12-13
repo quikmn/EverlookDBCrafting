@@ -6,6 +6,10 @@
 
 
 
+## Unreleased
+
+- Skill-up guide: the header says when the route was planned, in green ("new route at 11:10") for the first hour, so you can see that Start over worked.
+
 ## v0.22.7 (2026-12-13)
 
 - Skill-up guide: the current step counts what you've made ("Made 3 · ~11 crafts left") until it ticks off.
