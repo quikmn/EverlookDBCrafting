@@ -6,7 +6,7 @@
 ## License: GPL-3.0-or-later
 ## SavedVariables: EverlookCraftDB
 ## SavedVariablesPerCharacter: EverlookCraftChar
-## OptionalDeps: EverlookDBAuctions, Auctionator, TomTom
+## OptionalDeps: EverlookDBAuctions, EverlookDBInventory, Auctionator, TomTom
 ## IconTexture: Interface\AddOns\EverlookDBCrafting\Media\icon
 ## X-Embeds: LibStub, EverlookUI
 

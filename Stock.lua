@@ -10,11 +10,46 @@ local try, plain = ns.try, ns.plain
 local St = {}
 ns.stock = St
 
--- EverlookDB Auctions' inventory (EverlookDBAuctionsAPI.inventory), or nil
+-- EverlookDB Inventory (EverlookInventoryAPI), the one store when it is loaded: it also knows the characters on your
+-- other WoW accounts (from the EverlookDB App). Handed out in the shape EverlookDB Auctions' inventory has (count's
+-- chars with me, name, bags, bank, mail, listed), only the characters that can mail you; one on another account
+-- carries other = true and its account's name.
+local adapter
+local function fromInventory(api)
+  if adapter and adapter.api == api then return adapter end
+  local function n(v) return tonumber(v) or 0 end
+  adapter = {
+    api = api,
+    count = function(item)
+      local r = api.count(item)
+      if type(r) ~= "table" then return nil end
+      local out = { chars = {} }
+      for _, e in ipairs(type(r.chars) == "table" and r.chars or {}) do
+        if type(e) == "table" and (e.me or e.here) then
+          out.chars[#out.chars + 1] = { name = e.name, me = e.me, other = e.other, account = e.account,
+            bags = n(e.bags), bank = n(e.bank) + n(e.reagents), mail = n(e.mail) + n(e.incoming), listed = n(e.ah),
+            worn = n(e.equipped) }
+        end
+      end
+      return out
+    end,
+    owned = function(withAlts) return api.owned(withAlts) end,
+    bagsOf = function(name, realmID) return api.bagsOf(name, realmID) end,
+    characters = function() return api.chars() end,
+    onChange = function(fn) return api.onChange(fn) end,
+  }
+  return adapter
+end
+
+-- The shared inventory: EverlookDB Inventory's, else EverlookDB Auctions' (EverlookDBAuctionsAPI.inventory), or nil.
 function St.shared()
+  local inv = rawget(_G, "EverlookInventoryAPI")
+  if type(inv) == "table" and (tonumber(inv.version) or 0) >= 1 and type(inv.count) == "function" then
+    return fromInventory(inv)
+  end
   local api = rawget(_G, "EverlookDBAuctionsAPI")
   if not api or (tonumber(api.version) or 0) < 7 then return nil end
-  local inv = api.inventory
+  inv = api.inventory
   return type(inv) == "table" and type(inv.count) == "function" and inv or nil
 end
 
@@ -65,7 +100,9 @@ end
 
 -- How many of an item: { bags, bank, mail (this character), alts (your others on this realm or a connected one, same
 -- faction: mail crosses neither realms nor factions, so those characters don't count), byChar = { { name, n } } }.
--- mail is only known with EverlookDB Auctions.
+-- mail is only known with EverlookDB Auctions or EverlookDB Inventory. With EverlookDB Inventory, alts on your other
+-- WoW account count too: their byChar entries have other = true, and res.other is how many of alts are there.
+-- St.who(c) names one: "Isa (other account)".
 function St.have(id)
   local inv = St.shared()
   if inv then
@@ -78,7 +115,8 @@ function St.have(id)
         local n = (e.bags or 0) + (e.bank or 0) + (e.mail or 0)
         if n > 0 then
           res.alts = res.alts + n
-          res.byChar[#res.byChar + 1] = { name = e.name or "?", n = n }
+          res.byChar[#res.byChar + 1] = { name = e.name or "?", n = n, other = e.other and true or nil, account = e.account }
+          if e.other then res.other = (res.other or 0) + n end
         end
       end
     end
@@ -99,6 +137,12 @@ function St.have(id)
   end
   table.sort(res.byChar, function(x, y) return x.n > y.n end)
   return res
+end
+
+-- a character of St.have's byChar as a name: "Isa (other account)" for one on your other WoW account
+function St.who(c)
+  if type(c) ~= "table" then return "?" end
+  return tostring(c.name or "?") .. (c.other and " (other account)" or "")
 end
 
 -- the amount that counts for planning: bags and bank, plus your alts' unless "don't count my alts" is on

@@ -302,7 +302,8 @@ end
 -- Keep N in stock
 
 -- Everything you have of an item, for "keep in stock": bags, bank, mail (and mail on its way), your other characters
--- and your auctions. With EverlookDB Auctions its inventory (it knows mail and auctions), else this addon's count.
+-- and your auctions. With EverlookDB Inventory or EverlookDB Auctions their inventory (it knows mail and auctions, and
+-- EverlookDB Inventory your other WoW accounts), else this addon's count.
 function L.stockOf(item)
   local inv = ns.stock.shared()
   if inv then
@@ -541,7 +542,7 @@ function L.whereText(id)
   if not ns.settings().noAlts then
     for i, c in ipairs(h.byChar) do
       if i > 2 then parts[#parts + 1] = ("%d on %d more"):format(h.alts - (h.byChar[1].n + h.byChar[2].n), #h.byChar - 2) break end
-      parts[#parts + 1] = ("%d on %s"):format(c.n, c.name)
+      parts[#parts + 1] = ("%d on %s"):format(c.n, ns.stock.who(c))
     end
   end
   return table.concat(parts, ", ")
