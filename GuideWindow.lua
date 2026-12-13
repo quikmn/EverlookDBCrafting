@@ -453,7 +453,9 @@ local function paintRow(r, row, rt, skillNow)
   r.name:SetText(("%s%d\226\128\147%d|r  %s"):format(col, st.from, st.to, rec and rec.name or "?"))
   if row.done then r.name:SetTextColor(rgba(T.muted)) end
   local left, left90 = ns.plans.craftsLeft(rt, st, skillNow)
-  r.right:SetText(row.done and "done" or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) or ("craft ~%dx"):format(left))
+  local made = not row.done and G.made(rt, st) or 0
+  r.right:SetText(row.done and "done" or made > 0 and ("made %d 9483 ~%d left"):format(made, left)
+    or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) or ("craft ~%dx"):format(left))
   r.tick:SetShown(row.done)
   r.tick:SetVertexColor(rgba(T.ok))
 end
@@ -677,7 +679,9 @@ function G.render()
       math.floor(chance * 100 + 0.5), cname, rec and not rec.learnKnown and "  \194\183  learn ~" .. rec.learn or ""))
     card.bar:Set(s, cst.from, cst.to)
     local n, n90 = ns.plans.craftsLeft(rt, cst, skillNow)
-    card.left:SetText((n90 > n and settings().buffer) and ("~%d crafts left, buy for %d to be safe"):format(n, n90) or ("~%d crafts left"):format(n))
+    local made = G.made(rt, cst)
+    card.left:SetText((made > 0 and ("|cffffffffMade %d|r  9483  "):format(made) or "")
+      .. ((n90 > n and settings().buffer) and ("~%d crafts left, buy for %d to be safe"):format(n, n90) or ("~%d crafts left"):format(n)))
   else
     card:Hide()
   end
@@ -764,6 +768,31 @@ ns.onScanned = function(skill)
   if settings().autoGuide and ns.plans.saved(skill) and not (G.frame and G.frame:IsShown()) then G.open(skill) end
   live()
 end
+-- How many you've made on a step: counted per character as you craft the current step's recipe
+-- (EverlookCraftChar.made["skill:spell:from"]), shown until the step ticks off.
+function G.madeKey(rt, st) return ("%s:%s:%s"):format(tostring(rt.skill), tostring(st.spell), tostring(st.from)) end
+function G.made(rt, st)
+  local m = EverlookCraftChar and EverlookCraftChar.made
+  return m and m[G.madeKey(rt, st)] or 0
+end
+function G.countCraft(spell)
+  if not (EverlookCraftChar and EverlookCraftChar.routes) then return false end
+  local counted = false
+  for skill, rt in pairs(EverlookCraftChar.routes) do
+    local _, st = ns.plans.currentStep(rt, (ns.plans.skillNow(skill)))
+    if st and st.spell == spell then
+      EverlookCraftChar.made = EverlookCraftChar.made or {}
+      local k = G.madeKey(rt, st)
+      EverlookCraftChar.made[k] = (EverlookCraftChar.made[k] or 0) + 1
+      counted = true
+    end
+  end
+  return counted
+end
+ns.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
+  if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
+  if G.countCraft(spell) and G.frame and G.frame:IsShown() then G.render() end
+end)
 ns.on("CHAT_MSG_SKILL", function()
   if not EverlookCraftDB then return end
   C_Timer.After(0.2, function() ns.scan.updateSkills(); live() end)

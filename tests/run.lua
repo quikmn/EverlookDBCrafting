@@ -834,6 +834,16 @@ step("the planner page and the guide window build and show a route", function()
   local i = ns.plans.currentStep(ns.plans.saved(197), 120)
   eq(i, 2, "the next step is current after marking the first done")
   EverlookCraftChar.done[197] = {}
+  -- the made counter: casting the current step's recipe counts on that step, other spells don't
+  local rt = ns.plans.saved(197)
+  local _, cur = ns.plans.currentStep(rt, ns.plans.skillNow(197))
+  EverlookCraftChar.made = nil
+  check(not ns.guide.countCraft(cur.spell + 999999), "another spell isn't counted")
+  check(ns.guide.countCraft(cur.spell) and ns.guide.countCraft(cur.spell), "the current step's recipe is counted")
+  eq(ns.guide.made(rt, cur), 2, "made 2 on the current step")
+  ns.guide.render()
+  check(EverlookCraftGuide.card.left:GetText():find("Made 2", 1, true), "the card says so: " .. tostring(EverlookCraftGuide.card.left:GetText()))
+  EverlookCraftChar.made = nil
   -- scrolled into a section, its heading stays on top; the scrollbar shows when there is more than fits
   local G = ns.guide
   ns.settings().guideRows = 6
