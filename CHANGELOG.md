@@ -1,11 +1,5 @@
 # EverlookDB Crafting
 
-
-
-
-
-
-
 ## v0.22.10 (2026-12-13)
 
 - Profession window: the craft count you type or click up no longer jumps back to 1 when the game refreshes the window by itself. It stays until you pick another recipe or start crafting.
