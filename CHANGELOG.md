@@ -6,6 +6,10 @@
 
 
 
+## Unreleased
+
+- Skill-up routes are now cheapest in what you pay. Before, a craft that resells well on the auction house counted as nearly free, so a route could pick a 27g craft over an 86s one. Want that back? Turn on "Count selling crafts on the auction house" under Route choices.
+
 ## v0.22.8 (2026-12-13)
 
 - Skill-up guide: the header says when the route was planned, in green ("new route at 11:10") for the first hour, so you can see that Start over worked.

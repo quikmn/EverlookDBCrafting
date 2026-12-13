@@ -12,7 +12,7 @@ ns.plans = Pl
 -- the switches a route depends on: a change means a new route
 local function keyOf(s)
   return table.concat({ s.vendorPatterns and 1 or 0, s.ahPatterns and 1 or 0, s.noAlts and 1 or 0, s.buffer and 1 or 0,
-    s.noOwn and 1 or 0 }, "")
+    s.noOwn and 1 or 0, s.sellBack and 1 or 0 }, "")
 end
 Pl.keyOf = keyOf
 
@@ -141,7 +141,9 @@ function Pl.calculate(skill, to, from)
   -- what one craft reliably gets back (taken off its cost), and what its product is worth at best (for ties)
   local function back(r)
     if not r.creates or r.creates == 0 then return 0 end
-    return (ns.prices.back(r.creates)) * r.yield
+    -- routes count only what a vendor pays for the crafts, unless you plan to sell them on the auction house
+    -- ("Count selling crafts on the auction house"): otherwise a dear craft that resells looks free
+    return (ns.prices.back(r.creates, not s.sellBack)) * r.yield
   end
   -- a material -> the highest gray skill of a recipe that uses it: a product is useful while that is still ahead
   local later = {}

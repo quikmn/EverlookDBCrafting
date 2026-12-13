@@ -51,10 +51,10 @@ end
 -- Returns the amount and how ("vendor" | "ah"); 0 when it is worth nothing.
 Pr.AH_CUT = 0.05
 Pr.LIQUID_QTY = 20
-function Pr.back(id)
+function Pr.back(id, vendorOnly)
   local m = ns.DATA and ns.DATA.made and ns.DATA.made[id]
   local v = m and m[1] or 0
-  if m and m[2] == 1 then
+  if m and m[2] == 1 and not vendorOnly then
     local s = ns.settings()
     if s.useAuctions and Pr.auctionsLoaded() then
       local low, _, qty = try(EverlookDBAuctionsAPI.price, id)

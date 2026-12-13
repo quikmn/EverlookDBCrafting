@@ -385,6 +385,7 @@ step("about the same cost: the more valuable product wins; what a craft gets bac
   EverlookDBAuctionsAPI = { version = 6, price = function(id) if id == 2996 then return 1000, 60, 500, 20 end end }
   local v, how = ns.prices.back(2996)
   eq(v, 950, "auction price less the 5% cut"); eq(how, "ah", "sold at the auction house")
+  eq((ns.prices.back(2996, true)), made[2996][1], "routes not counting resale: the vendor price only")
   EverlookDBAuctionsAPI = { version = 6, price = function(id) if id == 2996 then return 1000, 60, 3, 1 end end }
   eq((ns.prices.back(2996)), made[2996][1], "three up for sale is no market: the vendor price")
   local gear
