@@ -651,8 +651,15 @@ function G.render()
   f.titleBar:SetTitle(ns.profName(rt.skill) .. " guide")
   local ci, cst = ns.plans.currentStep(rt, skillNow)
   -- a route for a profession this character hasn't learned (yet): said so, not "Skill ?"
-  f.sub:SetText(("%s %d  \194\183  %s"):format(skillNow and ("Skill " .. skillNow .. " /") or "Not learned yet, route to", rt.to,
-    ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!")))
+  -- when this route was planned, so Start over shows: "new route at 11:10" for an hour (green), then its date
+  local planned = ""
+  if rt.at and date and time then
+    local age = time() - rt.at
+    planned = age < 3600 and ("  \194\183  |cff6fd16fnew route at %s|r"):format(date("%H:%M", rt.at))
+      or ("  \194\183  planned %s"):format((date("%d %b", rt.at):gsub("^0", "")))
+  end
+  f.sub:SetText(("%s %d  \194\183  %s%s"):format(skillNow and ("Skill " .. skillNow .. " /") or "Not learned yet, route to", rt.to,
+    ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!"), planned))
   f.bar:Set(skillNow or rt.from, 0, rt.to)
 
   -- the current step
