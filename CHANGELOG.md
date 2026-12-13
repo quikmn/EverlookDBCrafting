@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- With the new EverlookDB Inventory addon installed, skill-up plans, the crafting list and shopping count the materials on your characters on your other WoW account too, shown as "40 on Isa (other account)".
+
 ## v0.22.10 (2026-12-13)
 
 - Profession window: the craft count you type or click up no longer jumps back to 1 when the game refreshes the window by itself. It stays until you pick another recipe or start crafting.

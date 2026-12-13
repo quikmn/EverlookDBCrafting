@@ -1076,6 +1076,39 @@ step("stock from EverlookDB Auctions' inventory (API v7): mail counts, alts foll
   eq(ns.stock.have(2589).bags, 1, "without it: the own counts again")
 end)
 
+step("stock from EverlookDB Inventory: your other WoW account counts, marked; the other faction never", function()
+  local me = ns.me()
+  me.bags, me.bank = { [2589] = 1 }, {}
+  local owned
+  EverlookDBAuctionsAPI = { version = 7, inventory = { count = function() error("Auctions' store must not be asked") end } }
+  EverlookInventoryAPI = { version = 1,
+    count = function(id)
+      if id ~= 2589 then return { chars = { { me = true, here = true, bags = 0, bank = 0, reagents = 0, mail = 0, incoming = 0, ah = 0 } } } end
+      return { chars = {
+        { me = true, here = true, name = "Me", bags = 20, bank = 4, reagents = 1, mail = 2, incoming = 1, ah = 40, equipped = 0 },
+        { name = "Isa", here = true, other = true, account = "DEKIS", bags = 0, bank = 40, reagents = 0, mail = 0, incoming = 0, ah = 0 },
+        { name = "Grim", here = false, bags = 77, bank = 0, reagents = 0, mail = 0, incoming = 0, ah = 0 } } }
+    end,
+    owned = function(withAlts) owned = withAlts; return { [2589] = withAlts and 68 or 28 } end,
+    bagsOf = function(name) if name == "Isa" then return { [2589] = 6 } end end,
+    chars = function() return { { name = "Isa", at = time() - 60, other = true } } end,
+    onChange = function() end,
+  }
+  local h = ns.stock.have(2589)
+  eq(h.bags, 20, "bags"); eq(h.bank, 5, "bank with the reagent bank"); eq(h.mail, 3, "mail with mail on its way")
+  eq(h.alts, 40, "Isa on the other account; Grim (Horde) left out"); eq(h.other, 40, "how many on the other account")
+  check(h.byChar[1].other and h.byChar[1].name == "Isa", "marked")
+  eq(ns.stock.who(h.byChar[1]), "Isa (other account)", "named so")
+  check(ns.craftList.whereText(2589):find("40 on Isa (other account)", 1, true), "where text: " .. ns.craftList.whereText(2589))
+  eq(ns.stock.usable(2589), 68, "usable: yours and the other account's")
+  eq(ns.stock.owned()[2589], 68, "the planner's stock"); eq(owned, true, "alts asked for")
+  eq(ns.stock.bagsOf({ name = "Isa" })[2589], 6, "bagsOf")
+  eq(ns.craftList.stockOf(2589), 20 + 5 + 3 + 40 + 40, "keep in stock: auctions too")
+  EverlookInventoryAPI = nil
+  EverlookDBAuctionsAPI = nil
+  eq(ns.stock.have(2589).bags, 1, "without either: the own counts again")
+end)
+
 step("characters list: with the shared inventory, its bags and never this addon's old counts", function()
   local me = ns.me()
   me.bags, me.bank, me.bankAt = { [2589] = 4 }, { [2589] = 50 }, 1 -- old, frozen counts
