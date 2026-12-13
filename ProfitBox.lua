@@ -281,6 +281,15 @@ local function addButton(page)
 end
 
 local hooked
+-- the last 20 calls that reset the profession window's craft count, with where they came from
+function B.trace(what)
+  if not (EverlookCraftDB and debugstack) then return end
+  local t = EverlookCraftDB.countTrace or {}
+  EverlookCraftDB.countTrace = t
+  t[#t + 1] = date("%H:%M:%S") .. " " .. what .. "\n" .. (debugstack(3, 14, 0) or "")
+  while #t > 20 do table.remove(t, 1) end
+end
+
 function B.tryHook()
   if hooked then return true end
   local page = rawget(_G, "ProfessionsFrame") and ProfessionsFrame.CraftingPage
@@ -288,7 +297,10 @@ function B.tryHook()
   if not (form and form.Init) then return false end
   hooked = true
   addButton(page)
-  hooksecurefunc(form, "Init", function(self, info) B.update(self, info) end)
+  hooksecurefunc(form, "Init", function(self, info) B.update(self, info); B.trace("Init") end)
+  -- for a bug report (the craft count jumping back to 1): who sets the count, kept in EverlookCraftDB.countTrace
+  local qty = page.CreateMultipleInputBox
+  if qty and qty.SetValue then hooksecurefunc(qty, "SetValue", function(_, v) B.trace("SetValue " .. tostring(v)) end) end
   -- the game fills in its "Requires ..." line on its own too (a tool placed, a campfire lit): keep below it
   if form.UpdateRequiredTools then hooksecurefunc(form, "UpdateRequiredTools", function(self) B.place(self) end) end
   if form:IsShown() then B.update(form) end
