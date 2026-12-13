@@ -282,12 +282,12 @@ end
 
 local hooked
 -- the last 20 calls that reset the profession window's craft count, with where they came from
-function B.trace(what)
+function B.trace(what, noStack)
   if not (EverlookCraftDB and debugstack) then return end
   local t = EverlookCraftDB.countTrace or {}
   EverlookCraftDB.countTrace = t
-  t[#t + 1] = date("%H:%M:%S") .. " " .. what .. "\n" .. (debugstack(3, 14, 0) or "")
-  while #t > 20 do table.remove(t, 1) end
+  t[#t + 1] = date("%H:%M:%S") .. " " .. what .. (noStack and "" or ("\n" .. (debugstack(3, 14, 0) or "")))
+  while #t > 40 do table.remove(t, 1) end
 end
 
 function B.tryHook()
@@ -297,14 +297,57 @@ function B.tryHook()
   if not (form and form.Init) then return false end
   hooked = true
   addButton(page)
-  hooksecurefunc(form, "Init", function(self, info) B.update(self, info); B.trace("Init") end)
-  -- for a bug report (the craft count jumping back to 1): who sets the count, kept in EverlookCraftDB.countTrace
-  local qty = page.CreateMultipleInputBox
-  if qty and qty.SetValue then hooksecurefunc(qty, "SetValue", function(_, v) B.trace("SetValue " .. tostring(v)) end) end
+  hooksecurefunc(form, "Init", function(self, info) B.update(self, info) end)
+  B.keepCount(page, form)
+  -- for a bug report: which event makes the game's window refresh itself (EverlookCraftDB.countTrace, no stack)
+  local pf = rawget(_G, "ProfessionsFrame")
+  if pf and pf.HookScript then
+    pf:HookScript("OnEvent", function(_, e) B.trace("event " .. tostring(e), true) end)
+  end
   -- the game fills in its "Requires ..." line on its own too (a tool placed, a campfire lit): keep below it
   if form.UpdateRequiredTools then hooksecurefunc(form, "UpdateRequiredTools", function(self) B.place(self) end) end
   if form:IsShown() then B.update(form) end
   return true
+end
+
+-- The craft count box: the game's window refreshes itself now and then (in bursts) and every refresh puts the count back
+-- to 1, while you were typing 20 or clicking it up. Your number is kept: set by you (typed, or the arrows) for this
+-- recipe, it comes back after such a reset, until you pick another recipe or start crafting.
+local wanted, wantedFor, restoring
+local function recipeOf(form)
+  local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
+  return info and plain(info.recipeID)
+end
+function B.keepCount(page, form)
+  local qty = page.CreateMultipleInputBox
+  if not (qty and qty.SetValue and qty.GetValue) then return end
+  local function mine()
+    if restoring then return end
+    local v = tonumber(plain(qty:GetValue()))
+    wanted, wantedFor = v and v > 1 and v or nil, recipeOf(form)
+  end
+  if qty.HookScript then qty:HookScript("OnTextChanged", function(_, userInput) if userInput then mine() end end) end
+  for _, m in ipairs({ "Increment", "Decrement" }) do
+    if type(qty[m]) == "function" then hooksecurefunc(qty, m, mine) end
+  end
+  for _, k in ipairs({ "IncrementButton", "DecrementButton" }) do
+    local b = qty[k]
+    if b and b.HookScript then b:HookScript("OnMouseUp", function() C_Timer.After(0, mine) end) end
+  end
+  hooksecurefunc(qty, "SetValue", function(_, v)
+    if restoring or not wanted then return end
+    v = tonumber(plain(v))
+    if v == wanted then return end
+    if recipeOf(form) ~= wantedFor then wanted = nil; return end
+    C_Timer.After(0, function()
+      if not wanted or recipeOf(form) ~= wantedFor then return end
+      restoring = true
+      pcall(qty.SetValue, qty, wanted)
+      restoring = false
+    end)
+  end)
+  -- crafting: the game counts the box down itself
+  ns.on("UNIT_SPELLCAST_START", function(_, unit) if unit == "player" then wanted = nil end end)
 end
 
 ns.on("ADDON_LOADED", function(_, name)

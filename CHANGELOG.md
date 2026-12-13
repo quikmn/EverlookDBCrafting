@@ -6,6 +6,10 @@
 
 
 
+## Unreleased
+
+- Profession window: the craft count you type or click up no longer jumps back to 1 when the game refreshes the window by itself. It stays until you pick another recipe or start crafting.
+
 ## v0.22.9 (2026-12-13)
 
 - Skill-up routes are now cheapest in what you pay. Before, a craft that resells well on the auction house counted as nearly free, so a route could pick a 27g craft over an 86s one. Want that back? Turn on "Count selling crafts on the auction house" under Route choices.
