@@ -166,6 +166,15 @@ step("a click: the planner on this profession without a route; the guide with on
   eq(PB.click("LeftButton"), "guide", "guide opens")
   check(ns.guide.frame and ns.guide.frame:IsShown(), "guide shown"); eq(ns.guide.skill, 197, "for Tailoring")
   check(opened == nil, "planner opened too")
+  -- a trainer taught something: this client says so with LEARNED_SPELL_IN_SKILL_LINE (it has no LEARNED_SPELL_IN_TAB)
+  local render, drawn = ns.guide.render, 0
+  ns.guide.render = function(...) drawn = drawn + 1; return render(...) end
+  MOCK.RunTimers()
+  drawn = 0
+  MOCK.Fire("LEARNED_SPELL_IN_SKILL_LINE", 3909, 1, false)
+  MOCK.RunTimers()
+  ns.guide.render = render
+  eq(drawn, 1, "the open guide is drawn again")
   eq(PB.click("LeftButton"), "closed", "a second click closes the guide")
   check(not ns.guide.frame:IsShown(), "guide still shown")
   eq(PB.click("RightButton"), "planner", "right-click"); eq(opened, "planner", "right-click page")

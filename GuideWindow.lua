@@ -805,6 +805,6 @@ ns.on("CHAT_MSG_SKILL", function()
   C_Timer.After(0.2, function() ns.scan.updateSkills(); live() end)
 end)
 -- a merchant opens or closes (the Buy buttons), a recipe is learned at a trainer (the Learn rows tick)
-for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "LEARNED_SPELL_IN_TAB", "NEW_RECIPE_LEARNED" }) do
+for _, e in ipairs({ "MERCHANT_SHOW", "MERCHANT_CLOSED", "LEARNED_SPELL_IN_SKILL_LINE", "NEW_RECIPE_LEARNED" }) do
   ns.on(e, function() if C_Timer and C_Timer.After then C_Timer.After(0.5, live) end end)
 end

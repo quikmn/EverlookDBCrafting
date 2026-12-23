@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up guide: learning a rank or a recipe at a trainer refreshes the open guide. It waited for an event this version of the game does not have.
+
 ## v0.22.11 (2026-12-13)
 
 - With the new EverlookDB Inventory addon installed, skill-up plans, the crafting list and shopping count the materials on your characters on your other WoW account too, shown as "40 on Isa (other account)".

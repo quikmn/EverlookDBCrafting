@@ -2,7 +2,7 @@
 
 Usage: python -P tests/run.py [Quarry dir]
 
-The parity test runs everlookdb.com's own route code (web/professions.js in the Quarry repo, default D:\\Dev\\Quarry)
+The parity test runs everlookdb.com's own route code (web/profguide.js in the Quarry repo, default D:\\Dev\\Quarry)
 under node first (tests/parity.mjs) and hands its routes to the Lua tests.
 """
 import json
