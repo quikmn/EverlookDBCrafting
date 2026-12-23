@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 278 recipes from Season of Discovery that are not in WoW Forever are gone from the recipe lists.
+- Materials, training costs, and where trainers and vendors stand follow the newest WoW Forever data.
+- Craftsman's Writs: the six writs marked for one faction only are open to both.
 - Skill-up guide: learning a rank or a recipe at a trainer refreshes the open guide. It waited for an event this version of the game does not have.
 
 ## v0.22.11 (2026-12-13)

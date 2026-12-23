@@ -65,7 +65,7 @@ end
 local W
 -- writ items (and their quests)
 local OGRE, SHADOWP, WISDOM = 264011, 264014, 264012     -- Journeyman Alchemy: Alterac, Duskwood, Arathi
-local RED_BOOTS, SPIDER = 264052, 264055                 -- Alliance only, Horde only
+local RED_BOOTS, SPIDER = 264052, 264055                 -- made Alliance only and Horde only below
 local FROST = 264056                                     -- Expert Alchemy, Badlands
 local KEY, CHROMATIC, GHOST = 264023, 264121, 264159     -- object (disputed), customer unknown, object
 local SHOT = 264037                                      -- 200 Crafted Solid Shot
@@ -101,7 +101,7 @@ step("loads in TOC order; 150 writs with their customers, spots and unknowns", f
     if not w.map then unknown = unknown + 1 end
     if w.tier == 4 then artisan = artisan + 1 end
   end
-  eq(unknown, 11, "writs with no spot"); eq(artisan, 45, "Artisan writs")
+  eq(unknown, 10, "writs with no spot"); eq(artisan, 45, "Artisan writs")
   eq(W.byQuest(94255).id, SPIDER, "by quest")
   eq(ns.DATA.writ.sealed[262889], 3, "Sealed Expert's Writ"); eq(ns.DATA.writ.quill, 262896, "Forger's Quill")
   eq(W.faction("a"), 2586, "ACA"); eq(W.faction("h"), 2587, "DSL")
@@ -112,11 +112,14 @@ step("loads in TOC order; 150 writs with their customers, spots and unknowns", f
 end)
 
 step("your side: Alliance-only and Horde-only writs", function()
+  -- every writ is open to both sides since the hotfix of 2026-12-08; the addon still handles one that isn't
+  for _, w in ipairs(W.all()) do eq(w.side, "n", "both sides: " .. w.id) end
+  W.get(RED_BOOTS).side, W.get(SPIDER).side = "a", "h"
   check(W.forSide(W.get(RED_BOOTS), "a") and not W.forSide(W.get(RED_BOOTS), "h"), "Red Woolen Boots: Alliance")
   check(W.forSide(W.get(SPIDER), "h") and not W.forSide(W.get(SPIDER), "a"), "Spider Silk Slippers: Horde")
   local a = W.rank({ side = "a", isDone = always(false), bags = always(0) })
   local h = W.rank({ side = "h", isDone = always(false), bags = always(0) })
-  eq(#a, 145, "Alliance: 150 less 5 Horde-only"); eq(#h, 149, "Horde: 150 less 1 Alliance-only")
+  eq(#a, 149, "Alliance: 150 less the Horde-only one"); eq(#h, 149, "Horde: 150 less the Alliance-only one")
   check(find(a, RED_BOOTS) and not find(a, SPIDER), "Alliance list")
   check(find(h, SPIDER) and not find(h, RED_BOOTS), "Horde list")
   eq(W.side(), "a", "yours"); EverlookCraftDB.settings.writSide = "h"; eq(W.side(), "h", "picked"); EverlookCraftDB.settings.writSide = nil
@@ -348,7 +351,7 @@ step("/ecraft writs: the window, its lists and the plan sent to Auctions", funct
   eq(#EverlookCraftWrits.list.items, 2, "the plan list")
   EverlookCraftDB.settings.writMode = "all"
   ns.writsWindow.render()
-  eq(#EverlookCraftWrits.list.items, 145, "every Alliance writ")
+  eq(#EverlookCraftWrits.list.items, 149, "every Alliance writ")
   EverlookCraftDB.settings.writMode = "today"
   ns.writsWindow.render()
   eq(#EverlookCraftWrits.list.items, 2, "today: the plan's two")
