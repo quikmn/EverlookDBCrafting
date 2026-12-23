@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.22.12 (2026-12-23)
 
 - 278 recipes that are not in WoW Forever, most of them from Season of Discovery, are gone from the recipe lists.
 - Materials, training costs, and where trainers and vendors stand follow the newest WoW Forever data.
