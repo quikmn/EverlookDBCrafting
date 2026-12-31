@@ -35,6 +35,11 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
   Logistics for the least gold: the cheapest writs per reputation (the writ plus the item it asks for, bought or
   crafted), how many days to your goal, what to hand in today zone by zone with a waypoint to each customer, and one
   shopping list for EverlookDB Auctions.
+- **Trade faction plan** (`/ecraft trade`). What this character has done with the Azeroth Commerce Authority or Durotar
+  Supply and Logistics and what to do next, in the order of everlookdb.com's trade faction guide: the one-time quests,
+  the Merchant's Favor recipes worth buying for your professions (no levelling filler) with what each costs and whether
+  you can buy it now, then Revered and Exalted in writs. "Show on everlookdb.com" gives a link to the guide with your
+  plan filled in (numbers only, no names; format in docs/plan-code.md).
 - **Item tooltips.** How many of your recipes use a material, who of your characters can make an item or knows a
   recipe, a Waylaid Crate's Favor and a Craftsman's Writ's reputation and customer. Each part can be turned off.
 - **Guild crafters.** See which recipes your guild mates know, if they run the addon too. Can be turned off.
@@ -58,6 +63,7 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
 | `/ecraft recipes [words]` | the recipe browser |
 | `/ecraft favor` | Merchant's Favor |
 | `/ecraft writs` | Craftsman's Writs |
+| `/ecraft trade` | the trade faction plan |
 | `/ecraft colors [on \| off]` | the profession window colours |
 | `/ecraft skillcards [on \| off \| move \| reset]` | the skill-up cards: switch them, move them, put them back |
 | `/ecraft help` | all commands |

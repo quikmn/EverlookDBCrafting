@@ -92,6 +92,7 @@ app:Setting({ key = "windows.scale", type = "number", label = "Window size", min
     if ns.browserWindow then ns.browserWindow.applyScale() end
     if ns.favorWindow then ns.favorWindow.applyScale() end
     if ns.writsWindow then ns.writsWindow.applyScale() end
+    if ns.tradePlanWindow then ns.tradePlanWindow.applyScale() end
   end })
 setting("browser.otherside", "otherSide", "Show the other faction's recipes",
   "The recipe browser also lists recipes only the other faction can learn.", { "faction", "horde", "alliance", "other side" },
@@ -838,7 +839,7 @@ app:Section("about", "About", function(stack)
   UI.Note(stack, "WoW Forever client data, classic-db (CMaNGOS, GPL-3.0), Efficient Games' EG Link (CC BY 4.0, changed by EverlookDB) and AllTheThings (MIT, changed by EverlookDB). Prices: EverlookDB Auctions or Auctionator, on your PC.")
   UI.Stat(stack, "Data build", function() return ns.DATA and ns.DATA.build or "?" end)
   UI.Header(stack, "Chat commands")
-  UI.Note(stack, "/ecraft  the skill-up guide, or the planner when you have no route (also /eprof)\n/ecraft options  this window\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and what to hand in\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
+  UI.Note(stack, "/ecraft  the skill-up guide, or the planner when you have no route (also /eprof)\n/ecraft options  this window\n/ecraft plan [profession]  the planner\n/ecraft guide  the guide window\n/ecraft recipes [words]  the recipe browser, searching for words\n/ecraft queue  the crafting queue (also /ecraft list)\n/ecraft queue add <recipe> [count]  queue a recipe\n/ecraft queue keep <recipe> <count>  keep that many in stock (0: off)\n/ecraft queue next  queue the guide's next steps\n/ecraft queue clear  empty it\n/ecraft favor  Waylaid Crates ranked by gold per Merchant's Favor\n/ecraft writs  Craftsman's Writs: reputation plan and what to hand in\n/ecraft trade  the trade faction plan: what this character has done and what to do next\n/ecraft colors [on | off]  the profession window colours (was CraftColors)\n/ecraft skillcards [on | off | move | reset | test]  the skill-up cards\n/ecraft status  what the addon knows\n/ecraft search <words>  find a setting\n/ecraft help  all of this in chat")
 end, { icon = "info" })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -940,6 +941,10 @@ end, { "crates", "crate", "waylaid" })
 app:Command("writs", "writs", "Craftsman's Writs: reputation plan and what to hand in", function()
   ns.writsWindow.toggle()
 end, { "writ", "craftsman" })
+
+app:Command("trade", "trade", "the trade faction plan: what this character has done and what to do next", function()
+  ns.tradePlanWindow.toggle()
+end, { "faction", "camp", "camps", "tradeplan" })
 
 app:StatusLines(function()
   local chars, profs = 0, 0

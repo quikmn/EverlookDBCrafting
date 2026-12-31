@@ -67,7 +67,7 @@ step("no route: Plan a profession, no status", function()
   EverlookCraftChar.routes[197] = nil
   EverlookCraftChar.lastSkill = nil
   eq(page.status(), nil, "status")
-  eq(labels(page.rows()), "Plan a profession, Crafting queue, Recipes, Merchant's Favor, Craftsman's Writs", "rows")
+  eq(labels(page.rows()), "Plan a profession, Crafting queue, Recipes, Merchant's Favor, Craftsman's Writs, Trade faction plan", "rows")
   eq(page.primary.label(), "Plan a profession", "gold button")
   local opened
   local realOpen = ns.app.Open
@@ -91,7 +91,7 @@ step("a route: where it stands, the guide row and gold button", function()
   EverlookCraftChar.done[197] = { [3] = true }
   eq(page.status(), "Tailoring 60 / 125 \194\183 2 steps left", "status")
   local rows = page.rows()
-  eq(labels(rows), "Skill-up guide, Crafting queue, Recipes, Merchant's Favor, Craftsman's Writs, Planner", "rows")
+  eq(labels(rows), "Skill-up guide, Crafting queue, Recipes, Merchant's Favor, Craftsman's Writs, Trade faction plan, Planner", "rows")
   eq(rows[1].value(), "2 steps left", "guide row value")
   eq(page.primary.label(), "Open guide", "gold button")
   page.primary.onClick()
@@ -129,6 +129,9 @@ step("each row opens its window", function()
     UI.UnhostFrame(writs)
     check(writs.titleBar:IsShown(), "title bar back on its own")
   end
+  rows[6].onClick()
+  local trade = rawget(_G, "EverlookCraftTradePlan")
+  check(trade and trade:IsShown(), "the trade faction plan row opens its window")
   eq(rows[2].value(), "empty", "queue value")
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)

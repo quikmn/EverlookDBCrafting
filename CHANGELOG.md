@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- New trade faction plan (`/ecraft trade`, also a button in Craftsman's Writs and a row in /edb). For this character: the one-time quests done and the next step ("Fulfil 2 more writs for Special Deliveries"), your standing and Merchant's Favor, writs done by rank, your professions and how many of their Favor recipes worth buying you know, the ones still to buy with their price, standing and whether you can buy them now, the Favor that takes (about how many Artisan crates), and Revered and Exalted in writs.
+- "Worth buying" leaves out levelling filler: bind-on-pickup items under level 50, potions, food and kits under level 45 and enchants learned under 200. Bags, gadgets and gear that binds when equipped always count.
+- "Show on everlookdb.com" gives a link to the trade faction guide with your plan in it. It holds numbers only, no names.
+- Data: everlookdb.com's newest sources for the same game build: how and by which side some recipes are learned (the Leatherworking trainer belts are Alliance only), vendors and NPC spots.
+
 ## v0.22.12 (2026-12-23)
 
 - 278 recipes that are not in WoW Forever, most of them from Season of Discovery, are gone from the recipe lists.

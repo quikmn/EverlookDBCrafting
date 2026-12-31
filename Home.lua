@@ -1,5 +1,6 @@
 -- EverlookDB Crafting's page in the EverlookDB home (/edb): where your route stands, and one click to the guide (or
--- the planner), the crafting queue, the recipe browser, Merchant's Favor, Craftsman's Writs and the planner.
+-- the planner), the crafting queue, the recipe browser, Merchant's Favor, Craftsman's Writs, the trade faction plan
+-- and the planner.
 local ADDON, ns = ...
 local UI = LibStub and LibStub("EverlookUI-1", true)
 if not (UI and UI.RegisterHomePage) then return end
@@ -56,6 +57,7 @@ function H.openQueue() ns.listWindow.open() end
 function H.openRecipes() ns.browserWindow.open() end
 function H.openFavor() ns.favorWindow.open() end
 function H.openWrits() ns.writsWindow.open() end
+function H.openTrade() ns.tradePlanWindow.open() end
 
 -- "3 recipes", or with several plans "4 plans"
 local function queueValue()
@@ -85,6 +87,8 @@ function H.rows()
     desc = "Waylaid Crates ranked by gold per Favor." }
   rows[#rows + 1] = { label = "Craftsman's Writs", icon = "scroll", onClick = H.openWrits,
     desc = "Your reputation plan and what to hand in." }
+  rows[#rows + 1] = { label = "Trade faction plan", icon = "flag", onClick = H.openTrade,
+    desc = "What this character has done with the trade faction and what to do next." }
   if hasRoute then
     rows[#rows + 1] = { label = "Planner", icon = "map", onClick = H.openPlanner,
       desc = "Plan another profession or a new target." }

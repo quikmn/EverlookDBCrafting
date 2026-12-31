@@ -26,6 +26,7 @@ CraftList.lua
 Favor.lua
 Writs.lua
 Browser.lua
+TradePlan.lua
 Widgets.lua
 Options.lua
 GuideWindow.lua
@@ -33,6 +34,7 @@ CraftListWindow.lua
 FavorWindow.lua
 WritsWindow.lua
 BrowserWindow.lua
+TradePlanWindow.lua
 Tooltips.lua
 ProfessionColors.lua
 QueueButton.lua
