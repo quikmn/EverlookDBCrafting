@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.23.1 (2027-01-01)
 
 - Skill-up guide: "In your bags" says where the rest of what you own is, on each row ("18 in bank, 45 on Isa") and in short errands above them ("Get from your bank: 3 items", "Mail from Isa: Silk Cloth 45"). Hover for every item; the bank count is from your last visit there, other characters' from their last login.
 - Shopping list tooltip: says how many you have and that only the part still short is priced.
