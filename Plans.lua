@@ -305,11 +305,14 @@ function Pl.remaining(route, skillNow)
   local need, made = {}, {}
   local done = EverlookCraftChar.done[route.skill] or {}
   local buffer = ns.settings().buffer
+  -- what you own of an intermediate covers it once: two steps that take bolts share the bolts you have
+  local used = {}
   local function take(id, n, guard)
     local r = guard < 8 and Pl.makerOf(route, id)
     need[id] = (need[id] or 0) + n
     if r then
-      local have = ns.stock.forRoute(id)
+      local have = math.max(0, ns.stock.forRoute(id) - (used[id] or 0))
+      used[id] = (used[id] or 0) + math.min(n, have)
       local short = math.max(0, n - have)
       local crafts = math.ceil(short / (r.yield or 1) - 1e-6)
       for _, mm in ipairs(ns.matsOf(r)) do take(mm[1], crafts * mm[2], guard + 1) end

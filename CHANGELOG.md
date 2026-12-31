@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up guide: "In your bags" says where the rest of what you own is, on each row ("18 in bank, 45 on Isa") and in short errands above them ("Get from your bank: 3 items", "Mail from Isa: Silk Cloth 45"). Hover for every item; the bank count is from your last visit there, other characters' from their last login.
+- Shopping list tooltip: says how many you have and that only the part still short is priced.
+- Costs: materials you already own are no longer priced. Owned intermediates like bolts now take their cloth off the planner's total, and when two steps use bolts, the bolts you have count once: before, both steps counted them and the list came up short on cloth.
+
 ## v0.23.0 (2026-12-31)
 
 - New trade faction plan (`/ecraft trade`, also a button in Craftsman's Writs and a row in /edb). For this character: the one-time quests done and the next step ("Fulfil 2 more writs for Special Deliveries"), your standing and Merchant's Favor, writs done by rank, your professions and how many of their Favor recipes worth buying you know, the ones still to buy with their price, standing and whether you can buy them now, the Favor that takes (about how many Artisan crates), and Revered and Exalted in writs.

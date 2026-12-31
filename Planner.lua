@@ -292,11 +292,19 @@ end
 
 -- The shopping list of a route, the site's shopping(): each step's materials, expanded into what they are made of
 -- wherever crafting them is cheaper. count(step) -> how many crafts to shop for.
-function P.shopping(res, matsOf, count)
+function P.shopping(res, matsOf, count, owned)
   matsOf = matsOf or function(r) return r.mats end
   local raw, crafted = {}, {}
+  -- owned ({ [id] = n }): intermediates you have are used before any are crafted, so their materials aren't bought
+  local left = {}
   local function take(id, n, guard)
     local c = res.cost(id)
+    if c.via and owned and (owned[id] or 0) > 0 then
+      if left[id] == nil then left[id] = owned[id] end
+      local use = math.min(n, left[id])
+      left[id], n = left[id] - use, n - use
+      if n <= 0 then return end
+    end
     if c.via and guard < 12 then
       -- n needed; each craft makes `yield` of them, and you can only craft whole times
       local crafts = math.ceil(n / c.via.yield - 1e-6)
@@ -482,14 +490,16 @@ local function planOnce(recipes, o)
   P.spreadBuffer(res.steps)
   -- second pass: materials you already have enough of cost nothing
   if o.owned then
-    local raw = P.shopping(res, matsOf, count)
+    local raw, crafted = P.shopping(res, matsOf, count)
     local free, any = {}, false
-    for _, x in ipairs(raw) do
-      if (o.owned[x.id] or 0) >= x.n then free[x.id], any = true, true end
+    for _, list in ipairs({ raw, crafted }) do
+      for _, x in ipairs(list) do
+        if (o.owned[x.id] or 0) >= x.n then free[x.id], any = true, true end
+      end
     end
     if any then res = best(makeBase(free)); P.spreadBuffer(res.steps) end
   end
-  local raw, crafted = P.shopping(res, matsOf, count)
+  local raw, crafted = P.shopping(res, matsOf, count, o.owned)
   -- the tools: one craft's materials, or the tool itself, join the shopping list
   local tools = P.toolSteps(res.steps, recipes, o, res.cost)
   local function add(id, n)

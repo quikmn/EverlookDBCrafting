@@ -57,16 +57,19 @@ function G.rows(rt, skillNow)
   if #list == 0 then rows[#rows + 1] = { kind = "note", text = "Nothing: you have it all." } end
   for _, r in ipairs(list) do rows[#rows + 1] = r end
 
-  -- what the crafts take from your bags
+  -- what the crafts take from your bags, and where the rest of what you own is
   local bags, bagsDone = {}, true
   for _, e in ipairs(shop.items) do
-    local inBags = ns.stock.have(e.id).bags
-    if inBags < e.need then bagsDone = false end
-    bags[#bags + 1] = { kind = "item", id = e.id, need = e.need, have = math.min(inBags, e.need), mode = "bags", e = e }
+    local h = ns.stock.have(e.id)
+    if h.bags < e.need then bagsDone = false end
+    local fetch = G.fetchFrom(h, e.need - h.bags)
+    bags[#bags + 1] = { kind = "item", id = e.id, need = e.need, have = math.min(h.bags, e.need), mode = "bags", e = e,
+      fetch = fetch, where = G.whereText(fetch) }
   end
   table.sort(bags, function(x, y) return (ns.itemInfo(x.id)) < (ns.itemInfo(y.id)) end)
   rows[#rows + 1] = { kind = "head", text = "In your bags", done = bagsDone }
   if #bags == 0 then rows[#rows + 1] = { kind = "note", text = "None: the route is done." } end
+  for _, r in ipairs(G.errands(bags)) do rows[#rows + 1] = r end
   for _, r in ipairs(bags) do rows[#rows + 1] = r end
 
   -- the steps, with the rank trainings and tools where they fall
@@ -118,6 +121,106 @@ function G.rows(rt, skillNow)
   end
   return rows
 end
+
+-- Where to fetch what your bags lack (short) from what you own (h: St.have), in the order to fetch it: this
+-- character's bank, its mail, then your other characters, most first. { { where = "bank" | "mail" | "alt", n, c } },
+-- only what is needed from each; what you own nowhere is left to the shopping list. Empty with "Buy everything for
+-- the route" on (only bags count) or nothing short.
+function G.fetchFrom(h, short)
+  local out = {}
+  if short <= 0 or settings().noOwn then return out end
+  local function add(where, have, c)
+    local n = math.min(have or 0, short)
+    if n > 0 then out[#out + 1] = { where = where, n = n, c = c }; short = short - n end
+  end
+  add("bank", h.bank)
+  add("mail", h.mail)
+  if not settings().noAlts then
+    for _, c in ipairs(h.byChar or {}) do
+      if short <= 0 then break end
+      add("alt", c.n, c)
+    end
+  end
+  return out
+end
+
+-- a bags row's short note: "18 in bank, 3 in the mail, 10 on Isa, 4 on Bob +1 more" (nil: nothing to fetch); at most
+-- maxAlts (default 2) characters by name, the rest counted
+function G.whereText(fetch, maxAlts)
+  maxAlts = maxAlts or 2
+  local parts, alts, more = {}, 0, 0
+  for _, f in ipairs(fetch or {}) do
+    if f.where == "bank" then parts[#parts + 1] = f.n .. " in bank"
+    elseif f.where == "mail" then parts[#parts + 1] = f.n .. " in the mail"
+    elseif alts < maxAlts then alts = alts + 1; parts[#parts + 1] = ("%d on %s"):format(f.n, tostring(f.c.name or "?"))
+    else more = more + 1 end
+  end
+  if #parts == 0 then return more > 0 and ("on %d other character%s"):format(more, more == 1 and "" or "s") or nil end
+  return table.concat(parts, ", ") .. (more > 0 and (" +" .. more .. " more") or "")
+end
+
+-- "Silk Cloth 45, Mageweave Cloth 10" (at most two, then "+N more")
+local function itemList(list)
+  local parts = {}
+  for k, x in ipairs(list) do
+    if k > 2 then parts[#parts + 1] = "+" .. (#list - 2) .. " more"; break end
+    parts[#parts + 1] = ("%s %d"):format((ns.itemInfo(x.id)), x.n)
+  end
+  return table.concat(parts, ", ")
+end
+
+-- The errands before you craft, from the bags rows' fetch lists: one note row each for the bank, the mailbox and
+-- the two characters with the most to mail you (then one for the rest). Nothing when your bags cover it all.
+function G.errands(bags)
+  local bank, mail, byAlt, alts = {}, {}, {}, {}
+  for _, r in ipairs(bags) do
+    for _, f in ipairs(r.fetch or {}) do
+      local x = { id = r.id, n = f.n }
+      if f.where == "bank" then bank[#bank + 1] = x
+      elseif f.where == "mail" then mail[#mail + 1] = x
+      else
+        local who = ns.stock.who(f.c)
+        if not byAlt[who] then byAlt[who] = { who = who, n = 0, items = {} }; alts[#alts + 1] = byAlt[who] end
+        byAlt[who].n = byAlt[who].n + f.n
+        byAlt[who].items[#byAlt[who].items + 1] = x
+      end
+    end
+  end
+  local rows = {}
+  local function add(label, list)
+    table.sort(list, function(x, y) return x.n > y.n end)
+    local what = #list > 2 and (#list .. " items") or itemList(list)
+    rows[#rows + 1] = { kind = "note", errand = true, text = ("|cffe8eaef%s|r %s"):format(label, what), label = label, items = list }
+  end
+  if #bank > 0 then add("Get from your bank:", bank) end
+  if #mail > 0 then add("Take from your mailbox:", mail) end
+  table.sort(alts, function(x, y) return x.n > y.n end)
+  for k, a in ipairs(alts) do
+    if k > 2 then
+      local names = {}
+      for j = 3, #alts do names[#names + 1] = alts[j].who end
+      rows[#rows + 1] = { kind = "note", errand = true, label = "Also mail from:",
+        text = ("|cffe8eaefAlso mail from:|r %s"):format(table.concat(names, ", ")), alts = { unpack(alts, 3) } }
+      break
+    end
+    add(("Mail from %s:"):format(a.who), a.items)
+  end
+  return rows
+end
+
+-- the tooltip of an errand row: every item and amount, and how old the counts are
+local function errandTooltip(self, row)
+  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+  GameTooltip:AddLine(row.label, 1, 1, 1)
+  for _, x in ipairs(row.items or {}) do GameTooltip:AddLine(("  %d %s"):format(x.n, (ns.itemInfo(x.id))), 0.8, 0.8, 0.8) end
+  for _, a in ipairs(row.alts or {}) do
+    GameTooltip:AddLine(a.who, 0.8, 0.8, 0.8)
+    for _, x in ipairs(a.items) do GameTooltip:AddLine(("  %d %s"):format(x.n, (ns.itemInfo(x.id))), 0.7, 0.7, 0.7) end
+  end
+  GameTooltip:AddLine("Bank as of your last visit there; other characters as of their last login.", 0.55, 0.58, 0.64, true)
+  GameTooltip:Show()
+end
+G.errandTooltip = errandTooltip
 
 -- switch an item between making it and buying it ready-made (the planner's choice, shared with the Crafting list)
 function G.toggleMake(e)
@@ -200,6 +303,15 @@ local function itemTooltip(self, row)
   GameTooltip:AddLine(("Need %d: %d in bags, %d in bank%s, %d on other characters"):format(row.need, h.bags, h.bank,
     (h.mail or 0) > 0 and (", " .. h.mail .. " in the mail") or "", h.alts), 1, 0.82, 0)
   for k, c in ipairs(h.byChar) do if k <= 4 then GameTooltip:AddLine(("  %d on %s"):format(c.n, ns.stock.who(c)), 0.7, 0.7, 0.7) end end
+  if h.bank > 0 or #h.byChar > 0 then
+    GameTooltip:AddLine("Bank as of your last visit there; other characters as of their last login.", 0.55, 0.58, 0.64, true)
+  end
+  -- a shopping row: what you own is never bought, only the part still short
+  if row.mode ~= "bags" and not settings().noOwn and row.have > 0 then
+    local e = row.e or {}
+    GameTooltip:AddLine(row.short > 0 and ("You have %d: only the %d short %s."):format(row.have, row.short,
+      e.make and "are made" or "are priced") or "You have them all: nothing to buy.", 0.4, 0.81, 0.53, true)
+  end
   if settings().noOwn then GameTooltip:AddLine("\"Buy everything for the route\" is on: only your bags count.", 0.7, 0.7, 0.7, true) end
   local e = row.e or {}
   if e.make then
@@ -283,6 +395,8 @@ local function makeRow(f, i)
         GameTooltip:AddLine("Shift+right-click: not this one, find me another recipe.", 0.55, 0.58, 0.64, true)
         GameTooltip:Show()
       end
+    elseif row.kind == "note" and row.errand then
+      errandTooltip(self, row)
     elseif row.kind == "note" and row.skipped then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
       GameTooltip:AddLine(row.text, 1, 1, 1)
@@ -388,7 +502,15 @@ local function paintRow(r, row, rt, skillNow)
       r.name:SetText("Make " .. label)
       r.right:SetText(count)
     elseif row.mode == "bags" then
-      r.name:SetText(label)
+      -- where the rest is, so you know to visit the bank or mail it over: "18 in bank, 10 on Isa"
+      r.name:SetText(row.where and (label .. "  |cff8d94a3" .. row.where .. "|r") or label)
+      -- too long for the row: fewer characters by name ("+2 more"), so the line never cuts off mid-word
+      local room = r.name:GetWidth() or 0
+      local wide = r.name.GetUnboundedStringWidth and function() return r.name:GetUnboundedStringWidth() end
+      for k = 1, 0, -1 do
+        if not (row.where and wide and room > 0 and wide() > room) then break end
+        r.name:SetText(label .. "  |cff8d94a3" .. G.whereText(row.fetch, k) .. "|r")
+      end
       r.right:SetText(count)
     else
       local e = row.e

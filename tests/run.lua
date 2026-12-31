@@ -976,6 +976,116 @@ step("buy or craft in the guide: a click switches an intermediate, the list foll
   ns.craftList.setMode(made.id, nil)
 end)
 
+step("the guide says where the rest is: bank, mail, alts by name (+N more), in the order to fetch", function()
+  local G = ns.guide
+  local h = { bags = 12, bank = 18, mail = 3, alts = 21, byChar = { { name = "Isa", n = 10 }, { name = "Bob", n = 5 },
+    { name = "Cid", n = 4 }, { name = "Dee", n = 2 } } }
+  eq(G.whereText(G.fetchFrom(h, 50 - 12)), "18 in bank, 3 in the mail, 10 on Isa, 5 on Bob +1 more", "all places")
+  eq(G.whereText(G.fetchFrom(h, 10)), "10 in bank", "the bank covers it: only the bank")
+  eq(G.whereText(G.fetchFrom(h, 25)), "18 in bank, 3 in the mail, 4 on Isa", "only what is needed from each")
+  eq(G.whereText(G.fetchFrom(h, 500)), "18 in bank, 3 in the mail, 10 on Isa, 5 on Bob +2 more", "short everywhere: no buy text")
+  eq(G.whereText(G.fetchFrom(h, 0)), nil, "bags cover it")
+  eq(G.whereText(G.fetchFrom(h, 50), 1), "18 in bank, 3 in the mail, 10 on Isa +3 more", "fewer names to fit")
+  eq(G.whereText(G.fetchFrom({ bags = 0, bank = 0, mail = 0, byChar = h.byChar }, 9), 0), "on 1 other character", "no names left")
+  EverlookCraftDB.settings.noAlts = true
+  eq(G.whereText(G.fetchFrom(h, 50)), "18 in bank, 3 in the mail", "'don't count my alts': no alts")
+  EverlookCraftDB.settings.noAlts = false
+  EverlookCraftDB.settings.noOwn = true
+  eq(G.whereText(G.fetchFrom(h, 50)), nil, "'buy everything': only bags count")
+  EverlookCraftDB.settings.noOwn = false
+  -- the errands: the bank, then the characters with the most to mail you
+  local A, B, C, D = 2589, 2592, 4306, 4338
+  local bags = {
+    { id = A, fetch = { { where = "bank", n = 4 }, { where = "alt", n = 45, c = { name = "Isa" } } } },
+    { id = B, fetch = { { where = "bank", n = 2 }, { where = "alt", n = 10, c = { name = "Isa" } }, { where = "alt", n = 3, c = { name = "Bob" } } } },
+    { id = C, fetch = { { where = "bank", n = 1 }, { where = "alt", n = 1, c = { name = "Cid" } }, { where = "alt", n = 1, c = { name = "Dee" } } } },
+    { id = D },
+  }
+  local rows = G.errands(bags)
+  local texts = {}
+  for _, r in ipairs(rows) do texts[#texts + 1] = (r.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  eq(texts[1], "Get from your bank: 3 items", "bank")
+  eq(texts[2], ("Mail from Isa: %s 45, %s 10"):format((ns.itemInfo(A)), (ns.itemInfo(B))), "Isa first")
+  eq(texts[3], ("Mail from Bob: %s 3"):format((ns.itemInfo(B))), "then Bob")
+  eq(texts[4], "Also mail from: Cid, Dee", "the rest in one row")
+  eq(#G.errands({ { id = A }, { id = B, fetch = {} } }), 0, "nothing to fetch: no errands")
+  -- in the real guide: a material in the bank and on an alt says so on its row and in the errands
+  local rt = ns.plans.calculate(197, 200, 120)
+  local e
+  for _, x in ipairs(ns.plans.shopping(rt, 120).items) do if not x.make and x.need >= 6 then e = x break end end
+  check(e, "no material to fetch")
+  local me = ns.me()
+  local keep = { me.bags[e.id], me.bank[e.id] }
+  me.bags[e.id], me.bank[e.id] = 1, 2
+  EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", realm = "Mock Realm", side = "a", profs = {}, bags = { [e.id] = 3 }, bank = {} }
+  local row, errands = nil, {}
+  for _, r in ipairs(G.rows(rt, 120)) do
+    if r.kind == "item" and r.mode == "bags" and r.id == e.id then row = r end
+    if r.errand then errands[#errands + 1] = r.text end
+  end
+  check(row and row.where and row.where:find("^2 in bank, 3 on Isa"), "row: " .. tostring(row and row.where))
+  local joined = table.concat(errands, "|")
+  check(joined:find("Get from your bank", 1, true) and joined:find("Mail from Isa", 1, true), "errands: " .. joined)
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
+  local shown = false
+  for i, v in ipairs(G.view) do
+    if v == row or (v.kind == "item" and v.mode == "bags" and v.id == e.id) then
+      shown = EverlookCraftGuide.rows[i].name:GetText():find("in bank", 1, true) ~= nil
+    end
+  end
+  check(shown, "the row doesn't say where")
+  ns.settings().guideRows = nil
+  EverlookCraftDB.chars["Player-1-Isa"] = nil
+  me.bags[e.id], me.bank[e.id] = keep[1], keep[2]
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("owned intermediates: their materials aren't bought, and two steps share the ones you have", function()
+  -- the planner: owned bolts take the cloth for them off the list (all or part of them)
+  local function rawOf(res, id) for _, x in ipairs(res.shop.raw) do if x.id == id then return x.n, x.need end end return 0, 0 end
+  local function craftsOf(res, id) for _, c in ipairs(res.shop.crafted) do if c.id == id then return c.crafts end end return 0 end
+  local base = fixPlan({ oneTime = false })
+  local made = craftsOf(base, 100)
+  check(made > 5, "the fixture makes bolts")
+  local part = fixPlan({ oneTime = false, owned = { [100] = 5 } })
+  eq(craftsOf(part, 100), made - 5, "5 owned bolts: 5 fewer made")
+  eq(rawOf(part, 10), rawOf(base, 10) - 10, "and their cloth (2 each) not bought")
+  check(part.totals.mats < base.totals.mats, "owned bolts still priced")
+  local all = fixPlan({ oneTime = false, owned = { [100] = 100000 } })
+  eq(craftsOf(all, 100), 0, "all bolts owned: none made")
+  -- the guide's shopping: two steps that take Bolts of Silk Cloth share the 5 you have
+  local BOLT, SILK = 4305, 4306
+  local users = {}
+  for _, r in ipairs(ns.recipes(197)) do
+    for _, m in ipairs(ns.matsOf(r)) do if m[1] == BOLT and #users < 2 and r.creates ~= BOLT then users[#users + 1] = r end end
+  end
+  check(#users == 2, "no two recipes taking bolts")
+  local rt = { skill = 197, from = 1, to = 300, crafted = { { id = BOLT, spell = 3839 } }, tools = {}, trainings = {},
+    steps = { { spell = users[1].spell, from = 1, to = 2, n = 3, n90 = 3 }, { spell = users[2].spell, from = 2, to = 3, n = 3, n90 = 3 } } }
+  EverlookCraftChar.done[197] = {}
+  local me = ns.me()
+  local keep = { me.bags[BOLT], me.bank[BOLT] }
+  me.bags[BOLT], me.bank[BOLT] = 5, nil
+  eq(ns.stock.forRoute(BOLT), 5, "5 bolts")
+  local bolts, silk = 0, 0
+  for _, r in ipairs(users) do
+    for _, m in ipairs(ns.matsOf(r)) do
+      if m[1] == BOLT then bolts = bolts + 3 * m[2] elseif m[1] == SILK then silk = silk + 3 * m[2] end
+    end
+  end
+  local per = 0
+  for _, m in ipairs(ns.matsOf(ns.plans.recipe(197, 3839))) do if m[1] == SILK then per = m[2] end end
+  local need = ns.plans.remaining(rt, nil)
+  eq(need[BOLT], bolts, "bolts needed")
+  eq(need[SILK], silk + per * math.max(0, bolts - 5), "silk for the bolts you don't have, once")
+  local shop = ns.plans.shopping(rt, nil)
+  for _, x in ipairs(shop.items) do
+    if x.id == BOLT then eq(x.short, bolts - 5, "bolts to make"); check(not x.cost, "a made bolt priced") end
+    if x.id == SILK and x.cost then eq(x.cost, x.price * x.short, "only the silk short is priced") end
+  end
+  me.bags[BOLT], me.bank[BOLT] = keep[1], keep[2]
+end)
+
 step("send to the auction house: EverlookDB Auctions, else Auctionator, waiting for item names", function()
   local rt = ns.plans.calculate(197, 200, 120)
   ns.me().bags, ns.me().bank = {}, {}
