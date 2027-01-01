@@ -98,6 +98,9 @@ app:Setting({ key = "prefergold", type = "number", label = "... or up to this mu
   fmt = "%.1fg", desc = "Prefer things I can use swaps a recipe when the route without it costs at most this much more, or the share above, whichever is more.",
   keywords = { "prefer", "use", "gold", "more" }, default = ns.DEFAULTS.settings.preferGold,
   get = function() return S().preferGold end, set = function(v) S().preferGold = math.floor(v * 10 + 0.5) / 10 end, after = routeChanged })
+setting("allowdiscolored", "allowDiscolored", "Allow Discolored potions",
+  "The Discolored healing potions (Alchemy) are left out of routes by default, for both factions: only a special trainer teaches them, Odd Child by the way down to the Deadmines or Apothecary Renferrel in The Sepulcher. Switch this on to let routes use them.",
+  { "discolored", "odd child", "renferrel", "healing potion", "alchemy", "exclude" }, routeChanged)
 setting("noown", "noOwn", "Buy everything for the route",
   "What you already have isn't planned in: every material is on the shopping list, and only your bags count as bought. Tools you have still count.",
   { "own", "bags", "bank", "stock", "buy all", "fresh" }, routeChanged)
@@ -616,6 +619,7 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "preferany")
   app:Widget(stack, "prefershare")
   app:Widget(stack, "prefergold")
+  app:Widget(stack, "allowdiscolored")
   -- no auction prices to plan with: this block instead of a route that looks priced (Prices.readiness)
   local gate = CreateFrame("Frame")
   gate:SetSize(stack.width, 1)

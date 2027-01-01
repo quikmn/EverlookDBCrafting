@@ -598,10 +598,40 @@ end
 -- step, like the ones left out on this character. -> the set the planner leaves out (nil: none)
 function Pl.bannedFor(skill, charSet)
   local never = ns.settings().neverSpells
-  if not (never and next(never)) then return charSet end
+  local byDefault = Pl.defaultExcluded(skill)
+  if not (never and next(never)) and not next(byDefault) then return charSet end
   local out = {}
   for k, v in pairs(charSet or {}) do out[k] = v end
-  for spell in pairs(never) do out[spell] = true end
+  for spell in pairs(never or {}) do out[spell] = true end
+  for spell in pairs(byDefault) do out[spell] = true end
+  return out
+end
+
+-- Left out by default, for both factions, until allowed (settings.allowDiscolored): the Discolored healing potions.
+-- Only a special trainer teaches them (Odd Child by the way down to the Deadmines, Apothecary Renferrel in The
+-- Sepulcher), and some of them also come as a recipe item, so nothing else keeps them out. Every Alchemy recipe whose
+-- name has "Discolored", from the data. -> { [spell] = true } ({} when allowed or another profession)
+Pl.DEFAULT_EXCLUDE_NAME = "Discolored potions (special trainer)"
+local discolored
+function Pl.defaultExcluded(skill)
+  if skill ~= 171 or ns.settings().allowDiscolored == true then return {} end
+  if not discolored then
+    discolored = {}
+    for _, r in ipairs(ns.recipes(171) or {}) do
+      if r.name and r.name:find("Discolored", 1, true) then discolored[r.spell] = true end
+    end
+  end
+  return discolored
+end
+
+-- the recipes of a route that are left out by default now (a route planned by an older version): { spell, ... }
+function Pl.excludedIn(route)
+  local out = {}
+  if not route then return out end
+  local ex = Pl.defaultExcluded(route.skill)
+  for _, st in ipairs(route.steps or {}) do
+    if ex[st.spell] then out[#out + 1] = st.spell end
+  end
   return out
 end
 

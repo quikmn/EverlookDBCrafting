@@ -1,5 +1,10 @@
 # EverlookDB Crafting
 
+## v0.29.1 (2027-01-01)
+
+- The Discolored healing potions (Minor to Major) are left out of every Alchemy route by default, for the Alliance and the Horde. Only a special trainer teaches them: Odd Child by the way down to the Deadmines, or Apothecary Renferrel in The Sepulcher. Minor and Major Discolored Healing Potion also come as a recipe item, so the addon took them for ordinary trainer recipes and sent you to a Stormwind trainer for them. New setting: Allow Discolored potions, off by default. The guide lists them under Recipes you don't want as "excluded by default: Discolored potions (special trainer)"; Shift+right-click allows them.
+- A route planned by an older version that uses one says so on top: "This route uses Discolored potions", with New route without them.
+
 ## v0.29.0 (2027-01-01)
 
 - Prefer things I can use: the planner picks recipes whose product your character can use, when that costs little more. It reads the item's class restriction and what it is for: mana potions for a caster, Strength for a Warrior, armour type and stats for gear. A Warlock's Alchemy route leaves out Rage Potion and Great Rage Potion (Warrior, Druid only). The default limit is 20% or 1g more for that recipe's crafts, whichever is more. On for Alchemy by default and available for every profession. It can count all your characters' classes, not only this one. Under Route it says what it did: "Picked Swiftness Potion over Rage Potion: you can drink it (+88s)". When it keeps a recipe, it says why: "Kept Rage Potion: cheaper by 1g 6s; you can't use Rage Potion (Classes: Warrior, Druid): sell it."

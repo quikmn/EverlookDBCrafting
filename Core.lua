@@ -100,6 +100,7 @@ ns.DEFAULTS = {
     patternAHUnder = 10,     -- a pattern on the AH for less than this (gold) is bought there, not on a trip to its vendor
     -- preferUse = { [skill] = true/false }: "Prefer things I can use" per profession (unset: on for Alchemy only)
     preferUseAny = false,    -- ... things any of your characters can use, not only this one
+    allowDiscolored = false, -- the Discolored healing potions (a special trainer) may be in routes; off: left out by default
     preferShare = 20,        -- ... and pay up to this share (%) more for that recipe's crafts
     preferGold = 1,          -- ... or this much gold more, whichever is more
     summonGold = 3,          -- what a warlock summon to a pattern's vendor costs, about (gold)

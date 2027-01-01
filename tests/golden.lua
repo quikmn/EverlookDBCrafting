@@ -459,5 +459,46 @@ step("no auction prices: Calculate waits with what to do; vendor prices only is 
   if not ok then error(err, 0) end
 end)
 
+-- The Discolored healing potions are left out by default for both factions (only a special trainer teaches them),
+-- on a fresh install (settings never set) too, even when they would be the cheapest; allowed, they come back. A route
+-- from an older version that has one says so. Every avoid/prefer setting reads its default when never set.
+step("Discolored potions: left out by default, Alliance and Horde 1-275, fresh settings; allowed, they come back", function()
+  local Pl = ns.plans
+  local s = ns.settings()
+  local api = EverlookDBAuctionsAPI
+  local base = api.price
+  local ok, err = pcall(function()
+    -- fresh: the settings were never set
+    for _, k in ipairs({ "allowDiscolored", "avoidFarPatterns", "preferUse", "preferUseAny", "vendorPatterns" }) do s[k] = nil end
+    check(Pl.preferOn(171) and not Pl.preferOn(197), "prefer: on for Alchemy only")
+    eq(ns.DEFAULTS.settings.avoidFarPatterns, true, "avoid far: on by default")
+    eq(ns.DEFAULTS.settings.allowDiscolored, false, "Discolored: left out by default")
+    local ex = Pl.defaultExcluded(171)
+    for _, spell in ipairs({ 4508, 1244645, 1244646, 1244647, 1244648, 1231583 }) do check(ex[spell], "excluded: " .. spell) end
+    check(next(Pl.defaultExcluded(197)) == nil, "only Alchemy")
+    -- their materials nearly free: they would win wherever they give points
+    api.price = function(id) if id == 730 or id == 2447 or id == 2450 or id == 2453 then return 1, 600, 40 end return base(id) end
+    local function has(rt) for _, st in ipairs(rt.steps) do if ex[st.spell] then return st.spell end end end
+    for _, side in ipairs({ "Alliance", "Horde" }) do
+      FACTION = side
+      local rt = assert(Pl.calculate(171, 275, 1))
+      check(not has(rt), side .. ": no Discolored potion (" .. tostring((has(rt))) .. ")")
+    end
+    FACTION = "Alliance"
+    s.allowDiscolored = true
+    local allowed = assert(Pl.calculate(171, 275, 1))
+    local spell = has(allowed)
+    check(spell, "allowed: they come back")
+    eq(#Pl.excludedIn(allowed), 0, "allowed: nothing to say")
+    s.allowDiscolored = nil
+    local excl = Pl.excludedIn(allowed)
+    check(#excl > 0, "an older route with one: it says so")
+  end)
+  api.price = base
+  FACTION = "Alliance"
+  s.allowDiscolored = false
+  if not ok then error(err, 0) end
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures

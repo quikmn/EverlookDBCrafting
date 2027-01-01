@@ -509,6 +509,14 @@ function G.rows(rt, skillNow)
       tip = { title = "An older route", lines = { "This route was planned before the auction house price of its patterns, the trip to their vendors and a warlock summon were counted.",
         "New route from your skill now plans it again with them (it asks first; this route stays under Earlier routes)." } } }
   end
+  -- a route planned by an older version with recipes now left out by default (the Discolored potions): said on top
+  local excl = ns.plans.excludedIn(rt)
+  if #excl > 0 then
+    rows[#rows + 1] = { kind = "note", excluded = excl, warn = true, text = "This route uses Discolored potions",
+      texts = { "Uses Discolored potions" },
+      tip = { title = "Discolored potions", lines = { "They are left out of routes by default: only a special trainer teaches them (Odd Child by the way down to the Deadmines, Apothecary Renferrel in The Sepulcher).",
+        "New route without them plans from your skill now to the same target. \"Allow Discolored potions\" in the planner's settings lets routes use them." } } }
+  end
   local pubGroups = {}
   local prepDone = prep.left == 0
   local buyRows, makeRows
@@ -1247,10 +1255,16 @@ function G.rows(rt, skillNow)
     local r = ns.plans.recipe(rt.skill, spell)
     if r then never[#never + 1] = r end
   end
-  if #never > 0 then
+  local byDefault = next(ns.plans.defaultExcluded(rt.skill)) ~= nil
+  if #never > 0 or byDefault then
     table.sort(never, function(a, b) return a.name < b.name end)
-    rows[#rows + 1] = { kind = "head", text = "Recipes you don't want", done = false, right = tostring(#never) }
+    rows[#rows + 1] = { kind = "head", text = "Recipes you don't want", done = false, right = tostring(#never + (byDefault and 1 or 0)) }
     for _, r in ipairs(never) do rows[#rows + 1] = { kind = "note", text = r.name, skipped = r.spell, never = true } end
+    -- left out by default: Shift+right-click allows them (the planner's "Allow Discolored potions")
+    if byDefault then
+      rows[#rows + 1] = { kind = "note", text = "excluded by default: " .. ns.plans.DEFAULT_EXCLUDE_NAME, skipped = 0, byDefault = true,
+        tip = { title = "Excluded by default", lines = { "Only a special trainer teaches them, far from town.", "Shift+right-click: allow them (\"Allow Discolored potions\" in the planner's settings) and plan again." } } }
+    end
   end
   -- the steps marked done by an older version, folded: each one click from "Not done"
   local marked = {}
@@ -2559,7 +2573,11 @@ local function makeRow(f, i)
     end
     if row.kind == "note" and row.skipped then
       if button == "RightButton" and IsShiftKeyDown() then
-        if row.never then
+        if row.byDefault then
+          settings().allowDiscolored = true
+          local old = route()
+          ns.plans.calculateAsync(old.skill, old.to, nil, {})
+        elseif row.never then
           settings().neverSpells[row.skipped] = nil
           local old = route()
           ns.plans.calculateAsync(old.skill, old.to, nil, {})
@@ -2802,6 +2820,16 @@ function paintRow0(r, row, rt, skillNow)
       r.act:SetText(row.addList)
       r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
       r.act.fn = function() G.sendButton = r.act; G.send() end
+      withButton(r, r.act)
+    end
+    if row.excluded then
+      r.act:SetText("New route without them")
+      r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+      r.act.fn = function()
+        local old = route()
+        local job, err = ns.plans.calculateAsync(old.skill, old.to, nil, {})
+        if not job then ns.print(err) end
+      end
       withButton(r, r.act)
     end
     if row.oldCosts then
