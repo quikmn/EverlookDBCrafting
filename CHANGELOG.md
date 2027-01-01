@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.27.5 (2027-01-01)
+
+- Skill-up guide: a ticked Bring row no longer shows "0 / 24". Items waiting in this character's mailbox count in have / need, in blue: "24 / 24", or "30 / 30" for 18 in your bags and 12 in the mailbox (the tooltip shows the split). Vendor goods the trip buys on the way show "— / 30" in gold, next to "buy 30 at Outfitter Eric on the way".
+
 ## v0.27.4 (2027-01-01)
 
 - Skill-up guide: a trip is "Ready to go" when everything it brings is in your bags or in this character's mailbox, and you carry the gold for the vendor goods it buys on the way. With items in the mailbox the heading says "Ready to go · pick up 3 things from your mailbox first". Before, it said "Not packed" until all of it was in the bags, even vendor goods you buy on the trip.
