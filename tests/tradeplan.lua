@@ -95,13 +95,13 @@ step("loads in TOC order; the Merchant's Favor recipes in recipe item order, eac
   eq(byName("Brawler's Leather Boots").standing, 4, "LW 30: Neutral")
 end)
 
-step("worth it: bind-on-pickup from level 52 or on a BiS list, anything that binds on equip or use, level 45+ goods, enchants from 200", function()
+step("worth it: bind-on-pickup from level 52 or on a BiS list, anything that binds on equip or use, level 45+ goods or goods learned from 250, enchants from 200", function()
   local yes = { "Enriched Thorium Helm", "Legionite Glaive", "Totem of Thunder", "Gnomish Poultryizer", "Satchel of Dark Iron Bombs",
     "Talons of Wrath", "Warder's Waistguard", "Skulker's Leather Waistguard",
     "Elixir of Greater Fortitude", "Major Frenzy Potion", "Wicked Smoothie", "Mystic Rugged Armor Kit",
     "Ultralight Goblin Glider", "Mageweave Reagent Bag", "SAF-T Disposable Parachute", "Enchant Cloak - Agility",
-    "Enchant Necklace - Strength" }
-  local no = { "Acolyte's Boots", "Brawler's Leather Belt", "Flame Gown", "Justicar's Gauntlet", "Mender's Leather Gloves",
+    "Enchant Necklace - Strength", "Potion of Elemental Purging", "Potion of Venomous Blood" }
+  local no = { "Dragonfire Potion", "Acolyte's Boots", "Brawler's Leather Belt", "Flame Gown", "Justicar's Gauntlet", "Mender's Leather Gloves",
     "Arcanite Blacksmith Hammer", "Elixir of Lesser Intellect", "Frenzy Potion", "Venomous Smoothie",
     "EZ-Thro Copper Bomb XL", "Forceful Thick Armor Kit", "Emergency Field Cloak", "Enchant Weapon - Insight",
     -- the level-50 sets (item level 55) on no BiS list, or not in a slot's 3 best
@@ -127,6 +127,13 @@ step("worth it: bind-on-pickup from level 52 or on a BiS list, anything that bin
   eq(r, "endgame, BoP level 60", "reason: endgame")
   _, _, r = P.worthIt(byName("Enchant Cloak - Agility"))
   eq(r, "enchant, skill 300", "reason: enchant")
+  -- a potion needing level 30 or 40 but learned at 275 and up is used at 60
+  _, _, r = P.worthIt(byName("Potion of Elemental Purging"))
+  eq(r, "skill 280, level 40", "reason: consumable learned at 280")
+  _, _, r = P.worthIt(byName("Potion of Venomous Blood"))
+  eq(r, "skill 275, level 30", "reason: consumable learned at 275")
+  _, _, r = P.worthIt(byName("Dragonfire Potion"))
+  eq(r, "levelling, level 35", "Dragonfire Potion: learned at 245, level 35")
   -- every BiS entry is a bind-on-pickup Favor item
   local made = {}
   for _, t in ipairs(P.recipes()) do if t.binds == 1 and t.r then made[t.r.creates] = true end end
@@ -389,7 +396,7 @@ step("Customize selection: every Favor recipe of yours with Favor, standing and 
   check(buy[FLAME_GOWN.item] and not buy[TOTEM.item], "the plan buys the picks only")
   sel = TF.selection(s, plan)
   eq(sel.changed, 2, "two picks")
-  check(TF.selectionLine(sel):find("^You want %d+ recipes: [%d,]+ Merchant's Favor in total, needs %a+%.$"), TF.selectionLine(sel))
+  check(TF.selectionLine(sel):find("^You include %d+ recipes: [%d,]+ Merchant's Favor in total, needs %a+%.$"), TF.selectionLine(sel))
   local goals = TF.goals(s, plan, { only = "recipes" })
   check(goals[1].key == "recipes" and goals[1].label:find("^Only your chosen recipes: "), goals[1].label)
   local has = false
@@ -408,18 +415,102 @@ step("Customize selection: every Favor recipe of yours with Favor, standing and 
   m.main.buttons[2].fn()
   check(TF.state.customizing and f.focus.custom and f.focus.custom:IsShown() and not f.focus.host:IsShown(), "the list shown")
   local c = f.focus.custom
-  check(#c.list.items == #sel.rows, "every recipe in the list")
-  check(c.line:GetText():find("1 of your own pick", 1, true), c.line:GetText())
-  local row = c.list.rows[1]
-  check(row and row.toggle:GetText() and (row.toggle:GetText() == "Want" or row.toggle:GetText() == "Don't want" or row.toggle:GetText() == "Learned"), "a toggle in words")
-  -- a toggle: the pick flips and the list keeps its place
-  local first
-  for i, r in ipairs(c.list.rows) do if r.item and not r.item.known then first = r break end end
-  local was, picked = first.item.want, first.item.t
-  first.toggle:GetScript("OnClick")(first.toggle)
-  eq(P.wanted(picked), not was, "the toggle flips the pick")
+  check(c.line:GetText():find("Your own ticks: 1 recipe.", 1, true), c.line:GetText())
+  check(c.line:GetText():find("^You include %d+ recipes: [%d,]+ Merchant's Favor in total, needs %a+%."), c.line:GetText())
+  check(c.cost:GetText():find("^The plan for them: ") or c.cost:GetText():find("^The plan for them has no full price yet: "), "the cost line: " .. c.cost:GetText())
+  -- by profession: a header each (Enchanting, Tailoring), open with its included recipes first, the rest behind a line
+  local heads = {}
+  for _, it in ipairs(c.items) do if it.kind == "prof" then heads[#heads + 1] = it.g.name end end
+  eq(table.concat(heads, ","), "Enchanting,Tailoring", "a header per profession you have")
+  local tail
+  for _, g in ipairs(c.sel.groups) do if g.skill == TAILORING then tail = g end end
+  check(tail.total > 0 and tail.included > 0 and tail.included < tail.total, "Tailoring: some included")
+  eq(TF.groupState(tail), "mixed", "Tailoring: mixed")
+  local shown, other = 0, nil
+  for _, it in ipairs(c.items) do
+    if it.g == tail and it.kind == "recipe" then shown = shown + 1; check(it.r.want and not it.r.known, "only the included show first: " .. it.r.name) end
+    if it.g == tail and it.kind == "other" then other = it end
+  end
+  eq(shown, tail.included, "the included Tailoring recipes")
+  check(other and other.n == #tail.rows - tail.included, "the rest behind Show the other N recipes")
+  check(#c.items < #sel.rows, "fewer lines than recipes: " .. #c.items)
+  -- a row: the item's icon, the game's tooltip of what it makes, an Include tick box
+  -- the row frame showing the first line that matches (scrolled to it: the mock's list may show one row)
+  local function rowFor(pred)
+    for i, it in ipairs(c.items) do
+      if pred(it) then
+        c.list:ScrollTo(i)
+        for _, r in ipairs(c.list.rows) do if r.item == it then return r end end
+      end
+    end
+  end
+  local row = rowFor(function(it) return it.kind == "recipe" end)
+  local rec = row and row.item.r
+  check(row, "a recipe row"); check(row.icon:IsShown(), "icon shown"); check(row.box:IsShown(), "box shown"); eq(row.box.label:GetText(), "Include", "label")
+  eq(row.box.state, true, "ticked: included")
+  check(rec.item == (rec.t.r.creates ~= 0 and rec.t.r.creates or rec.t.item), "the tooltip shows what it makes")
+  row.icon:GetScript("OnEnter")(row.icon)
+  check(GameTooltip:IsShown(), "the item tooltip")
+  row.icon:GetScript("OnLeave")(row.icon)
+  -- a click on the row leaves it out; the row stays where it was, dimmed; the summary and cost follow
+  local lineBefore = c.line:GetText()
+  local n = #c.items
+  row:GetScript("OnClick")(row, "LeftButton")
+  check(not P.wanted(rec.t), "the click left it out")
+  eq(#c.items, n, "the row stays")
+  eq(row.item.r.t, rec.t, "in its place")
+  eq(row.box.state, false, "unticked")
+  check(row.name:GetAlpha() < 1, "dimmed")
+  check(c.line:GetText() ~= lineBefore, "the summary follows")
+  row.box:GetScript("OnClick")(row.box)
+  check(P.wanted(rec.t), "the tick box includes it again")
+  -- Shift-click links it and doesn't tick
+  local linked
+  local oldShift, oldInsert = IsShiftKeyDown, ChatEdit_InsertLink
+  IsShiftKeyDown, ChatEdit_InsertLink = function() return true end, function(l) linked = l end
+  row:GetScript("OnClick")(row, "LeftButton")
+  IsShiftKeyDown, ChatEdit_InsertLink = oldShift, oldInsert
+  check(linked and P.wanted(rec.t), "Shift-click: a link, no tick")
+  -- the whole profession: out, back to the suggested, saved with the picks
+  local isTail = function(it) return it.kind == "prof" and it.g.skill == TAILORING end
+  local head = rowFor(isTail)
+  head.box:GetScript("OnClick")(head.box)
+  eq(EverlookCraftChar.favorPicks["skill:" .. TAILORING], false, "Tailoring left out, saved per character")
+  s = P.read(); plan = P.compute(s)
+  for _, b in ipairs(plan.buy) do check(b.t.skill ~= TAILORING, "no Tailoring in the plan: " .. P.name(b.t)) end
+  for _, g in ipairs(c.sel.groups) do if g.skill == TAILORING then eq(TF.groupState(g), false, "unticked"); eq(g.favor, 0, "no Favor") end end
+  local goals = TF.goals(s, plan, { only = "recipes" })
+  if goals[1] and goals[1].key == "recipes" then
+    for _, b in ipairs(goals[1].recipes) do check(b.t.skill ~= TAILORING, "the goal has no Tailoring") end
+  end
+  -- one recipe of a left-out profession can still be included
+  P.setPick(FLAME_GOWN.item, true)
+  check(P.wanted(FLAME_GOWN), "a recipe's own tick wins over the profession")
+  P.setPick(FLAME_GOWN.item, false)
+  eq(EverlookCraftChar.favorPicks[FLAME_GOWN.item], nil, "back to the profession's: no pick")
+  TF.paintCustom(f, true)
+  head = rowFor(isTail)
+  head.box:GetScript("OnClick")(head.box)
+  eq(EverlookCraftChar.favorPicks["skill:" .. TAILORING], nil, "Tailoring back")
+  for _, g in ipairs(c.sel.groups) do if g.skill == TAILORING then eq(g.included, g.suggested, "the suggested ones") end end
+  -- the chevron: a click on the header hides the profession's recipes
+  n = #c.items
+  head = rowFor(isTail)
+  head:GetScript("OnClick")(head, "LeftButton")
+  check(#c.items < n, "Tailoring closed")
+  head = rowFor(isTail)
+  head:GetScript("OnClick")(head, "LeftButton")
+  eq(#c.items, n, "and open again")
+  -- a tick costs little: the summary and the plan's numbers again
+  local t0 = os.clock()
+  row = rowFor(function(it) return it.kind == "recipe" and not it.r.known end)
+  for _ = 1, 6 do row.box:GetScript("OnClick")(row.box) end
+  local ms = (os.clock() - t0) * 1000 / 6
+  print(("         a tick: %.1f ms"):format(ms))
+  check(ms < 250, "a tick took " .. ms .. " ms")
+  P.setPick(FLAME_GOWN.item, false)
   c.reset:GetScript("OnClick")(c.reset)
-  check(not P.customized(), "Back to suggested: no picks")
+  check(not P.customized(), "Back to suggested: no picks, no profession left out")
   check(not c.reset:IsEnabled(), "nothing to reset")
   c.done:GetScript("OnClick")(c.done)
   check(not TF.state.customizing and f.focus.host:IsShown() and not c:IsShown(), "back to the goals")

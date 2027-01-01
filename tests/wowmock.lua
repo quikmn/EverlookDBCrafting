@@ -264,7 +264,9 @@ Widget.__index = function(self, key)
 		wrappers[key] = w
 		return w
 	end
-	if type(key) == "string" and key:match("^[A-Z]") then
+	-- a capitalised name is a client method (a no-op here), but not our own fields on a frame (EverlookSolid): nil
+	-- until set, as in the client
+	if type(key) == "string" and key:match("^[A-Z]") and not key:match("^Everlook") then
 		w = function(s, ...)
 			checkArgs(key, ...)
 			return nil
@@ -406,6 +408,9 @@ UIParent = newWidget("Frame", "UIParent")
 UIParent.__w, UIParent.__h = 1920, 1080
 WorldFrame = newWidget("Frame", "WorldFrame")
 GameTooltip = newWidget("GameTooltip", "GameTooltip")
+-- the client's tooltip border (a child frame with a Center texture): EverlookTooltip puts its solid layer there
+GameTooltip.NineSlice = newWidget("Frame", nil, GameTooltip)
+GameTooltip.NineSlice.Center = newWidget("Texture", nil, GameTooltip.NineSlice)
 DEFAULT_CHAT_FRAME = newWidget("Frame", "DEFAULT_CHAT_FRAME")
 function DEFAULT_CHAT_FRAME:AddMessage(msg) table.insert(MOCK.log, msg) end
 ColorPickerFrame = newWidget("Frame", "ColorPickerFrame")

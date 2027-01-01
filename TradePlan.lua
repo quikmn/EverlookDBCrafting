@@ -31,13 +31,15 @@ P.GOALS = {
 --     spec's BiS list at everlookdb.com (P.BIS);
 --   - binds when equipped or used (bags, gear to sell, gadgets like the glider): always;
 --   - doesn't bind (potions, elixirs, food, kits, bombs): its level is P.ITEM_LEVEL or more (its required level, else
---     its item level when it has no required level).
+--     its item level when it has no required level), or its recipe is learned at skill P.CONSUMABLE_SKILL or more
+--     (Potion of Elemental Purging needs level 40 and Potion of Venomous Blood 30, but both are learned at 275 and
+--     up and used at 60).
 -- Everything else is levelling filler: the bind-on-pickup sets up to level 50, lesser elixirs, early bombs and food.
 -- Why 52 for bind-on-pickup: the Favor recipes' own items jump from the level-50 sets (item level 55, the Honored
 -- 90-Favor belts, sandals, maces) to level 52 and up (item level 57 to 65: the relics, the wand, Enriched Thorium,
 -- the glaive). Of the 20 items at 50, 13 are on no BiS list and the others at best 4th or lower in their slot; every
 -- piece from 55 up is on one.
-P.ENCHANT_SKILL, P.BOP_LEVEL, P.ITEM_LEVEL = 200, 52, 45
+P.ENCHANT_SKILL, P.BOP_LEVEL, P.ITEM_LEVEL, P.CONSUMABLE_SKILL = 200, 52, 45, 250
 
 -- The bind-on-pickup Favor items on everlookdb.com's BiS lists (web/data/bis.json of 2027-01-01): item made -> how many
 -- specs list it, in a set (any phase, any budget) or among the 3 best alternatives for its slot. A 10th alternative
@@ -112,26 +114,53 @@ function P.worthIt(t)
   if t.binds == 3 then return true, nil, "binds when used" end
   local level = t.reqLevel > 1 and t.reqLevel or t.ilvl
   if level >= P.ITEM_LEVEL then return true, nil, ("level %d"):format(level) end
+  local learn = t.r and t.r.learn or 0
+  if learn >= P.CONSUMABLE_SKILL then return true, nil, ("skill %d, level %d"):format(learn, level) end
   return false, ("level %d"):format(level), ("levelling, level %d"):format(level)
 end
 
--- The player's own picks (Customize selection), per character: { [recipe item] = true (want) | false (don't) }
+-- The player's own picks (Customize selection), per character: { [recipe item] = true (include) | false (leave out),
+-- ["skill:<id>"] = false (the whole profession left out; a recipe's own pick still wins) }
 function P.picks()
   local c = rawget(_G, "EverlookCraftChar")
   if type(c) ~= "table" then return {} end
   c.favorPicks = type(c.favorPicks) == "table" and c.favorPicks or {}
   return c.favorPicks
 end
--- does the plan buy it: the player's pick, else the rule. picks: P.read()'s (nil: the saved ones)
-function P.wanted(t, picks)
-  local p = (picks or P.picks())[t.item]
-  if p ~= nil then return p end
+local function skillKey(skill) return "skill:" .. skill end
+P.skillKey = skillKey
+-- what the plan does without a pick of its own: nothing when the profession is left out, else the rule
+local function default(t, picks)
+  if picks[skillKey(t.skill)] == false then return false end
   return (P.worthIt(t))
+end
+-- does the plan buy it: the player's pick, else the profession's, else the rule. picks: P.read()'s (nil: the saved ones)
+function P.wanted(t, picks)
+  picks = picks or P.picks()
+  local p = picks[t.item]
+  if p ~= nil then return p end
+  return default(t, picks)
 end
 function P.setPick(item, want)
   local t = P.recipes().byItem[item]
   local picks = P.picks()
-  if t and want == (P.worthIt(t)) then picks[item] = nil else picks[item] = want end
+  if t and want == default(t, picks) then picks[item] = nil else picks[item] = want end
+end
+-- the whole profession: include = false leaves every recipe of it out; true takes it back to the rule (the suggested
+-- ones), or every recipe of it when the rule suggests none of those not yet learned. known: { [recipe item] = true }
+function P.setProfession(skill, include, known)
+  local picks = P.picks()
+  known = known or {}
+  for _, t in ipairs(P.recipes()) do if t.skill == skill then picks[t.item] = nil end end
+  if not include then picks[skillKey(skill)] = false return end
+  picks[skillKey(skill)] = nil
+  local any = false
+  for _, t in ipairs(P.recipes()) do
+    if t.skill == skill and not known[t.item] and P.worthIt(t) then any = true break end
+  end
+  if not any then
+    for _, t in ipairs(P.recipes()) do if t.skill == skill and not known[t.item] then picks[t.item] = true end end
+  end
 end
 function P.resetPicks()
   local c = rawget(_G, "EverlookCraftChar")

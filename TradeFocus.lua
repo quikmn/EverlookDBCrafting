@@ -371,7 +371,7 @@ function TF.model(s, plan, o)
       choice = { rows = rows, verdict = verdict },
       buttons = { { label = "Plan this goal", fn = o.onPlan and function() o.onPlan(pickedKey) end },
         { label = "Customize selection", style = "normal", fn = o.onCustomize,
-          tip = { "Customize selection", "Every Merchant's Favor recipe for your professions, with its Favor and standing: say which you want. The goals and the plan count only those." } } } }
+          tip = { "Customize selection", "Every Merchant's Favor recipe for your professions, by profession, with its Favor and standing: tick what to include, or a whole profession. The goals and the plan count only those." } } } }
     return m, goals
   end
   -- step 2 on: the path
@@ -414,45 +414,127 @@ function TF.model(s, plan, o)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
--- Customize selection: every Favor recipe for this character's professions, want or don't want. The rule sets the
--- start; the player's picks (EverlookCraftChar.favorPicks) win. Built when the list opens, nothing per frame.
+-- Customize selection: every Favor recipe for this character's professions, grouped by profession, each with an
+-- Include tick box; each profession has one too. The rule sets the start; the player's picks
+-- (EverlookCraftChar.favorPicks) win. The rows are built once and reused (VList); a tick repaints the list and the
+-- two lines over it, nothing per frame.
 
--- s, plan: TradePlan's read and compute. Returns { rows = { { t, name, prof, favor, standing, reason, want, suggested,
--- known } } (by profession, then standing, Favor and name), want (not learned), favor (their Favor), standing (the
--- highest they need), changed (picks that differ from the rule) }
+-- s, plan: TradePlan's read and compute. Returns { groups = { { skill, name, rank, icon, rows, total (not learned),
+-- included (of those), favor (their Favor), learned, suggested (not learned, the rule's) } } (by name), rows = { { t,
+-- name, prof, skill, favor, standing, reason, want, suggested, known, item (what the tooltip shows) } } (by
+-- profession, then learned last, standing, Favor and name), want (included, not learned), favor
+-- (their Favor), standing (the highest they need), changed (recipes that differ from the rule) }
 function TF.selection(s, plan)
-  local out = { rows = {}, want = 0, favor = 0, standing = 0, changed = 0 }
+  local out = { rows = {}, groups = {}, want = 0, favor = 0, standing = 0, changed = 0 }
   local picks = s.picks or {}
+  local bySkill = {}
   for _, t in ipairs(P().recipes()) do
     if s.profs[t.skill] then
       local suggested, _, reason = P().worthIt(t)
       local want = P().wanted(t, picks)
-      local r = { t = t, name = (P().name(t):gsub("^%a+: ", "")), prof = ns.profName(t.skill), favor = t.favor,
-        standing = t.standing, reason = reason, want = want, suggested = suggested, known = s.known[t.item] or false }
+      local made = t.r and t.r.creates
+      local r = { t = t, name = (P().name(t):gsub("^%a+: ", "")), prof = ns.profName(t.skill), skill = t.skill,
+        favor = t.favor, standing = t.standing, reason = reason, want = want, suggested = suggested,
+        known = s.known[t.item] or false, item = (made and made ~= 0) and made or t.item }
       out.rows[#out.rows + 1] = r
-      if want ~= suggested then out.changed = out.changed + 1 end
-      if want and not r.known then
-        out.want, out.favor = out.want + 1, out.favor + t.favor
-        out.standing = math.max(out.standing, t.standing)
+      local g = bySkill[t.skill]
+      if not g then
+        g = { skill = t.skill, name = r.prof, rank = s.profs[t.skill].rank or 0, icon = ns.profIcon(t.skill), rows = {},
+          total = 0, included = 0, favor = 0, learned = 0, suggested = 0 }
+        bySkill[t.skill] = g
+        out.groups[#out.groups + 1] = g
+      end
+      g.rows[#g.rows + 1] = r
+      if r.known then g.learned = g.learned + 1
+      else
+        g.total = g.total + 1
+        if suggested then g.suggested = g.suggested + 1 end
+        if want ~= suggested then out.changed = out.changed + 1 end
+        if want then
+          g.included, g.favor = g.included + 1, g.favor + t.favor
+          out.want, out.favor = out.want + 1, out.favor + t.favor
+          out.standing = math.max(out.standing, t.standing)
+        end
       end
     end
   end
-  table.sort(out.rows, function(a, b)
-    if a.prof ~= b.prof then return a.prof < b.prof end
+  -- not by included: the list keeps a row in its place when it is ticked (TF.customItems splits included and not)
+  local function before(a, b)
     if a.known ~= b.known then return not a.known end
-    if a.want ~= b.want then return a.want end
     if a.standing ~= b.standing then return a.standing < b.standing end
     if a.favor ~= b.favor then return a.favor < b.favor end
     return a.name < b.name
+  end
+  table.sort(out.groups, function(a, b) return a.name < b.name end)
+  for _, g in ipairs(out.groups) do table.sort(g.rows, before) end
+  table.sort(out.rows, function(a, b)
+    if a.prof ~= b.prof then return a.prof < b.prof end
+    return before(a, b)
   end)
   return out
 end
 
+-- a profession's tick box: true (all it still has to learn included), false (none) or "mixed"
+function TF.groupState(g)
+  if g.total == 0 or g.included == 0 then return false end
+  return g.included == g.total or "mixed"
+end
+
 -- the summary line over the list
 function TF.selectionLine(sel)
-  if sel.want == 0 then return "No recipe chosen: the goals are the pet and the mount only." end
-  return ("You want %d %s: %s Merchant's Favor in total, needs %s."):format(sel.want, plural(sel.want, "recipe"),
+  if sel.want == 0 then return "No recipe included: the goals are the pet and the mount only." end
+  return ("You include %d %s: %s Merchant's Favor in total, needs %s."):format(sel.want, plural(sel.want, "recipe"),
     commas(sel.favor), P().STANDINGS[sel.standing] or "Neutral")
+end
+
+-- what getting them costs: the recipes goal's plan (TF.goals), in crates, writs and gold
+function TF.selectionCost(goals)
+  local g
+  for _, x in ipairs(goals or {}) do if x.key == "recipes" then g = x end end
+  if not (g and g.fp) then return nil end
+  if g.unpriced then return ("The plan for them has no full price yet: %s."):format(g.unpriced) end
+  local parts = {}
+  if g.fp.crates > 0 then parts[#parts + 1] = ("%d %s"):format(g.fp.crates, plural(g.fp.crates, "crate")) end
+  if g.wp.writs > 0 then parts[#parts + 1] = ("%d %s"):format(g.wp.writs, plural(g.wp.writs, "writ")) end
+  if (g.wp.receipts or 0) > 0 then parts[#parts + 1] = ("%d %s"):format(g.wp.receipts, plural(g.wp.receipts, "receipt")) end
+  if #parts == 0 then return "The plan for them: you have the Favor and the standing." end
+  return ("The plan for them: %s, %s in total."):format(table.concat(parts, ", "), ns.money(g.gold, true))
+end
+
+-- the list's lines: { kind = "prof", g } | { kind = "recipe", r, g } | { kind = "other", g, n (recipes behind it) }.
+-- view = { open = { [skill] = true }, other = { [skill] = true (shown) }, top = { [recipe item] = true } (shown above
+-- "the other N", fixed while the list is open so a tick never moves a row away) }
+function TF.customItems(sel, view)
+  local out = {}
+  for _, g in ipairs(sel.groups) do
+    out[#out + 1] = { kind = "prof", g = g }
+    if view.open[g.skill] then
+      local top, rest = {}, {}
+      for _, r in ipairs(g.rows) do
+        if view.top[r.t.item] then top[#top + 1] = r else rest[#rest + 1] = r end
+      end
+      if #top == 0 then top, rest = rest, {} end
+      for _, r in ipairs(top) do out[#out + 1] = { kind = "recipe", r = r, g = g } end
+      if #rest > 0 then
+        out[#out + 1] = { kind = "other", g = g, n = #rest }
+        if view.other[g.skill] then
+          for _, r in ipairs(rest) do out[#out + 1] = { kind = "recipe", r = r, g = g } end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- the view when the list opens: a profession opens when it has recipes included; those show first, the rest behind
+-- "Show the other N recipes"
+function TF.customView(sel)
+  local view = { open = {}, other = {}, top = {} }
+  for _, g in ipairs(sel.groups) do
+    view.open[g.skill] = g.included > 0
+    for _, r in ipairs(g.rows) do if r.want and not r.known then view.top[r.t.item] = true end end
+  end
+  return view
 end
 
 local function rgbaOr(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -460,6 +542,94 @@ local function rgbaOr(c) return c[1], c[2], c[3], c[4] or 1 end
 local function sound()
   if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "SFX") end
 end
+
+-- Shift: the item's link in chat; Ctrl: try it on (the game's own modified click). True when it was one of these.
+local function itemClick(id)
+  local ctrl = IsControlKeyDown and IsControlKeyDown()
+  local shift = IsShiftKeyDown and IsShiftKeyDown()
+  if not (ctrl or shift) then return false end
+  local link = ns.plain(ns.itemLink(id))
+  if not link then
+    local name, _, q = ns.itemInfo(id)
+    link = name and ("|cff%s|Hitem:%d::::::::::::|h[%s]|h|r"):format(ns.qualityColor(q), id, name) or nil
+  end
+  if not link then return true end
+  if ctrl then
+    if HandleModifiedItemClick then pcall(HandleModifiedItemClick, link)
+    elseif DressUpItemLink then pcall(DressUpItemLink, link) end
+  elseif ChatEdit_InsertLink then
+    pcall(ChatEdit_InsertLink, link)
+  end
+  return true
+end
+
+-- the game's tooltip of what the recipe makes (an enchant: its formula), then what a click does
+local function itemTooltip(owner, r, clickLine)
+  GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+  if not pcall(GameTooltip.SetItemByID, GameTooltip, r.item) then GameTooltip:AddLine(r.name, 1, 1, 1) end
+  GameTooltip:AddLine(" ")
+  if clickLine then GameTooltip:AddLine(clickLine, 0.35, 0.66, 1) end
+  GameTooltip:AddLine("Shift-click: link it in chat. Ctrl-click: try it on.", 0.55, 0.58, 0.64, true)
+  GameTooltip:Show()
+end
+
+local function suggestedLine(r)
+  return ("Suggested: %s (%s)."):format(r.suggested and "include" or "leave out", r.reason)
+end
+
+-- A tick box with its label, "Include": ticked, unticked or mixed (a bar). Lit on hover; onClick(self).
+local function TickBox(parent, T, onClick)
+  local UI = LibStub("EverlookUI-1")
+  local U = UI.Util
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(92, 28)
+  b.hl = U.Round(b, 4, "BACKGROUND")
+  b.hl:SetAllPoints(b)
+  b.hl:SetVertexColor(rgbaOr(T.surfaceHi))
+  b.hl:Hide()
+  b.box = CreateFrame("Frame", nil, b)
+  b.box:SetSize(18, 18)
+  b.box:SetPoint("LEFT", 8, 0)
+  b.fill, b.edge = U.RoundBox(b.box, 4, T.bg, T.border, "ARTWORK")
+  b.check = b.box:CreateTexture(nil, "OVERLAY")
+  b.check:SetSize(14, 14)
+  b.check:SetPoint("CENTER")
+  UI.SetIcon(b.check, "check")
+  b.check:SetVertexColor(rgbaOr(T.onAccent))
+  b.dash = U.Solid(b.box, "OVERLAY", rgbaOr(T.onAccent))
+  b.dash:SetSize(8, 2)
+  b.dash:SetPoint("CENTER")
+  b.label = UI.Text(b, T.font + 1, T.text)
+  b.label:SetPoint("LEFT", b.box, "RIGHT", 7, 0)
+  b.label:SetText("Include")
+  function b:SetState(on)
+    self.state = on
+    local lit = on ~= false
+    self.fill:SetVertexColor(rgbaOr(lit and T.accentFill or T.bg))
+    self.edge:SetVertexColor(rgbaOr(lit and T.accent or (self.hover and T.accent or T.muted)))
+    self.check:SetShown(on == true)
+    self.dash:SetShown(on == "mixed")
+    self.label:SetTextColor(rgbaOr(lit and T.text or T.muted))
+  end
+  b:SetScript("OnEnter", function(self)
+    self.hover = true
+    self.hl:Show()
+    self:SetState(self.state)
+    if self.tip then self.tip(self) end
+  end)
+  b:SetScript("OnLeave", function(self)
+    self.hover = false
+    self.hl:Hide()
+    self:SetState(self.state)
+    GameTooltip:Hide()
+  end)
+  b:SetScript("OnClick", function(self) onClick(self) end)
+  b:SetState(false)
+  return b
+end
+
+local ROWH, GAP, INSET = 40, 4, 18
+local STAND_R, FAVOR_R, COLW = -206, -112, 84
 
 -- the list's frame over the plan's host (made once)
 local function customFrame(f)
@@ -474,12 +644,17 @@ local function customFrame(f)
   c.title:SetPoint("TOPLEFT", 18, -12)
   c.title:SetText("Customize selection")
   c.line = UI.Text(c, T.font + 1, T.text)
-  c.line:SetPoint("TOPLEFT", 18, -38)
+  c.line:SetPoint("TOPLEFT", 18, -42)
   c.line:SetPoint("RIGHT", c, "RIGHT", -18, 0)
   c.line:SetJustifyH("LEFT")
+  c.cost = UI.Text(c, T.font + 1, T.muted)
+  c.cost:SetPoint("TOPLEFT", 18, -62)
+  c.cost:SetPoint("RIGHT", c, "RIGHT", -18, 0)
+  c.cost:SetJustifyH("LEFT")
   c.done = UI.Button(c, "Back to the goals", function()
     sound()
     TF.state.customizing, TF.state.picking, TF.state.pending = false, true, nil
+    c.view = nil
     TF.paint(f)
   end, 150)
   c.done:SetPoint("TOPRIGHT", -18, -10)
@@ -490,8 +665,9 @@ local function customFrame(f)
     TF.gen = TF.gen + 1
     sound()
     self:SetText("Suggested \226\156\147")
-    ns.print(("Customize selection: back to the suggested recipes (%d %s undone)."):format(n, plural(n, "pick")))
+    ns.print(("Customize selection: back to the suggested recipes (%d %s undone)."):format(n, plural(n, "recipe")))
     if C_Timer then C_Timer.After(1.5, function() self:SetText("Back to suggested") end) end
+    c.view = nil
     TF.paintCustom(f)
   end, 150)
   c.reset:SetPoint("RIGHT", c.done, "LEFT", -8, 0)
@@ -499,78 +675,229 @@ local function customFrame(f)
   c.reset:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Back to suggested", 1, 1, 1)
-    GameTooltip:AddLine("Undoes your picks: the recipes worth buying at the level cap again.", 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine("Undoes your ticks, professions included: the recipes worth buying at the level cap again.", 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
   c.reset:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  local y = -92
   local head = UI.Text(c, T.fontSmall + 1, T.muted)
-  head:SetPoint("TOPLEFT", 18, -66)
-  head:SetText("Recipe  \194\183  why")
-  c.headR = UI.Text(c, T.fontSmall + 1, T.muted)
-  c.headR:SetPoint("TOPRIGHT", -140, -66)
-  c.headR:SetJustifyH("RIGHT")
-  c.headR:SetText("Standing      Favor")
-  local ROWH = 44
+  head:SetPoint("TOPLEFT", 18 + INSET + 52, y)
+  head:SetText("Recipe")
+  local function colHead(text, right)
+    local h = UI.Text(c, T.fontSmall + 1, T.muted)
+    h:SetWidth(COLW)
+    h:SetJustifyH("RIGHT")
+    h:SetText(text)
+    h.right = right
+    return h
+  end
+  c.headS = colHead("Standing", STAND_R)
+  c.headF = colHead("Favor", FAVOR_R)
+  -- over the rows' columns: the rows are narrower by the scroll bar while the list scrolls
+  function c:PlaceHeads(scrolls)
+    local bar = scrolls and ((UI.SCROLLBAR_W or 12) + 4) or 0
+    for _, h in ipairs({ self.headS, self.headF }) do
+      h:ClearAllPoints()
+      h:SetPoint("TOPRIGHT", self, "TOPRIGHT", h.right - 14 - bar, y)
+    end
+  end
+
+  local function toggleRecipe(r)
+    if not r or r.known then return end
+    P().setPick(r.t.item, not r.want)
+    TF.gen = TF.gen + 1
+    sound()
+    TF.paintCustom(f, true)
+  end
+  local function toggleProf(g)
+    local st = TF.groupState(g)
+    P().setProfession(g.skill, st == false, c.s and c.s.known)
+    TF.gen = TF.gen + 1
+    sound()
+    TF.paintCustom(f, true)
+  end
+  local function profTip(self)
+    local g = self.g
+    if not g then return end
+    local st = TF.groupState(g)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if st == false then
+      GameTooltip:AddLine("Include in the plan", 1, 1, 1)
+      GameTooltip:AddLine(g.suggested > 0 and ("%s's %d suggested %s."):format(g.name, g.suggested, plural(g.suggested, "recipe"))
+        or ("All %d %s recipes you don't know."):format(g.total, g.name), 0.8, 0.8, 0.8, true)
+    else
+      GameTooltip:AddLine("Leave out of the plan", 1, 1, 1)
+      GameTooltip:AddLine(("All %d %s recipes you don't know."):format(g.total, g.name), 0.8, 0.8, 0.8, true)
+    end
+    GameTooltip:Show()
+  end
+  local function recipeTip(self)
+    local r = self.r
+    if not r then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(r.want and "Leave out of the plan" or "Include in the plan", 1, 1, 1)
+    GameTooltip:AddLine(suggestedLine(r), 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end
+
   c.list = ns.widgets.VList(c, T, ROWH, function(list)
-    local r = ns.widgets.RowCard(list, T)
-    r.name = UI.Text(r, T.font + 1, T.text)
-    r.name:SetPoint("TOPLEFT", 12, -7)
-    r.name:SetJustifyH("LEFT")
-    r.why = UI.Text(r, T.fontSmall + 1, T.muted)
-    r.why:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -4)
-    r.why:SetJustifyH("LEFT")
-    r.favor = UI.Text(r, T.font + 1, T.text)
-    r.favor:SetPoint("RIGHT", r, "RIGHT", -132, 0)
-    r.favor:SetJustifyH("RIGHT")
-    r.standing = UI.Text(r, T.font, T.muted)
-    r.standing:SetPoint("RIGHT", r, "RIGHT", -200, 0)
-    r.standing:SetJustifyH("RIGHT")
-    r.toggle = ns.widgets.Chip(r, "Want", nil, 112)
-    r.toggle:SetPoint("RIGHT", r, "RIGHT", -10, 0)
-    r.toggle:SetHeight(26)
-    r.toggle:SetScript("OnClick", function(self)
-      local it = r.item
-      if not it or it.known then return end
-      P().setPick(it.t.item, not it.want)
-      TF.gen = TF.gen + 1
-      sound()
-      TF.paintCustom(f, true)
+    local row = ns.widgets.RowCard(list, T)
+    -- a profession
+    row.chev = row:CreateTexture(nil, "ARTWORK")
+    row.chev:SetSize(12, 12)
+    row.chev:SetPoint("LEFT", 10, 0)
+    row.chev:SetVertexColor(rgbaOr(T.text))
+    row.picon = row:CreateTexture(nil, "ARTWORK")
+    row.picon:SetSize(24, 24)
+    row.picon:SetPoint("LEFT", 30, 0)
+    row.pname = UI.Text(row, T.fontTitle, T.gold)
+    row.pname:SetPoint("LEFT", 62, 0)
+    row.count = UI.Text(row, T.font + 1, T.muted)
+    row.count:SetWidth(200)
+    row.count:SetJustifyH("RIGHT")
+    row.count:SetPoint("RIGHT", row, "RIGHT", STAND_R, 0)
+    -- a recipe
+    row.icon = CreateFrame("Button", nil, row)
+    row.icon:SetSize(28, 28)
+    row.icon:SetPoint("LEFT", INSET + 10, 0)
+    row.icon:RegisterForClicks("LeftButtonUp")
+    row.icon.tex = row.icon:CreateTexture(nil, "ARTWORK")
+    row.icon.tex:SetAllPoints(row.icon)
+    row.icon:SetScript("OnEnter", function(self)
+      local it = row.item
+      if it and it.r then itemTooltip(self, it.r) end
     end)
-    r.toggle:HookScript("OnEnter", function(self)
-      local it = r.item
+    row.icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row.icon:SetScript("OnClick", function()
+      local it = row.item
+      if it and it.r then itemClick(it.r.item) end
+    end)
+    row.name = UI.Text(row, T.font + 1, T.text)
+    row.name:SetPoint("TOPLEFT", INSET + 50, -6)
+    row.name:SetPoint("RIGHT", row, "RIGHT", STAND_R - COLW - 12, 0)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+    row.why = UI.Text(row, T.fontSmall + 1, T.muted)
+    row.why:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
+    row.why:SetPoint("RIGHT", row, "RIGHT", STAND_R - COLW - 12, 0)
+    row.why:SetJustifyH("LEFT")
+    row.why:SetWordWrap(false)
+    row.standing = UI.Text(row, T.font, T.muted)
+    row.standing:SetWidth(COLW)
+    row.standing:SetJustifyH("RIGHT")
+    row.standing:SetPoint("RIGHT", row, "RIGHT", STAND_R, 0)
+    row.favor = UI.Text(row, T.font + 1, T.text)
+    row.favor:SetWidth(COLW)
+    row.favor:SetJustifyH("RIGHT")
+    row.favor:SetPoint("RIGHT", row, "RIGHT", FAVOR_R, 0)
+    row.learned = UI.Text(row, T.font, T.muted)
+    row.learned:SetPoint("LEFT", row, "RIGHT", -96, 0)
+    row.learned:SetText("Learned")
+    row.box = TickBox(row, T, function(self)
+      local it = row.item
       if not it then return end
+      if it.kind == "prof" then toggleProf(it.g) else toggleRecipe(it.r) end
+    end)
+    row.box:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    -- "Show the other N recipes"
+    row.moreIcon = row:CreateTexture(nil, "ARTWORK")
+    row.moreIcon:SetSize(12, 12)
+    row.moreIcon:SetPoint("LEFT", INSET + 18, 0)
+    row.moreIcon:SetVertexColor(rgbaOr(T.accent))
+    row.more = UI.Text(row, T.font + 1, T.accent)
+    row.more:SetPoint("LEFT", row.moreIcon, "RIGHT", 8, 0)
+    row:SetScript("OnClick", function(self)
+      local it = self.item
+      if not it then return end
+      if it.kind == "prof" then
+        c.view.open[it.g.skill] = not c.view.open[it.g.skill]
+        TF.paintCustom(f, true)
+      elseif it.kind == "other" then
+        c.view.other[it.g.skill] = not c.view.other[it.g.skill]
+        TF.paintCustom(f, true)
+      elseif it.r and not itemClick(it.r.item) then
+        toggleRecipe(it.r)
+      end
+    end)
+    row:HookScript("OnEnter", function(self)
+      local it = self.item
+      if not it then return end
+      if it.kind == "recipe" then
+        itemTooltip(self, it.r, not it.r.known and ("Click: " .. (it.r.want and "leave it out of the plan" or "include it in the plan")) or nil)
+        return
+      end
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-      GameTooltip:AddLine(it.known and "Learned" or (it.want and "Want" or "Don't want"), 1, 1, 1)
-      GameTooltip:AddLine(it.known and "You know this recipe." or
-        (it.want and "Click: don't want it. The plan leaves it out." or "Click: want it. The plan buys it."), 0.8, 0.8, 0.8, true)
-      if not it.known then
-        GameTooltip:AddLine(("Suggested: %s (%s)."):format(it.suggested and "want" or "don't want", it.reason), 0.8, 0.8, 0.8, true)
+      if it.kind == "prof" then
+        local open = c.view.open[it.g.skill]
+        GameTooltip:AddLine(("%s: %d of %d included"):format(it.g.name, it.g.included, it.g.total), 1, 1, 1)
+        GameTooltip:AddLine(open and "Click: hide its recipes." or "Click: show its recipes.", 0.8, 0.8, 0.8, true)
+      else
+        GameTooltip:AddLine(c.view.other[it.g.skill] and "Hide the other recipes" or "Show the other recipes", 1, 1, 1)
+        GameTooltip:AddLine("The recipes the plan left out when this list opened, and the ones you know.", 0.8, 0.8, 0.8, true)
       end
       GameTooltip:Show()
     end)
-    r.toggle:HookScript("OnLeave", function() GameTooltip:Hide() end)
-    return r
-  end, function(r, it)
-    r.name:SetText(it.name)
-    r.name:SetWidth(math.max(120, r:GetWidth() - 340))
-    local why = it.prof .. "  \194\183  " .. it.reason
-    if not it.known and it.want ~= it.suggested then why = why .. "  \194\183  your pick" end
-    r.why:SetText(why)
-    r.why:SetWidth(math.max(120, r:GetWidth() - 340))
-    r.standing:SetText(P().STANDINGS[it.standing] or "")
-    r.favor:SetText(("%d Favor"):format(it.favor))
-    if it.known then
-      r.toggle:SetText("Learned")
-      r.toggle:SetActive(false)
-      r.toggle:Disable()
-    else
-      r.toggle:Enable()
-      r.toggle:SetText(it.want and "Want" or "Don't want")
-      r.toggle:SetActive(it.want)
+    row:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    return row
+  end, function(row, it)
+    local isProf, isRecipe = it.kind == "prof", it.kind == "recipe"
+    row.bg:ClearAllPoints()
+    row.bg:SetPoint("TOPLEFT", isProf and 0 or INSET, 0)
+    row.bg:SetPoint("BOTTOMRIGHT", 0, 0)
+    row:SetBase(isRecipe and T.surface or (isProf and T.card or { 0, 0, 0, 0 }))
+    for _, k in ipairs({ "chev", "picon", "pname", "count" }) do row[k]:SetShown(isProf) end
+    for _, k in ipairs({ "icon", "name", "why", "standing" }) do row[k]:SetShown(isRecipe) end
+    row.more:SetShown(it.kind == "other")
+    row.moreIcon:SetShown(it.kind == "other")
+    row.learned:SetShown(isRecipe and it.r.known)
+    row.favor:SetShown(isProf or isRecipe)
+    if isProf then
+      local g = it.g
+      local open = c.view.open[g.skill]
+      UI.SetIcon(row.chev, open and "chevron" or "chevron-right")
+      row.picon:SetTexture(g.icon)
+      row.picon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      row.pname:SetText(("%s %d"):format(g.name, g.rank))
+      row.count:SetText(g.total > 0 and ("%d of %d included"):format(g.included, g.total) or "all learned")
+      row.favor:SetText(("%s Favor"):format(commas(g.favor)))
+      row.favor:SetTextColor(rgbaOr(g.included > 0 and T.text or T.muted))
+      row.box.g, row.box.tip = g, profTip
+      row.box:SetShown(g.total > 0)
+      row.box:SetState(TF.groupState(g))
+      return
     end
-    r.name:SetTextColor(rgbaOr(it.known and T.muted or T.text))
-  end, 4, "No Favor recipes for your professions.")
-  c.list:SetPoint("TOPLEFT", 14, -84)
+    if it.kind == "other" then
+      local shown = c.view.other[it.g.skill]
+      UI.SetIcon(row.moreIcon, shown and "chevron" or "chevron-right")
+      row.more:SetText(("%s the other %d %s"):format(shown and "Hide" or "Show", it.n, plural(it.n, "recipe")))
+      row.box:Hide()
+      return
+    end
+    local r = it.r
+    local _, icon = ns.itemInfo(r.item)
+    if icon == 134400 then c.pending = true end
+    ns.widgets.SetAnyIcon(row.icon.tex, icon, T)
+    row.name:SetText(r.name)
+    local why = r.reason
+    if not r.known and r.want ~= r.suggested then why = why .. DOT .. "your pick" end
+    row.why:SetText(why)
+    row.standing:SetText(P().STANDINGS[r.standing] or "")
+    row.favor:SetText(("%d Favor"):format(r.favor))
+    local on = r.want and not r.known
+    local a = on and 1 or 0.45
+    row.icon.tex:SetAlpha(a)
+    row.icon.tex:SetDesaturated(not on)
+    row.name:SetTextColor(rgbaOr(on and T.text or T.muted))
+    row.name:SetAlpha(on and 1 or 0.75)
+    row.why:SetAlpha(a + 0.2)
+    row.standing:SetAlpha(a)
+    row.favor:SetAlpha(a)
+    row.favor:SetTextColor(rgbaOr(T.text))
+    row.box.r, row.box.tip = r, recipeTip
+    row.box:SetShown(not r.known)
+    row.box:SetState(r.want and true or false)
+  end, GAP, "No Favor recipes for your professions.")
+  c.list:SetPoint("TOPLEFT", 14, y - 18)
   c.list:SetPoint("BOTTOMRIGHT", -14, 26)
   c.more = UI.Text(c, T.fontSmall + 1, T.muted)
   c.more:SetPoint("BOTTOM", c, "BOTTOM", 8, 6)
@@ -591,17 +918,41 @@ local function customFrame(f)
   return c
 end
 
--- draw the list: keep the scroll place when a toggle changed it
+-- draw the list: keep the scroll place when a tick or a chevron changed it
 function TF.paintCustom(f, keep)
   local c = customFrame(f)
   local s = P().read()
   local plan = P().compute(s)
   local sel = TF.selection(s, plan)
-  c.sel = sel
-  c.line:SetText(TF.selectionLine(sel) .. (sel.changed > 0 and ("  %d of your own %s."):format(sel.changed, plural(sel.changed, "pick")) or ""))
-  c.reset:SetEnabled(sel.changed > 0)
-  c.list:SetItems(sel.rows, keep)
+  c.s, c.sel = s, sel
+  c.view = c.view or TF.customView(sel)
+  c.line:SetText(TF.selectionLine(sel) .. (sel.changed > 0 and ("  Your own ticks: %d %s."):format(sel.changed,
+    plural(sel.changed, "recipe")) or ""))
+  local cost = sel.want > 0 and TF.selectionCost(TF.goalsNow(s, plan, "recipes")) or nil
+  c.cost:SetText(cost or "")
+  c.reset:SetEnabled(sel.changed > 0 or P().customized())
+  c.pending = false
+  c.items = TF.customItems(sel, c.view)
+  c.list:SetItems(c.items, keep)
+  c:PlaceHeads(#c.items > c.list:Visible())
 end
+
+-- an icon the game hadn't loaded yet arrives: repaint the open list once things settle (a list asks for many at once)
+local iconsSoon = false
+ns.on("GET_ITEM_INFO_RECEIVED", function()
+  if iconsSoon then return end
+  for _, f in ipairs({ rawget(_G, "EverlookCraftTradePlan"), rawget(_G, "EverlookCraftWrits") }) do
+    local c = f and f.focus and f.focus.custom
+    if c and c.pending and c:IsShown() then
+      iconsSoon = true
+      C_Timer.After(0.3, function()
+        iconsSoon = false
+        if c:IsShown() and c.pending then c.pending = false; c.list:Render() end
+      end)
+      return
+    end
+  end
+end)
 
 ---------------------------------------------------------------------------------------------------------------------
 -- The windows' side: one state for both (the goal is saved; "picking" is the open choice)
