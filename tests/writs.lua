@@ -314,7 +314,7 @@ step("waypoint: TomTom when installed, else the game's map pin; no spot says so"
   C_Map = { SetUserWaypoint = function(p) pinned = p end }
   UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
   check(W.waypoint(W.get(SHADOWP)), "set")
-  eq(tt[1], DUSKWOOD, "TomTom map"); check(math.abs(tt[2] - 0.814) < 1e-9, "x"); eq(tt[4], "Kzixx", "title")
+  eq(tt[1], DUSKWOOD, "TomTom map"); check(math.abs(tt[2] - 0.814) < 1e-9, "x"); check(tt[4]:find("^From your Craftsman's Writs %(EverlookDB Crafting%)\nDeliver .+ to Kzixx\nDuskwood") ~= nil, "title: what, for whom, where: " .. tostring(tt[4]))
   check(pinned == nil, "TomTom only")
   TomTom = nil
   check(W.waypoint(W.get(OGRE)), "game pin")

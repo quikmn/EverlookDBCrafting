@@ -402,7 +402,9 @@ local function learnable(r, o)
   if t <= P.MAIN_TIER then
     local pattern = r.item and r.item ~= 0 and not r.trained and not r.auto
     if pattern and o.vendorPatterns == false then return nil end
-    return t, (pattern and o.patternPrice and o.patternPrice(r) or 0) + (r.fee or 0), pattern and o.patternPrice and o.patternPrice(r) == nil
+    -- o.travel(r): what the way to its vendor is worth (a far stop), copper to choose by; never in a total
+    local way = pattern and o.travel and o.oneTime ~= false and o.travel(r) or 0
+    return t, (pattern and o.patternPrice and o.patternPrice(r) or 0) + (r.fee or 0) + way, pattern and o.patternPrice and o.patternPrice(r) == nil
   end
   if t == 3 and o.ahPatterns and r.item and r.item ~= 0 and o.ahPatternPrice then
     local pr = o.ahPatternPrice(r)
@@ -610,6 +612,8 @@ o = {
   buffer               true: shop for the 90% buffer (n90, P.spreadBuffer) instead of the expected crafts
   choice(id)           "buy" / "craft": the player's pick for a material that can be made (nil: the cheaper way)
   repOk(r)             true when you have the reputation a recipe's vendor pattern asks for
+  travel(r)            copper the way to a vendor pattern's vendor is worth (a far stop): weighed with the one-time
+                       costs, never in a total
   oneTime              false: ignore pattern and fee costs (the site's route, for the parity tests)
   back(r)              copper one craft reliably gets back (its vendor price, a good that sells): taken off its cost
   worth(r)             copper one craft's product is worth beyond back(r), to choose between two that cost about the same

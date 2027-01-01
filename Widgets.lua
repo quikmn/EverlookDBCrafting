@@ -472,7 +472,7 @@ function W.SetAnyIcon(tex, icon, T)
 end
 
 -- pin the nearest of some NPCs for your side (Map buttons)
-function W.MapTo(npcs)
+function W.MapTo(npcs, ctx)
   local id = npcs and ns.map.nearest(npcs)
-  if id then ns.map.pin(id) else ns.print("no one for your side in the data.") end
+  if id then ns.map.pin(id, ctx) else ns.print("no one for your side in the data.") end
 end

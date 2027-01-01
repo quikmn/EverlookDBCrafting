@@ -208,8 +208,24 @@ local function compute(skill, to, from, opts)
     if (later[r.creates] or 0) > r.yellow then v = math.max(v, (ns.prices.unit(r.creates)) or 0) end
     return math.max(0, v * r.yield - back(r))
   end
+  -- the way to a pattern's vendor from the trainer you'd go to (the nearest of this profession's for your side): a far
+  -- stop (another continent, a long flight) costs your time, so a trainer recipe of about the same cost wins
+  local home
+  do
+    local ids, seen = {}, {}
+    for _, rk in pairs(ranks or {}) do
+      for _, id in ipairs(rk[5] or {}) do if not seen[id] then seen[id] = true; ids[#ids + 1] = id end end
+    end
+    home = #ids > 0 and ns.map.nearest(ids) or nil
+  end
+  local travelMemo = {}
+  local function travel(r)
+    local v = travelMemo[r]
+    if v == nil then v = ns.sources.travelCost(r, home, ns.side(), tonumber(s.timeGold)) or 0; travelMemo[r] = v end
+    return v
+  end
   local res = P.plan(recipes, {
-    from = from, to = to, side = ns.side(), known = known,
+    from = from, to = to, side = ns.side(), known = known, travel = travel,
     price = function(id) return (ns.prices.unit(id)) end,
     estimate = ns.prices.estimator(),
     patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and ns.prices.patternAH or nil,

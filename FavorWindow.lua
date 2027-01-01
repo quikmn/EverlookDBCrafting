@@ -100,7 +100,7 @@ local function buildRow(list)
   r.fav:SetJustifyH("RIGHT")
   r.per = UI.Text(r, T.font, T.text)
   r.per:SetJustifyH("RIGHT")
-  r.map = ns.widgets.SmallButton(r, "Map", function() local id = F().npc(); if id then ns.map.pin(id) end end, 122)
+  r.map = ns.widgets.SmallButton(r, "Map", function() local id = F().npc(); if id then ns.map.pin(id, { why = "Turn in", what = "crates", source = "Merchant's Favor list" }) end end, 122)
   r.map:SetPoint("TOPRIGHT", -8, -10)
   r.add = ns.widgets.SmallButton(r, "Queue", function()
     if not r.item then return end

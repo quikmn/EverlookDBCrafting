@@ -124,6 +124,21 @@ function Pr.pattern(r)
   return nil
 end
 
+-- one item on the auction house: price per unit, how many are listed (nil: not known), how old the scan is in seconds
+-- (nil: not known), where it came from; nil when it isn't listed
+function Pr.ahListing(id)
+  if not id or id == 0 then return nil end
+  local s = ns.settings()
+  if s.useAuctions and Pr.auctionsLoaded() then
+    local low, age, qty = try(EverlookDBAuctionsAPI.price, id)
+    low, age, qty = plain(low), plain(age), plain(qty)
+    if low and low > 0 then return low, qty, age, "EverlookDB Auctions" end
+  end
+  local p, src = Pr.ah(id)
+  if p then return p, nil, nil, src end
+  return nil
+end
+
 -- the pattern on the auction house today
 function Pr.patternAH(r)
   if not r.item or r.item == 0 then return nil end

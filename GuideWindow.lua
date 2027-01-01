@@ -144,7 +144,16 @@ function G.tripPlaces(t, vendorIds)
     if not n or seen[npc] then return end
     seen[npc] = true
     local z = n[3] and n[3] ~= 0 and ns.DATA.zones[n[3]]
-    places[#places + 1] = { npc = npc, role = role, name = n[1], zone = z and z[1] or nil }
+    -- a pattern vendor out of town: by its town ("Thalanaar (Feralas)"), the place you travel to
+    local zone = role == "pattern" and ns.sources.place(npc) or (z and z[1]) or nil
+    places[#places + 1] = { npc = npc, role = role, name = n[1], zone = zone }
+  end
+  -- a pattern's vendor first (it may be far: the guide says so and offers a route without it)
+  for _, x in ipairs(t.patterns or {}) do
+    if not ns.plans.knows(t.skill or skillOf(), x.r.spell) then
+      local src = G.patternSource(x.r, t)
+      if src and src.vendor and (src.minutes or 0) > 0 then add(src.vendor, "pattern") end
+    end
   end
   for _, id in ipairs(vendorIds or {}) do add(G.vendorFor(id, t), "vendor") end
   add(t.trainer, "trainer")
@@ -176,6 +185,26 @@ function G.vendorFor(id, t)
   local ids = it and it[7]
   if not (ids and #ids > 0) then return nil end
   return (t and t.trainer and ns.map.nearestTo(ids, t.trainer)) or (ns.map.nearest(ids))
+end
+
+-- where to buy a recipe's pattern on trip t: its vendor of your side nearest the trip's trainer, the others, the
+-- auction house (ns.sources.pattern), kept for the render
+G.srcMemo = setmetatable({}, { __mode = "k" })
+function G.patternSource(r, t)
+  local key = t or G
+  G.srcMemo[key] = G.srcMemo[key] or {}
+  local m = G.srcMemo[key]
+  if m[r] == nil then m[r] = ns.sources.pattern(r, t and t.trainer or nil) or false end
+  return m[r] or nil
+end
+
+-- "New route without this pattern": leave its recipe out and plan again (Left out brings it back)
+function G.skipPattern(r)
+  local rt, why = ns.plans.skip(route().skill, r.spell, true)
+  if rt then ns.print(("left out %s (its pattern is a far stop); the route now uses other recipes. Shift+right-click it under \"Left out\" to bring it back."):format(r.name))
+  else ns.print("couldn't plan a new route: " .. tostring(why)) end
+  G.srcMemo = setmetatable({}, { __mode = "k" })
+  G.render()
 end
 
 local function rankName(tr) return ns.DATA.rankNames and ns.DATA.rankNames[tr.step] or ("rank " .. tr.step) end
@@ -577,8 +606,27 @@ function G.rows(rt, skillNow)
         local texts = {}
         for _, d in ipairs(destTexts) do texts[#texts + 1] = "|cffe8eaefGo " .. d .. "|r" end
         rows[#rows + 1] = { kind = "note", dest = true, npcs = { places[1].npc },
+          why = places[1].role == "pattern" and "Trip " .. k .. ": the pattern stop" or ("Trip %d: go here"):format(k),
           text = "|cffe8eaefGo to|r " .. destFull, texts = texts,
           tip = { title = ("Where trip %d goes"):format(k), lines = { destFull .. ".", ("Map: pins %s."):format(places[1].name) } } }
+      end
+      -- a pattern whose vendor is a long way from the trip's trainer: said, with a route without it
+      if open then
+        for _, x in ipairs(t.patterns or {}) do
+          local src = not ns.plans.knows(rt.skill, x.r.spell) and G.patternSource(x.r, t)
+          if src and src.far and src.vendor then
+            local where = ns.sources.place(src.vendor) or "?"
+            local name = (ns.itemInfo(x.r.item))
+            rows[#rows + 1] = { kind = "note", farStop = x.r, warn = true,
+              text = ("Far stop: %s, for %s  |cff8d94a3~%d min each way|r"):format(where, name, src.minutes),
+              texts = { ("Far stop: %s, for %s"):format(where, name), ("Far stop: %s, for 1 pattern"):format(where),
+                ("Far stop: %s, for 1 pattern"):format(ns.DATA.towns[src.vendor] or where), ("Far stop: %s"):format(ns.DATA.towns[src.vendor] or where) },
+              tip = { title = "Far stop", lines = {
+                ("%s is sold by %s, about %d min from the trip's trainer (estimate: flight paths, or a boat to another continent)."):format(name, ns.sources.npcPlace(src.vendor) or "?", src.minutes),
+                "New route without it: plans again without this recipe; trainer recipes of about the same cost take its place.",
+                "It goes under Left out; Shift+right-click it there to bring it back." } } }
+          end
+        end
       end
       if open and k == 1 and not ready then
         local bagsLeftNow = function(id) return ns.stock.have(id).bags end
@@ -627,6 +675,7 @@ function G.rows(rt, skillNow)
             local vshort = v and ns.DATA.npcs[v] and ns.DATA.npcs[v][1]
             local n, s = #toBuy, #toBuy == 1 and "" or "s"
             rows[#rows + 1] = { kind = "note", buyAll = toBuy, npcs = v and not (ns.merchant and ns.merchant.sells and ns.merchant.sells(toBuy[1].id)) and { v } or nil,
+              why = "Buy", what = ("this trip's %d item%s"):format(n, s),
               text = vn and ("|cffe8eaefAt %s:|r buy what this trip needs (%d item%s)"):format(vn, n, s)
                 or ("|cffe8eaefAt the vendor:|r buy what this trip needs (%d item%s)"):format(n, s),
               texts = { vn and ("|cffe8eaefAt %s:|r buy this trip's %d item%s"):format(vn, n, s) or nil,
@@ -668,7 +717,8 @@ function G.rows(rt, skillNow)
           local known = ns.plans.knows(rt.skill, x.r.spell)
           if not known then trained = false end
           train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, item = x.r.item, how = "vendor",
-            price = ns.prices.pattern and ns.prices.pattern(x.r), at = x.r.learn }, done = known, when = x.at <= t.from and "buy now" or ("buy now, read at " .. x.at), at = x.at }
+            price = ns.prices.pattern and ns.prices.pattern(x.r), at = x.r.learn, src = G.patternSource(x.r, t) }, done = known,
+            when = x.at <= t.from and "buy now" or ("buy now, read at " .. x.at), at = x.at }
         end
         table.sort(train, function(x, y) return x.at < y.at end)
         -- Craft: one list in skill order, top to bottom as you go: the steps with their tools, and each recipe or rank
@@ -1047,7 +1097,7 @@ function G.outRow(o, t)
   else
     row.text = ("|cffe8eaefSell|r %d %s at %s%s"):format(o.n, name, vname or "a vendor", every)
     row.texts = { ("|cffe8eaefSell|r %d %s at %s"):format(o.n, name, vname or "a vendor"), ("|cffe8eaefSell|r %d %s"):format(o.n, name) }
-    if vendor then row.npcs = { vendor } end
+    if vendor then row.npcs, row.why, row.what = { vendor }, "Sell", ("%d %s"):format(o.n, name) end
   end
   if o.every then tip.lines[#tip.lines + 1] = ("Your bags keep %d slots for them: clear them out every %d crafts."):format(t.outRoom or 0, o.every) end
   return row
@@ -1688,8 +1738,17 @@ local function makeRow(f, i)
   r.icon:SetPoint("LEFT", 18, 0)
   r.right = text(r, T.font, T.text, "RIGHT")
   r.right:SetPoint("RIGHT", -4, 0)
-  r.map = smallButton(r, "Map", function(self) if self.npcs then local id = ns.map.nearest(self.npcs); if id then ns.map.pin(id) else ns.print("no one for your side in the data.") end end end)
+  r.map = smallButton(r, "Map", function(self)
+    if not self.npcs then return end
+    local id = ns.map.nearest(self.npcs)
+    if id then ns.map.pin(id, G.pinContext(self)) else ns.print("no one for your side in the data.") end
+    G.render()
+  end)
   r.map:SetPoint("RIGHT", -2, 0)
+  -- a row's own action ("New route without it" on a far stop)
+  r.act = smallButton(r, "", function(self) if self.fn then self.fn() end end, 140)
+  r.act:SetPoint("RIGHT", -2, 0)
+  r.act:Hide()
   -- "Buy" at an open merchant that sells it: what the route still lacks, in whole packs
   r.buy = smallButton(r, "Buy", function(self)
     if self.all then G.buyAll(self.all) return end
@@ -1770,7 +1829,12 @@ local function makeRow(f, i)
       local l = row.l
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
       if l.item then pcall(GameTooltip.SetItemByID, GameTooltip, l.item) else GameTooltip:AddLine(l.r.name, 1, 1, 1) end
-      GameTooltip:AddLine(ns.options.learnLine(l), 0.8, 0.8, 0.8, true)
+      if row.srcLines then
+        for _, line in ipairs(row.srcLines) do GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+        GameTooltip:AddLine("Map: pins the vendor named first.", 0.55, 0.58, 0.64, true)
+      else
+        GameTooltip:AddLine(ns.options.learnLine(l), 0.8, 0.8, 0.8, true)
+      end
       GameTooltip:Show()
     elseif row.kind == "step" then
       local lines = ns.options.rowTooltip({ kind = "step", st = row.st }, skillOf())
@@ -1862,23 +1926,55 @@ local function withButton(r, b)
   r.right:SetPoint("RIGHT", b, "LEFT", -6, 0)
 end
 
+-- what a Map button's pin is for: "Buy" + "Pattern: Azure Silk Cloak", from this profession's guide
+function G.pinContext(b)
+  local skill = skillOf()
+  return { why = b.why, what = b.what, source = (skill and ns.profName(skill) or "Crafting") .. " guide" }
+end
+
+-- the Map button on a row, for npcs, with what it is for (why "Buy", what "100 Bleach"); while our pin is on one of
+-- them the button says Unpin and the right text "pinned"
+function G.setMap(r, npcs, why, what)
+  r.map.npcs, r.map.why, r.map.what = npcs, why, what
+  local on = ns.map.pinnedAny and ns.map.pinnedAny(npcs, what)
+  r.pinOn = on and true or false
+  r.map:SetText(on and "Unpin" or "Map")
+  r.map:SetWidth(on and 50 or 44)
+  withButton(r, r.map)
+end
+
 -- the room a row's name has: from right of the icon to left of the right text (and the Map or Buy button)
 local function nameRoom(r)
   local edge = (r:GetWidth() or 0) - 4
-  for _, b in ipairs({ r.map, r.buy }) do
+  for _, b in ipairs({ r.map, r.buy, r.act }) do
     if b:IsShown() then edge = (r:GetWidth() or 0) - 2 - (b:GetWidth() or 0) - 6 end
   end
   local rw = (r.right:GetText() or "") ~= "" and (textWidth(r.right) + 6) or 0
+  if r.pinOn then rw = rw + 50 end -- "pinned" goes in after the name is fitted
   local indent = ((r.row and r.row.kind == "item" and r.row.mode == "mail") or (r.row and r.row.icon)) and 30 or 18
   return edge - rw - (indent + 16 + 6)
 end
 
+local paintRow0
+-- while our pin is on this row's NPC: "pinned" in the right column, the button says Unpin
 local function paintRow(r, row, rt, skillNow)
+  paintRow0(r, row, rt, skillNow)
+  if r.map:IsShown() and r.pinOn then
+    local t = r.right:GetText() or ""
+    if not t:find("pinned", 1, true) then r.right:SetText((t ~= "" and (t .. "  ") or "") .. "|cff5aa9ffpinned|r") end
+  end
+end
+function paintRow0(r, row, rt, skillNow)
   r.row = row
   -- rows are reused while scrolling: the highlight is set fresh every time (the current step, or the row under the mouse)
   r.hl:SetShown(row.current or (r:IsMouseOver() and (row.kind == "item" or row.kind == "step" or row.kind == "learn")) or false)
   r.map:Hide()
-  r.map.npcs = nil
+  r.map.npcs, r.map.why, r.map.what = nil, nil, nil
+  r.pinOn = false
+  r.map:SetText("Map")
+  r.map:SetWidth(44)
+  r.act:Hide()
+  r.act.fn = nil
   r.buy:Hide()
   r.buy.id, r.buy.all = nil, nil
   r.tick:Hide()
@@ -1933,7 +2029,13 @@ local function paintRow(r, row, rt, skillNow)
       r.icon:Show()
       r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
     end
-    if row.npcs then r.map.npcs = row.npcs; withButton(r, r.map) end
+    if row.npcs then G.setMap(r, row.npcs, row.why or "Go to", row.what) end
+    if row.farStop then
+      local rec = row.farStop
+      r.act:SetText("New route without it")
+      r.act.fn = function() G.skipPattern(rec) end
+      withButton(r, r.act)
+    end
     r.name:SetText(row.text)
     r.name:SetTextColor(rgba(row.warn and T.danger or T.muted))
     -- a character to mail from: how many items are still to send, ticked when all of them are here
@@ -2016,7 +2118,7 @@ local function paintRow(r, row, rt, skillNow)
           withButton(r, r.buy)
         elseif (row.onVendor or 0) > 0 then
           local it = ns.DATA.items[row.id]
-          if it and #it[7] > 0 then r.map.npcs = it[7]; withButton(r, r.map) end
+          if it and #it[7] > 0 then G.setMap(r, it[7], "Buy", ("%d %s"):format(row.onVendor, (ns.itemInfo(row.id)))) end
         end
         local list = {}
         for _, t in ipairs(st.texts) do list[#list + 1] = label .. "  " .. t end
@@ -2054,7 +2156,7 @@ local function paintRow(r, row, rt, skillNow)
         withButton(r, r.buy)
       elseif buy and row.how == "vendor" then
         local it = ns.DATA.items[row.id]
-        if it and #it[7] > 0 then r.map.npcs = it[7]; withButton(r, r.map) end
+        if it and #it[7] > 0 then G.setMap(r, it[7], "Buy", ("%d %s"):format(row.buyN, (ns.itemInfo(row.id)))) end
       end
       local function at(k)
         local t = G.whereText(row.fetch, k)
@@ -2096,7 +2198,7 @@ local function paintRow(r, row, rt, skillNow)
           withButton(r, r.buy)
         else
           local it = ns.DATA.items[row.id]
-          if it and #it[7] > 0 then r.map.npcs = it[7]; withButton(r, r.map) end
+          if it and #it[7] > 0 then G.setMap(r, it[7], "Buy", ("%d %s"):format(row.short, (ns.itemInfo(row.id)))) end
         end
       end
       -- never under the right column: the saving shrinks to a green "make" (the tooltip says how much), then the
@@ -2121,8 +2223,30 @@ local function paintRow(r, row, rt, skillNow)
     r.icon:SetVertexColor(rgba(T.gold))
     r.right:SetText(row.done and "known" or l.how == "teacher" and "" or ns.money(l.price))
     local npcs = not row.done and not row.notYet and (l.npcs or ns.options.learnNpcs(l, rt.skill))
-    if npcs then r.map.npcs = npcs; withButton(r, r.map) end
+    if npcs then G.setMap(r, npcs, "Learn", l.r.name) end
     local who = l.npcs and l.npcs[1] and G.npcName(l.npcs[1])
+    r.map.why, r.map.what = "Learn", l.r.name
+    -- a pattern: which vendor, where, and the auction house ("Buy Pattern: Azure Silk Cloak from Brienna Starglow,
+    -- Thalanaar (Feralas)")
+    local src = l.how == "vendor" and (l.src or G.patternSource(l.r, nil))
+    if src and not row.done then
+      local name = (ns.itemInfo(l.r.item)) or l.r.name
+      local pt = ns.sources.patternText(l.r, src, name)
+      r.map:Hide()
+      r.right:ClearAllPoints()
+      r.right:SetPoint("RIGHT", -4, 0)
+      if pt.npcs and not row.notYet then G.setMap(r, pt.npcs, "Buy", name) end
+      r.right:SetText(src.vendor and ns.money(l.price) or pt.ahShort and ns.money(src.ah.price) or "")
+      local pre = row.when and row.when ~= "buy now" and ("|cff8d94a3%s:|r "):format((row.when:gsub("^buy now, ", ""))) or ""
+      local list = {}
+      for _, tx in ipairs(pt.texts) do list[#list + 1] = pre .. tx end
+      fitText(r.name, nameRoom(r), list)
+      if pt.warn then r.name:SetTextColor(rgba(T.danger)) end
+      if row.notYet then r.name:SetTextColor(rgba(T.muted)); r.icon:SetVertexColor(rgba(T.muted)) end
+      row.srcLines = pt.lines
+      r.tick:SetShown(false)
+      return
+    end
     -- in a trip: when ("now", "at 115"); the trainer is in the heading
     if row.when and row.when ~= "now" and row.when ~= "buy now" then
       -- later in the trip: "at 160: Learn Crimson Silk Pantaloons", after the crafts that get you there
@@ -2155,7 +2279,7 @@ local function paintRow(r, row, rt, skillNow)
     r.name:SetTextColor(rgba((passed or row.notYet) and T.muted or T.gold))
     if row.notYet then r.icon:SetVertexColor(rgba(T.muted)) end
     local npcs = not passed and not row.notYet and (row.npcs or ns.options.rowNpcs(row, rt.skill))
-    if npcs then r.map.npcs = npcs; withButton(r, r.map) end
+    if npcs then G.setMap(r, npcs, row.kind == "train" and "Train" or "Get", (title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))) end
     r.tick:SetShown(passed and true or false)
     r.tick:SetVertexColor(rgba(T.ok))
     return
@@ -2187,8 +2311,7 @@ local function paintRow(r, row, rt, skillNow)
     if id then
       learnAt = "learn at " .. (G.npcName(id) or "?")
       learnShort = "learn at " .. ((ns.DATA.npcs[id] or {})[1] or "?")
-      r.map.npcs = { id }
-      withButton(r, r.map)
+      G.setMap(r, { id }, "Learn", rec.name)
     end
   end
   -- a step split over two trips (the bags are full): this trip's part

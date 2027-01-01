@@ -507,7 +507,8 @@ function W.waypoint(w)
     ns.print("no known spot for this writ's customer yet.")
     return false
   end
-  return ns.map.pinAt(w.map, w.x, w.y, w.who or ("Writ: " .. W.title(w)))
+  return ns.map.pinAt(w.map, w.x, w.y, w.who or ("Writ: " .. W.title(w)),
+    { why = "Deliver", what = W.title(w), source = "Craftsman's Writs" })
 end
 
 -- a writ quest turned in or your reputation changed: the window repaints (WritsWindow.lua)

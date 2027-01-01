@@ -285,7 +285,7 @@ function V.Build(stack, opts)
           if #got > 0 and opts.print then opts.print("bought " .. table.concat(got, ", ") .. ".") end
         end)
       elseif v.npc then
-        button("Map", 56, function() ns.map.pin(v.npc) end)
+        button("Map", 56, function() ns.map.pin(v.npc, { why = "Buy", what = table.concat(names, ", "), source = ns.profName(route.skill) .. " plan" }) end)
       end
       r.tip = function() return { v.name .. (v.zone and (", " .. v.zone) or ""), "Sells: " .. table.concat(names, ", "), { "These cost", ns.money(v.total) } } end
       columns(r, 8, right)
@@ -295,7 +295,7 @@ function V.Build(stack, opts)
       r.left:SetText("At your trainer: " .. table.concat(names, ", "))
       r.cTotal:SetText(ns.money(l.total) .. (l.unknown > 0 and " + ?" or "") .. " for " .. #l.list)
       local npcs = ns.optionsLearnNpcs and ns.optionsLearnNpcs(l.list[1], route.skill)
-      if npcs then button("Map", 56, function() local id = ns.map.nearest(npcs); if id then ns.map.pin(id) end end) end
+      if npcs then button("Map", 56, function() local id = ns.map.nearest(npcs); if id then ns.map.pin(id, { why = "Learn", what = table.concat(names, ", "), source = ns.profName(route.skill) .. " plan" }) end end) end
       r.tip = function()
         local t = { ("Learn at your trainer: %s"):format(plural(#l.list, "recipe")) }
         for _, x in ipairs(l.list) do t[#t + 1] = { x.r.name .. (" (from %d)"):format(x.at or x.r.learn or 0), ns.money(x.price) } end
@@ -309,11 +309,13 @@ function V.Build(stack, opts)
       columns(r, 8, right)
     elseif l.kind == "pattern" then
       local x = l.l
-      local where = x.how == "vendor" and "from a vendor" or "at the auction house"
+      local src = x.how == "vendor" and ns.sources.pattern(x.r, nil)
+      local where = src and src.vendor and ("from " .. (ns.sources.npcPlace(src.vendor) or "a vendor"))
+        or x.how == "vendor" and "from a vendor" or "at the auction house"
       r.left:SetText(("Pattern: %s  |cff8d94a3%s|r"):format(x.r.name, where))
       r.cTotal:SetText(x.price and (ns.money(x.price) .. " each") or "|cff8d94a3no price|r")
       local npcs = ns.optionsLearnNpcs and ns.optionsLearnNpcs(x, route.skill)
-      if npcs then button("Map", 56, function() local id = ns.map.nearest(npcs); if id then ns.map.pin(id) end end) end
+      if npcs then button("Map", 56, function() local id = ns.map.nearest(npcs); if id then ns.map.pin(id, { why = "Buy", what = (x.r.item and x.r.item ~= 0 and ns.itemInfo(x.r.item)) or x.r.name, source = ns.profName(route.skill) .. " plan" }) end end) end
       columns(r, 8, right)
     elseif l.kind == "teacher" then
       r.left:SetText(("%s  |cff8d94a3from its teacher (no fee known)|r"):format(l.l.r.name))

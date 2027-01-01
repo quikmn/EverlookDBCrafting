@@ -173,7 +173,8 @@ local function newLine()
   l.text = UI.Text(l, T.fontSmall + 1, T.text)
   l.text:SetPoint("TOPLEFT", 20, -1)
   l.map = ns.widgets.SmallButton(l, "Map", function(self)
-    if self.pin then ns.map.pin(self.pin) else ns.widgets.MapTo(self.npcs) end
+    local ctx = { why = self.why, what = self.what, source = "recipe browser" }
+    if self.pin then ns.map.pin(self.pin, ctx) else ns.widgets.MapTo(self.npcs, ctx) end
   end, 46)
   l.map:SetPoint("TOPRIGHT", 0, 1)
   return l
@@ -219,6 +220,9 @@ local function line(y, x, l0, right)
   end
   l.text:SetTextColor(rgba(l0.warn and T.muted or T.text))
   l.map.npcs, l.map.pin = l0.npcs, l0.pin
+  -- what the pin is for: the line's own words ("Vendors: 15s each ...", "Trainer: ...")
+  l.map.why, l.map.what = nil, nil
+  if l0.text then l.map.why = (l0.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^([^:]+)")) end
   local mappable = l0.npcs ~= nil or l0.pin ~= nil
   l.map:SetShown(mappable)
   l.text:ClearAllPoints()

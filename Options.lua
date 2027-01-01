@@ -165,7 +165,9 @@ local function learnText(r, st)
       return name .. "from a vendor " .. ns.money(st.patternPrice) .. (ri and ri.rep and (" (" .. ri.rep[1] .. ", you have the standing)") or "")
     end
     if (r.tier[ns.side()] or 9) <= 2 then
-      return name .. "from a vendor " .. ns.money(st.patternPrice) .. ((r.tier[ns.side()] == 2) and " (limited stock)" or "")
+      local src = ns.sources and ns.sources.pattern(r, nil)
+      local who = src and src.vendor and ns.sources.npcPlace(src.vendor)
+      return name .. "from " .. (who or "a vendor") .. " " .. ns.money(st.patternPrice) .. ((r.tier[ns.side()] == 2) and " (limited stock)" or "")
     end
     return name .. "from the auction house " .. ns.money(st.patternPrice)
   end
@@ -178,7 +180,11 @@ function O.learnLine(l)
   if l.how == "trainer" then return ("At your trainer, %s."):format(ns.money(l.price)) end
   if l.how == "teacher" then return "From its teacher (no fee known)." end
   local name = patternName(l.r) or "the pattern"
-  if l.how == "vendor" then return ("Buy %s from a vendor, %s, and read it."):format(name, ns.money(l.price)) end
+  if l.how == "vendor" then
+    local src = ns.sources and ns.sources.pattern(l.r, nil)
+    local who = src and src.vendor and ns.sources.npcPlace(src.vendor)
+    return ("Buy %s from %s, %s, and read it."):format(name, who or "a vendor", ns.money(l.price))
+  end
   return ("Buy %s at the auction house, %s, and read it."):format(name, ns.money(l.price))
 end
 
@@ -664,7 +670,7 @@ app:Section("planner", "Skill-up planner", function(stack)
     buttons = { { label = "Map", width = 56, shown = function(row) return O.rowNpcs(row, O.selected()) ~= nil end,
       onClick = function(row)
         local id = ns.map.nearest(O.rowNpcs(row, O.selected()))
-        if id then ns.map.pin(id) else app:Print("no one for your side in the data.") end
+        if id then ns.map.pin(id, { why = row.kind == "step" and "Learn" or "Go to", what = row.kind == "step" and ns.plans.recipe(O.selected(), row.st.spell) and ns.plans.recipe(O.selected(), row.st.spell).name or nil, source = ns.profName(O.selected()) .. " route" }) else app:Print("no one for your side in the data.") end
       end } },
   })
   O.list = list
