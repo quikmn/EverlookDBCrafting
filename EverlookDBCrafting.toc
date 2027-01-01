@@ -21,6 +21,7 @@ Scan.lua
 Stock.lua
 Prices.lua
 Plans.lua
+Trips.lua
 Map.lua
 CraftList.lua
 Favor.lua

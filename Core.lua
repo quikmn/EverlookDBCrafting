@@ -348,12 +348,33 @@ function ns.matsOf(r)
   return r.mats, false
 end
 
+-- what a recipe makes -> that recipe's name (a shirt is named like the recipe that makes it): a name for an item the
+-- data has no row for (only materials have one) while the game hasn't loaded it
+local madeName
+local function nameFromRecipe(id)
+  if not madeName then
+    madeName = {}
+    for skill in pairs(ns.DATA and ns.DATA.profs or {}) do
+      for _, r in ipairs(ns.recipes(skill) or {}) do
+        if r.creates and r.creates ~= 0 and not madeName[r.creates] then madeName[r.creates] = r.name end
+      end
+    end
+  end
+  return madeName[id]
+end
+
+-- name, icon, quality of an item: the data, else the game, else the recipe that makes it; never a bare id when any
+-- of them knows it (a name the game hasn't loaded yet is asked for: GET_ITEM_INFO_RECEIVED redraws the guide)
 function ns.itemInfo(id)
   local it = ns.DATA and ns.DATA.items[id]
   local name = it and it[1]
   if not name then
     local n = try(C_Item and C_Item.GetItemNameByID, id) or try(GetItemInfo, id)
     name = plain(n)
+    if not name then
+      if C_Item and C_Item.RequestLoadItemDataByID then try(C_Item.RequestLoadItemDataByID, id) end
+      name = nameFromRecipe(id)
+    end
   end
   local icon = it and it[3] ~= 0 and it[3] or plain(try(C_Item and C_Item.GetItemIconByID, id)) or 134400
   return name or ("item " .. id), icon, it and it[2] or 1

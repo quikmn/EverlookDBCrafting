@@ -16,6 +16,12 @@
 -- The skill-up chance is the classic one: orange always, yellow to green (gray - skill) / (gray - yellow), gray never.
 -- One-time costs (a pattern, a trainer fee) are then weighed by trying the route without each such recipe and keeping
 -- whichever is cheaper, as long as it has no more yellow or green points.
+-- Crafts the route must make anyway (a material of a later step it makes rather than buys: Bolts of Silk Cloth for
+-- the silk shirts) are skill-ups too: their cost is already in the steps that use them, so while one is still owed
+-- it costs nothing in the rule above and wins at every skill where it gives a point by colour (orange, then yellow;
+-- green only by rule 1). So they are made as soon as they are learnable, and paid-for crafts fill only the points
+-- they leave. How many are owed (P.demand) depends on the route, so the route is made again until it stays the same.
+-- A cooldown recipe (Mooncloth) is never one; what you own of the material is used first.
 local _, ns = ...
 ns = ns or {}
 
@@ -142,11 +148,26 @@ end
 
 -- The site's buildGuide: steps, the skill the route stalls at (nil: it reaches `to`), and how many points of each
 -- colour it has ({ orange, yellow, green }).
-function P.guide(usable, costOf, from, to, worthOf)
+-- need ({ [recipe] = crafts }, optional): crafts the route makes anyway (P.demand). Until they are used up they cost
+-- nothing, so they win wherever they give a point; a step of them has st.sunk (those crafts) and st.need.
+function P.guide(usable, costOf, from, to, worthOf, need)
   local points, prev, stall = {}, nil, nil
   local count = { orange = 0, yellow = 0, green = 0 }
+  local owed = {}
+  if need then for r, n in pairs(need) do owed[r] = n end end
+  local pickCost = need and function(r) if (owed[r] or 0) > EPS then return 0 end return costOf(r) end or costOf
   for s = from, to - 1 do
-    local best, color, c = P.pickAt(usable, s, costOf, worthOf, prev)
+    -- an owed craft that is orange or yellow here comes before anything paid for (a free filler included: the owed
+    -- one's points are lost once it turns gray); green ones only by rule 1, below
+    local best, color, c
+    if need then
+      local mine = {}
+      for _, r in ipairs(usable) do
+        if (owed[r] or 0) > EPS and P.chance(r, s) > 0 and P.colorAt(r, s) ~= "green" then mine[#mine + 1] = r end
+      end
+      if #mine > 0 then best, color, c = P.pickAt(mine, s, costOf, worthOf, prev) end
+    end
+    if not best then best, color, c = P.pickAt(usable, s, pickCost, worthOf, prev) end
     local early = false
     if not best then
       for _, r in ipairs(usable) do
@@ -158,7 +179,12 @@ function P.guide(usable, costOf, from, to, worthOf)
       if best then color, c = P.colorAt(best, s), 1 end
     end
     if not best then stall = s break end
-    points[#points + 1] = { s = s, r = best, chance = c, early = early, color = color }
+    local sunk = 0
+    if not early and (owed[best] or 0) > EPS then
+      sunk = math.min(1 / c, owed[best])
+      owed[best] = owed[best] - 1 / c
+    end
+    points[#points + 1] = { s = s, r = best, chance = c, early = early, color = color, sunk = sunk }
     count[color] = count[color] + 1
     prev = best
   end
@@ -171,16 +197,67 @@ function P.guide(usable, costOf, from, to, worthOf)
       last.var = last.var + (1 - pt.chance) / (pt.chance * pt.chance)
       last.early = last.early or pt.early
       last.green = last.green or pt.color == "green"
+      last.sunk = last.sunk + pt.sunk
     else
       steps[#steps + 1] = { from = pt.s, to = pt.s, r = pt.r, crafts = 1 / pt.chance,
-        var = (1 - pt.chance) / (pt.chance * pt.chance), early = pt.early, green = pt.color == "green" }
+        var = (1 - pt.chance) / (pt.chance * pt.chance), early = pt.early, green = pt.color == "green", sunk = pt.sunk }
     end
   end
   for _, st in ipairs(steps) do
+    st.need = st.sunk > 0 or nil
     st.n = math.ceil(st.crafts - 1e-6)
+    -- crafts owed anyway (whole ones) are already paid for in the steps that use what they make
+    st.owed = math.min(st.n, math.ceil(st.sunk - 1e-6))
     st.n90 = math.max(st.n, math.ceil(st.crafts + P.Z90 * math.sqrt(st.var) - 1e-6))
   end
   return steps, stall, count
+end
+
+-- The crafts a route must make anyway (the site's demandOf): { [recipe] = crafts } for every material of its steps
+-- that is made rather than bought (cost(id).via), and for what those are made of. What a step of the recipe itself
+-- already counts as owed (st.owed) is not counted again; what you own of a material (owned) is used first.
+P.NEED_ROUNDS = 6
+function P.demand(steps, cost, matsOf, owned)
+  local need, left = {}, {}
+  local function take(id, n, guard)
+    local via = cost(id).via
+    if not via or via.skip == "cooldown" or guard >= 12 then return end
+    if owned and (owned[id] or 0) > 0 then
+      if left[id] == nil then left[id] = owned[id] end
+      local use = math.min(n, left[id])
+      left[id], n = left[id] - use, n - use
+      if n <= EPS then return end
+    end
+    local crafts = math.ceil(n / via.yield - 1e-6)
+    need[via] = (need[via] or 0) + crafts
+    for _, m in ipairs(matsOf(via)) do take(m[1], crafts * m[2], guard + 1) end
+  end
+  for _, st in ipairs(steps) do
+    local k = st.n - (st.owed or 0)
+    if k > EPS then
+      for _, m in ipairs(matsOf(st.r)) do take(m[1], k * m[2], 0) end
+    end
+  end
+  return need
+end
+
+local function sameNeed(a, b)
+  for r, n in pairs(a) do if (b[r] or 0) ~= n then return false end end
+  for r, n in pairs(b) do if (a[r] or 0) ~= n then return false end end
+  return true
+end
+
+-- P.guide with the crafts it owes: made, their demand worked out, made again until the demand stays the same
+function P.guideWithNeeds(usable, costOf, from, to, worthOf, cost, matsOf, owned)
+  local need = {}
+  local steps, stall, count = P.guide(usable, costOf, from, to, worthOf)
+  for _ = 1, P.NEED_ROUNDS do
+    local next = P.demand(steps, cost, matsOf, owned)
+    if sameNeed(next, need) then break end
+    need = next
+    steps, stall, count = P.guide(usable, costOf, from, to, worthOf, need)
+  end
+  return steps, stall, count, need
 end
 
 -- The expected crafts and their variance from skill a to b with recipe r (each skill point a geometric draw).
@@ -274,18 +351,23 @@ local function route(recipes, o, excluded, base)
   for _, r in ipairs(pool) do
     if not excluded[r] and (r.skip == nil or r.skip == "") and costOf(r) < INF then usable[#usable + 1] = r end
   end
-  local steps, stall, points = P.guide(usable, costOf, o.from, o.to, o.worth)
+  local steps, stall, points, need = P.guideWithNeeds(usable, costOf, o.from, o.to, o.worth, cost, matsOf, o.owned)
   local total, gross, seen = 0, 0, {}
   for _, st in ipairs(steps) do
     st.each, st.est = rcost[st.r], est[st.r]
-    gross = gross + st.n * rcost[st.r]
+    local paid = st.n - st.owed
+    gross = gross + paid * rcost[st.r]
     st.back = o.back and o.back(st.r) or nil
-    total = total + st.n * net[st.r]
+    total = total + paid * net[st.r]
     if not seen[st.r] then
       seen[st.r] = true
       st.once, st.onceUnknown = once[st.r], onceUnknown[st.r]
       total = total + (once[st.r] or 0)
     end
+  end
+  -- a recipe made only for a material (no step of its own) is learned all the same
+  for _, r in ipairs(pool) do
+    if need[r] and not seen[r] then total = total + (once[r] or 0) end
   end
   return { steps = steps, stall = stall, total = total, gross = gross, cost = cost, once = once, pool = pool, points = points }
 end

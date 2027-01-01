@@ -182,7 +182,7 @@ function Pl.calculate(skill, to, from)
       crafts = st.crafts, var = st.var, extra = st.extra,
       each = st.each, est = st.est or nil, early = st.early or nil, patternPrice = st.patternPrice, fee = st.fee,
       known = known[st.r.spell] or nil, again = st.again or nil, rep = st.rep or nil, green = st.green or nil,
-      back = st.back and st.back > 0 and st.back or nil }
+      back = st.back and st.back > 0 and st.back or nil, need = st.need or nil }
     backSum = backSum + (st.back or 0) * st.n
     if st.r.creates and st.r.creates ~= 0 then
       local p = ns.prices.ah(st.r.creates)
@@ -200,6 +200,17 @@ function Pl.calculate(skill, to, from)
   end
   for _, x in ipairs(res.shop.raw) do out.raw[#out.raw + 1] = { id = x.id, n = x.n, price = x.price } end
   for _, x in ipairs(res.shop.crafted) do out.crafted[#out.crafted + 1] = { id = x.id, n = x.n, crafts = x.crafts, spell = x.via.spell } end
+  -- a material the steps make themselves (bolts made while they still give points): made too, not bought, when more
+  -- is needed than those steps made (Pl.makerOf)
+  local listed = {}
+  for _, c in ipairs(out.crafted) do listed[c.id] = true end
+  for _, st in ipairs(res.steps) do
+    local id = st.need and st.r.creates
+    if id and id ~= 0 and not listed[id] then
+      listed[id] = true
+      out.crafted[#out.crafted + 1] = { id = id, n = 0, crafts = 0, spell = st.r.spell }
+    end
+  end
   stash(skill) -- the route this replaces: Undo brings it back, with its marks
   EverlookCraftChar.routes[skill] = out
   EverlookCraftChar.lastSkill = skill

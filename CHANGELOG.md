@@ -1,5 +1,13 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up routes: the bolts (and other materials) later steps need are now steps of their own, made as soon as you can learn them and while they still give points: orange first, then yellow ("112-115 Bolt of Silk Cloth, you need them for later"). Their points count, so fewer paid-for crafts fill the route; before, they were only a "Make" row and their skill-ups were lost once they turned gray. The Make row keeps only what is made after that. Start over to get the new route.
+- Skill-up guide: the route comes in trips, one load of your bags each. The current trip in full: what to bring (from your bags, bank, mailbox and alts, the rest to buy, with Buy at an open vendor for the whole trip), what to make first (bolts take a quarter of the room), what to learn and from whom (one trainer for the trip: "Georgio Bolero, Stormwind City"; now, or at the skill it can first be learned), the steps, and what to sell or bank after. Later trips are one line each. The trips follow your free bag slots (2 kept spare; special bags like herb pouches don't count) and update when your bags change or you press Refresh. The whole route's shopping list is folded at the bottom.
+- Skill-up guide: a Prep section comes first, for the whole route: mail from your alts ("Mail from Mirelle: Silk Cloth 30"), one auction house list (Add to shopping list sends it to EverlookDB Auctions) and the bolts to make now because they give no skill-ups any more. It all goes to your mailbox and bank; vendor goods are bought on each trip. "Prep done" once everything is on this character; until then the trips are one line each (click to see the first) and the current step says "Prep first". Each trip then starts by loading its part from the bank and mailbox.
+- Skill-up guide: crafted items no longer show as "item 7046" before the game has loaded them: the recipe's name stands in, and the guide redraws when the name arrives.
+- Skill-up guide: a step whose recipe you don't know yet has a Map button to its trainer or vendor, and says "learn at ..." when there is room.
+
 ## v0.23.2 (2027-01-01)
 
 - Skill-up guide: a Refresh button in the title bar (next to the planner cog) counts your bags again at once and updates have / need, the errands and the costs. The route stays; Start over plans a new one. The guide still updates by itself 2 seconds after your bags change.

@@ -90,6 +90,31 @@ function St.readBags()
   if ns.onStock then ns.onStock() end
 end
 
+-- Free bag slots now (backpack, bags, reagent bag), from the game; nil when the game can't tell
+function St.freeSlots()
+  local get = C_Container and C_Container.GetContainerNumFreeSlots or rawget(_G, "GetContainerNumFreeSlots")
+  if not get then return nil end
+  local free, any = 0, false
+  for _, bag in ipairs(BAGS) do
+    -- a bag for one kind of thing (a herb pouch, a soul bag: family ~= 0) holds no cloth; the reagent bag holds materials
+    local n, family = try(get, bag)
+    n, family = plain(n), plain(family)
+    if type(n) == "number" and (bag == 5 or not family or family == 0) then free, any = free + n, true end
+  end
+  return any and free or nil
+end
+
+-- How many of an item go in one bag slot: the game's stack size; before it has loaded the item, 20 for a material
+-- (cloth, thread, dye), 10 for a good that trades (a bolt), 1 for anything else a recipe makes (a shirt)
+function St.stackSize(id)
+  local n = C_Item and C_Item.GetItemMaxStackSizeByID and plain(try(C_Item.GetItemMaxStackSizeByID, id))
+  if not n and GetItemInfo then n = plain(select(8, try(GetItemInfo, id))) end
+  if type(n) == "number" and n > 0 then return n end
+  local m = ns.DATA and ns.DATA.made and ns.DATA.made[id]
+  if m then return m[2] == 1 and 10 or 1 end
+  return 20
+end
+
 function St.readBank()
   if St.shared() then return end
   local me = ns.me()

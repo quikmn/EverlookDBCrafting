@@ -271,6 +271,8 @@ function O.rowDetail(row, skill)
   end
   -- a green step: only when nothing orange or yellow exists at that skill, and it says so
   local green = st.green and "  \194\183  |cff40c040green: nothing orange or yellow here, many crafts per point|r" or ""
+  -- crafts the route makes anyway, for later steps: their skill-ups come free
+  if st.need then green = green .. "  \194\183  |cff8d94a3you need them for later: made now, while they still give points|r" end
   return ("%s%d\226\128\147%d|r  \194\183  %s  \194\183  %s  \194\183  %s%s%s"):format(col, st.from, st.to, crafts, each,
     r and learnText(r, st) or "", tools, green)
 end

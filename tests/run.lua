@@ -504,6 +504,276 @@ step("parity with everlookdb.com's route: the same recipes, step by step (Tailor
     eq(table.concat(mine, " "), table.concat(theirs, " "), ns.profName(skill) .. " route")
     eq(res.stall, PARITY[skill .. ":stall"], ns.profName(skill) .. " stall")
   end
+  -- a part of a route: Tailoring 105-230, where the bolts the later steps need are steps of their own
+  local site = PARITY["197@105-230"]
+  check(site, "no site route for Tailoring 105-230")
+  local res = P.plan(ns.recipes(197), { from = 105, to = 230, side = "a", known = {}, oneTime = false,
+    price = function(id) local it = ns.DATA.items[id]; return it and it[5] or nil end,
+    estimate = function() return 3 end })
+  local mine, theirs = {}, {}
+  for _, st in ipairs(res.steps) do mine[#mine + 1] = st.from .. "-" .. st.to .. ":" .. st.r.spell .. "x" .. st.n end
+  for _, st in ipairs(site) do theirs[#theirs + 1] = st[1] .. "-" .. st[2] .. ":" .. st[3] .. "x" .. st[4] end
+  eq(table.concat(mine, " "), table.concat(theirs, " "), "Tailoring 105-230 route")
+end)
+
+step("crafts the route makes anyway (bolts for later steps) are skill-up steps, made while they still give points", function()
+  local rs = ns.recipes(197)
+  local by = {}
+  for _, r in ipairs(rs) do by[r.name] = r end
+  -- auction prices: cloth, and ready-made bolts dear enough that the route makes its own
+  local AH = { [2589] = 30, [2592] = 60, [4306] = 150, [4338] = 150, [14047] = 300,
+    [2996] = 60, [2997] = 150, [4305] = 1200, [4339] = 1500, [14048] = 3000 }
+  local function price(id) if AH[id] then return AH[id] end local it = ns.DATA.items[id]; return it and (it[4] or it[5] * 100) or nil end
+  -- what a vendor pays for the crafts: it makes cheap filler look free, the case the player met
+  local function back(r) local m = r.creates and ns.DATA.made[r.creates]; return (m and m[1] or 0) * r.yield end
+  local o = { from = 105, to = 230, side = "a", known = {}, price = price, back = back, hassle = true, patternPrice = ns.prices.pattern }
+  local keep = P.NEED_ROUNDS
+  P.NEED_ROUNDS = 0
+  local old = P.plan(rs, o)
+  P.NEED_ROUNDS = keep
+  local new = P.plan(rs, o)
+  local bolts = { [by["Bolt of Silk Cloth"]] = true, [by["Bolt of Mageweave"]] = true, [by["Bolt of Runecloth"]] = true }
+  local function filler(res)
+    local n = 0
+    for _, st in ipairs(res.steps) do if not bolts[st.r] then n = n + st.n end end
+    return n
+  end
+  local function stepOf(res, name)
+    for _, st in ipairs(res.steps) do if st.r.name == name then return st end end
+  end
+  -- before: no Bolt of Mageweave step though 100+ are made for the vests; the silk bolts' points were not counted as owed
+  check(not stepOf(old, "Bolt of Mageweave"), "the old route already had a Bolt of Mageweave step")
+  for _, name in ipairs({ "Bolt of Silk Cloth", "Bolt of Mageweave", "Bolt of Runecloth" }) do
+    local st = stepOf(new, name)
+    check(st and st.need and st.sunk > 0, name .. " is a step the route owes")
+    eq(st.from, math.max(105, by[name].learn), name .. " starts as soon as it is learnable")
+    check(st.to < by[name].gray, name .. " stops before gray")
+  end
+  eq(stepOf(new, "Bolt of Mageweave").to + 1, 147, "Bolt of Mageweave until it turns green (147)")
+  check(filler(new) < filler(old), ("fewer filler crafts: %d, was %d"):format(filler(new), filler(old)))
+  check(new.totals.total <= old.totals.total, ("no dearer: %d, was %d"):format(new.totals.total, old.totals.total))
+  -- the Make rows keep only what is made while gray
+  local made = {}
+  for _, c in ipairs(new.shop.crafted) do made[c.id] = c.n end
+  local before = {}
+  for _, c in ipairs(old.shop.crafted) do before[c.id] = c.n end
+  check(made[4339] < before[4339], "the Mageweave bolts made in the step are off the Make row")
+  print(("         105-230: filler %d -> %d crafts, total %d -> %d copper"):format(filler(old), filler(new), old.totals.total, new.totals.total))
+end)
+
+step("trips: Tailoring 105-230 in loads that fit 40 free slots, one trainer each, nothing needed that wasn't brought", function()
+  local G, St, Tr = ns.guide, ns.stock, ns.trips
+  local me = ns.me()
+  local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 40 end
+  local rt = ns.plans.calculate(197, 230, 105)
+  check(rt, "no route")
+  local trips = G.trips(rt, 105)
+  check(#trips >= 2, "one trip for 125 points")
+  eq(trips.free, 40, "the free slots")
+  local ranks = ns.DATA.ranks[197]
+  local held = {} -- what you carry or banked, trip to trip
+  local lines = {}
+  for k, t in ipairs(trips) do
+    check(t.slots <= 40 - Tr.SPARE, ("trip %d carries %d slots"):format(k, t.slots))
+    if k > 1 then eq(t.from, trips[k - 1].to, "trip " .. k .. " starts where the last ended") end
+    -- one trainer per trip: every recipe and rank from it, each learned once the skill allows, before the step needs it
+    local first = {}
+    for _, c in ipairs(t.steps) do first[c.r.spell] = first[c.r.spell] or c.from end
+    for _, x in ipairs(t.learn) do
+      local r = x.r
+      check(x.at >= r.learn and x.at >= t.from and x.at <= first[r.spell], ("trip %d learns %s at %d (taught from %d, crafted from %d)"):format(k, r.name, x.at, r.learn, first[r.spell]))
+      local list = ranks[Tr.rankFor(ranks, r.learn)][5]
+      local ok = false
+      for _, id in ipairs(list) do if id == t.trainer then ok = true end end
+      check(ok, ("trip %d: %s isn't taught by its trainer"):format(k, r.name))
+    end
+    for _, x in ipairs(t.ranks) do
+      check(x.at >= x.tr.at and x.at <= x.tr.cap, ("trip %d trains a rank at %d (from %d, needed at %d)"):format(k, x.at, x.tr.at, x.tr.cap))
+      local ok = false
+      for _, id in ipairs(ranks[x.tr.step][5]) do if id == t.trainer then ok = true end end
+      check(ok, ("trip %d: its trainer doesn't teach the rank"):format(k))
+    end
+    -- nothing is needed that wasn't brought (or made first, or made on the way, or banked by an earlier trip)
+    local inv = {}
+    for id, n in pairs(held) do inv[id] = n end
+    for _, b in ipairs(t.bring) do inv[b.id] = (inv[b.id] or 0) + b.n end
+    for _, m in ipairs(t.make) do
+      for _, mm in ipairs(ns.matsOf(m.r)) do inv[mm[1]] = (inv[mm[1]] or 0) - m.crafts * mm[2] end
+      inv[m.id] = (inv[m.id] or 0) + m.n
+    end
+    for _, c in ipairs(t.steps) do
+      for _, m in ipairs(ns.matsOf(c.r)) do
+        inv[m[1]] = (inv[m[1]] or 0) - c.n * m[2]
+        check(inv[m[1]] >= 0, ("trip %d, %s: %d %s short"):format(k, c.r.name, -inv[m[1]], (ns.itemInfo(m[1]))))
+      end
+      if c.r.creates and c.r.creates ~= 0 then inv[c.r.creates] = (inv[c.r.creates] or 0) + c.n * c.r.yield end
+    end
+    held = {}
+    for _, x in ipairs(t.keep) do held[x.id] = x.n end
+    lines[#lines + 1] = Tr.summary(t, function(id) return (ns.itemInfo(id)) end, G.npcName, function(tr) return ns.DATA.rankNames[tr.step] end)
+      .. (" [%d slots, %s]"):format(t.slots, tostring(t.why))
+    if os.getenv("TRIPS_DEBUG") then
+      for _, b in ipairs(t.bring) do lines[#lines + 1] = ("    bring %s %d: bags %d bank %d mail %d alts %d buy %d"):format((ns.itemInfo(b.id)), b.n, b.bags, b.bank, b.mail, #b.alts, b.buy) end
+      for _, m in ipairs(t.make) do lines[#lines + 1] = ("    make %s %d"):format((ns.itemInfo(m.id)), m.n) end
+      for _, c in ipairs(t.steps) do lines[#lines + 1] = ("    craft %s x%d %d-%d"):format(c.r.name, c.n, c.from, c.to) end
+      for _, x in ipairs(t.keep) do lines[#lines + 1] = ("    keep %s %d"):format((ns.itemInfo(x.id)), x.n) end
+      for _, x in ipairs(t.sell) do lines[#lines + 1] = ("    sell %s %d"):format((ns.itemInfo(x.id)), x.n) end
+    end
+  end
+  print("         " .. table.concat(lines, "\n         "))
+  -- the guide shows the first trip in full (the prep not done yet: after a click), the rest one line each
+  G.tripsOpen = true
+  local rows = G.rows(rt, 105)
+  G.tripsOpen = nil
+  local later = 0
+  for _, r in ipairs(rows) do if r.kind == "note" and r.trip then later = later + 1 end end
+  eq(later, #trips - 1, "one line per later trip")
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+end)
+
+step("prep: alts' materials mailed over and the AH part bought for the whole route, gray bolts made now; then the trips need neither", function()
+  local G, St, Tr = ns.guide, ns.stock, ns.trips
+  local me = ns.me()
+  local keepBags, keepBank, keepFree, keepApi, keepUse = me.bags, me.bank, St.freeSlots, EverlookDBAuctionsAPI, ns.settings().useAuctions
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 40 end
+  -- auction prices: cloth cheap, ready-made bolts dear (so the route makes its own)
+  local AH = { [4306] = 150, [4338] = 150, [14047] = 300, [4305] = 1200, [4339] = 1500, [14048] = 3000 }
+  EverlookDBAuctionsAPI = { version = 1, price = function(id) if AH[id] then return AH[id], 600, 100 end end }
+  ns.settings().useAuctions = true
+  EverlookCraftDB.chars["Player-1-Mirelle"] = { name = "Mirelle", realm = "Mock Realm", side = "a", profs = {}, bags = { [4306] = 30 }, bank = {} }
+  local how = function(id) local _, h = ns.prices.unit(id) return h end
+  local rt = ns.plans.calculate(197, 230, 126)
+  check(rt, "no route")
+  local trips = G.trips(rt, 126)
+  local prep = Tr.prep(trips, 126, how)
+  -- Mirelle's silk is mailed over
+  local mailed = 0
+  for _, a in ipairs(prep.mail) do
+    if a.c.name == "Mirelle" then for _, x in ipairs(a.items) do if x.id == 4306 then mailed = x.n end end end
+  end
+  eq(mailed, 30, "Silk Cloth from Mirelle")
+  -- the AH part, never a vendor good
+  local cloth = false
+  for _, x in ipairs(prep.buy) do
+    check(how(x.id) ~= "vendor", (ns.itemInfo(x.id)) .. " (a vendor good) bought in the prep")
+    if x.id == 4306 then cloth = true end
+  end
+  check(cloth, "Silk Cloth not on the prep's AH list")
+  -- Bolts of Silk Cloth are gray at 126: made in the prep; Bolts of Mageweave still give points (140-147): on their trip
+  local silk, mage = false, false
+  for _, m in ipairs(prep.make) do
+    if m.id == 4305 then silk = true end
+    if m.id == 4339 then mage = true end
+  end
+  check(silk, "gray Bolts of Silk Cloth not made in the prep")
+  check(not mage, "Bolts of Mageweave made in the prep, though they still give points")
+  local owedStep = false
+  for _, st in ipairs(rt.steps) do if st.spell == 3865 and st.need then owedStep = true end end
+  check(owedStep, "the Bolt of Mageweave step the route owes")
+  -- the prep done: all of it in the bank (the silk made into bolts), Mirelle's mailed over
+  for _, a in ipairs(prep.mail) do for _, x in ipairs(a.items) do me.bank[x.id] = (me.bank[x.id] or 0) + x.n end end
+  EverlookCraftDB.chars["Player-1-Mirelle"].bags = {}
+  for _, x in ipairs(prep.buy) do me.bank[x.id] = (me.bank[x.id] or 0) + x.n end
+  for _, m in ipairs(prep.make) do
+    for _, mm in ipairs(ns.matsOf(m.r)) do me.bank[mm[1]] = (me.bank[mm[1]] or 0) - m.crafts * mm[2] end
+    me.bank[m.id] = (me.bank[m.id] or 0) + m.n
+  end
+  local after = G.trips(rt, 126)
+  eq(Tr.prep(after, 126, how).left, 0, "the prep is done")
+  for k, t in ipairs(after) do
+    for _, b in ipairs(t.bring) do
+      eq(#b.alts, 0, ("trip %d: %s from an alt"):format(k, (ns.itemInfo(b.id))))
+      check(b.buy == 0 or how(b.id) == "vendor", ("trip %d: %d %s at the AH"):format(k, b.buy, (ns.itemInfo(b.id))))
+    end
+  end
+  -- the guide: prep done, the first trip in full
+  local heads = {}
+  for _, r in ipairs(G.rows(rt, 126)) do if r.kind == "head" then heads[#heads + 1] = r.text end end
+  check(table.concat(heads, "|"):find("^Prep: gather it on [^|]+|Trip 1 of"), "heads: " .. table.concat(heads, "|"))
+  EverlookCraftDB.chars["Player-1-Mirelle"] = nil
+  me.bags, me.bank, St.freeSlots, EverlookDBAuctionsAPI = keepBags, keepBank, keepFree, keepApi
+  ns.settings().useAuctions = keepUse
+  EverlookCraftChar.routes[197] = nil
+end)
+
+step("trips: an Alliance recipe Darnassus doesn't teach sends you to Stormwind, for it and the rank in one visit", function()
+  local rs = ns.recipes(197)
+  local red
+  for _, r in ipairs(rs) do if r.name == "Red Swashbuckler's Shirt" then red = r end end
+  check(red and red.trained and red.learn == 140, "Red Swashbuckler's Shirt: a trainer recipe from 140")
+  local ranks = ns.DATA.ranks[197]
+  local rt = { skill = 197, side = "a", from = 140, to = 160, tools = {},
+    steps = { { spell = red.spell, from = 140, to = 150, n = 10, n90 = 10 }, { spell = red.spell, from = 150, to = 160, n = 12, n90 = 14 } },
+    trainings = ns.planner.trainings(ranks, 140, 160, 150) }
+  local trips = ns.trips.build(rt, {
+    skillNow = 140, free = 80, stack = function() return 20 end, recipe = function() return red end,
+    knows = function() return false end, matsOf = ns.matsOf, makerOf = function() return nil end,
+    have = function() return { bags = 0, bank = 0, mail = 0, byChar = {} } end,
+    crafts = function(st) return st.n end, chance = ns.planner.chance, ranks = ranks, side = "a",
+    usable = function(id) local n = ns.DATA.npcs[id] return n and ns.map.usable(n[2], "a") end,
+    nearest = function(ids) return ids[1] end,
+  })
+  eq(#trips, 1, "one trip: the rank and the recipe are both there at 140")
+  local t = trips[1]
+  eq(#t.learn, 1, "the recipe to learn")
+  eq(#t.ranks, 1, "the rank to train")
+  eq(ns.DATA.rankNames[t.ranks[1].tr.step], "Expert", "Expert before 150")
+  eq(t.learn[1].at, 140, "the recipe now")
+  eq(t.ranks[1].at, 140, "the rank now, in the same visit")
+  local n = ns.DATA.npcs[t.trainer]
+  eq(n[1], "Georgio Bolero", "the trainer")
+  eq(ns.DATA.zones[n[3]][1], "Stormwind City", "in Stormwind")
+  for _, id in ipairs(t.trainers) do
+    local x = ns.DATA.npcs[id]
+    check(x[2] ~= "h", "a Horde trainer offered: " .. x[1])
+    check(ns.DATA.zones[x[3]][1] ~= "Darnassus", "a Darnassus trainer offered: " .. x[1])
+  end
+  -- on the step row: "learn at Georgio Bolero, Stormwind City", with the Map button
+
+  rt.key, rt.at = ns.plans.keyOf(ns.settings()), time()
+  EverlookCraftChar.routes[197], EverlookCraftChar.done[197] = rt, {}
+  local G = ns.guide
+  G.tripsOpen = true
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
+  G.tripsOpen = nil
+  local said, map, train
+  for i, v in ipairs(G.view) do
+    local r = EverlookCraftGuide.rows[i]
+    if v.kind == "step" and not said then
+      said = r.name:GetText() or ""
+      map = r.map:IsShown() and r.map.npcs and r.map.npcs[1]
+    end
+    if v.kind == "head" and v.text == "Train" then train = v.right end
+  end
+  check(said and said:find("learn at Georgio Bolero, Stormwind City", 1, true), "step row: " .. tostring(said))
+  eq(map and ns.DATA.npcs[map][1], "Georgio Bolero", "the Map button")
+  eq(train, "Georgio Bolero, Stormwind City", "the Train heading names the trainer")
+  ns.settings().guideRows = nil
+  EverlookCraftChar.routes[197] = nil
+  EverlookCraftGuide:Hide()
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("crafts owed: what you own of the material is used first, and a cooldown recipe is never one", function()
+  local rs = ns.recipes(197)
+  local AH = { [4306] = 150, [4338] = 150, [14047] = 300, [4305] = 1200, [4339] = 1500, [14048] = 3000 }
+  local function price(id) if AH[id] then return AH[id] end local it = ns.DATA.items[id]; return it and (it[4] or it[5] * 100) or nil end
+  local base = { from = 140, to = 200, side = "a", known = {}, price = price, hassle = true, patternPrice = ns.prices.pattern, oneTime = false }
+  local function boltStep(res)
+    for _, st in ipairs(res.steps) do if st.r.name == "Bolt of Mageweave" and st.need then return st end end
+  end
+  check(boltStep(P.plan(rs, base)), "owed Bolt of Mageweave step")
+  -- with every bolt the route needs in the bank, none is owed: no bolt step for it
+  local owned = setmetatable({ owned = { [4339] = 1000 } }, { __index = base })
+  check(not boltStep(P.plan(rs, owned)), "bolts you own still made")
+  -- demand never lists a cooldown recipe
+  local cd = { skip = "cooldown", yield = 1, mats = { { 1, 1 } } }
+  local need = P.demand({ { r = { mats = { { 99, 2 } } }, n = 3 } }, function(id) return id == 99 and { via = cd } or {} end,
+    function(r) return r.mats end)
+  eq(next(need), nil, "a cooldown recipe owed")
 end)
 
 -- the profession window
@@ -826,10 +1096,13 @@ step("the planner page and the guide window build and show a route", function()
   eq(ns.options.selected(), 197, "profession from the command")
   ns.guide.open(197)
   check(EverlookCraftGuide and EverlookCraftGuide:IsShown(), "guide not shown")
+  ns.guide.tripsOpen = true -- the first trip in full, though the prep isn't done
   local rows = ns.guide.rows(ns.plans.saved(197), 120)
   local heads = {}
   for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
-  eq(table.concat(heads, "|"), "Shopping list|In your bags|Steps", "sections")
+  local joined = table.concat(heads, "|")
+  check(joined:find("^Prep: gather it on [^|]+|Trip 1 of %d+, %d+%-%d+: load|") and joined:find("|Craft|Then|", 1, true)
+    and joined:find("|%+ Shopping list, whole route$"), "sections: " .. joined)
   -- right-click marks the first step done
   EverlookCraftChar.done[197] = { [1] = true }
   local i = ns.plans.currentStep(ns.plans.saved(197), 120)
@@ -850,7 +1123,7 @@ step("the planner page and the guide window build and show a route", function()
   ns.settings().guideRows = 6
   local all = G.rows(ns.plans.saved(197), ns.plans.skillNow(197))
   local bagsAt
-  for j, r in ipairs(all) do if r.text == "In your bags" then bagsAt = j end end
+  for j, r in ipairs(all) do if r.text == "Craft" then bagsAt = j end end
   G.offset = bagsAt -- the row after the heading is the first one scrolled to
   G.render()
   if #all > 6 then
@@ -945,6 +1218,7 @@ step("camp features: a step crafted next to a Fermenter gets a row before it and
   check(dye and dye.tools and dye.tools[1] == -279970, "Viridian Dye needs the Fermenter")
   -- a route saved before the data had camp features: no camp tool in it
   local rt = { skill = 171, from = 200, to = 230, steps = { { spell = 1249632, from = 215, to = 230, n = 12, n90 = 14 } }, trainings = {}, tools = {} }
+  ns.guide.tripsOpen = true
   local rows = ns.guide.rows(rt, 215)
   local camp, at, stepAt
   for j, r in ipairs(rows) do
@@ -1012,24 +1286,26 @@ step("the guide says where the rest is: bank, mail, alts by name (+N more), in t
   -- in the real guide: a material in the bank and on an alt says so on its row and in the errands
   local rt = ns.plans.calculate(197, 200, 120)
   local e
-  for _, x in ipairs(ns.plans.shopping(rt, 120).items) do if not x.make and x.need >= 6 then e = x break end end
+  for _, x in ipairs(G.trips(rt, 120)[1].bring) do if not ns.plans.makerOf(rt, x.id) and x.n >= 6 then e = { id = x.id } break end end
   check(e, "no material to fetch")
   local me = ns.me()
   local keep = { me.bags[e.id], me.bank[e.id] }
   me.bags[e.id], me.bank[e.id] = 1, 2
   EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", realm = "Mock Realm", side = "a", profs = {}, bags = { [e.id] = 3 }, bank = {} }
   local row, errands = nil, {}
+  G.tripsOpen = true
   for _, r in ipairs(G.rows(rt, 120)) do
-    if r.kind == "item" and r.mode == "bags" and r.id == e.id then row = r end
+    if r.kind == "item" and r.mode == "bring" and r.id == e.id then row = r end
     if r.errand then errands[#errands + 1] = r.text end
   end
-  check(row and row.where and row.where:find("^2 in bank, 3 on Isa"), "row: " .. tostring(row and row.where))
+  -- the alt's part is mailed over in the prep; the trip loads the bank's
+  check(row and row.where and row.where:find("^2 in bank"), "row: " .. tostring(row and row.where))
   local joined = table.concat(errands, "|")
   check(joined:find("Get from your bank", 1, true) and joined:find("Mail from Isa", 1, true), "errands: " .. joined)
   ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
   local shown = false
   for i, v in ipairs(G.view) do
-    if v == row or (v.kind == "item" and v.mode == "bags" and v.id == e.id) then
+    if v == row or (v.kind == "item" and v.mode == "bring" and v.id == e.id) then
       shown = EverlookCraftGuide.rows[i].name:GetText():find("in bank", 1, true) ~= nil
     end
   end
@@ -1054,10 +1330,11 @@ step("Refresh in the guide counts the bags again at once, keeps the route; a bag
     GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
     GetContainerItemInfo = function(bag, slot) local s = bag == 0 and slots[slot]; return s and { itemID = s[1], stackCount = s[2] } or nil end,
   }
-  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
+  G.shopOpen = true -- the whole route's shopping list, unfolded
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200; G.render()
   local function shopText()
     for i, v in ipairs(G.view) do
-      if v.kind == "item" and v.mode ~= "bags" and v.id == e.id then return EverlookCraftGuide.rows[i].right:GetText() or "" end
+      if v.kind == "item" and v.mode ~= "bring" and not v.first and not v.prep and not v.prepMake and v.id == e.id then return EverlookCraftGuide.rows[i].right:GetText() or "" end
     end
     return ""
   end
@@ -1079,7 +1356,7 @@ step("Refresh in the guide counts the bags again at once, keeps the route; a bag
   ns.stock.readBags = read
   eq(counts, 1, "one count for a burst of bag changes")
   check(shopText():find("2 / " .. e.need, 1, true), "after a bag change: " .. shopText())
-  ns.settings().guideRows = nil
+  ns.settings().guideRows, G.shopOpen = nil, nil
   C_Container, me.bags = keepC, keepBags
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)

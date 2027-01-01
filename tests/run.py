@@ -17,7 +17,7 @@ QUARRY = sys.argv[1] if len(sys.argv) > 1 else r"D:\Dev\Quarry"
 
 
 def parity():
-    out = subprocess.run(["node", f"{ROOT}/tests/parity.mjs", QUARRY, "a", "197", "129", "185"],
+    out = subprocess.run(["node", f"{ROOT}/tests/parity.mjs", QUARRY, "a", "197", "129", "185", "197@105-230"],
                          check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
 
