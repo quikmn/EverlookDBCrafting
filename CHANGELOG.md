@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.28.9 (2027-01-01)
+
+- Not every trainer teaches every recipe of its rank. Georgio Bolero in Stormwind doesn't teach Black Mageweave Shoulders, Headband or Simple Black Dress: the data names only Timothy Worthington (Dustwallow Marsh) and Daryl Stack (Hillsbrad Foothills). The guide used to send you to Georgio for them. Now a recipe that only some trainers teach is learned from the nearest of them for your faction. If that trainer isn't in your city, it counts as a trip, and a far one when it is 10 minutes or more away or in no town.
+- Routes leave out a far trainer's recipes together. Leaving out Black Mageweave Shoulders no longer brings in Black Mageweave Headband from the same far trainer. An Alliance Tailoring route from Stormwind now goes 185-195 Red Mageweave Pants, 195-200 Mageweave Bag, 200-210 Red Mageweave Headband... with no trip to Dustwallow.
+- Data from everlookdb.com of today: 185 recipes with the full list of trainers that teach them.
+
 ## v0.28.8 (2027-01-01)
 
 - Trainers that teach a recipe but train no rank now come from the data (classic-db, EG Link and the trainer windows players recorded), no longer from a hand-made list. A recipe only such trainers teach (59 of them) names the nearest one for your faction in its Learn row, with Map. For Discolored Healing Potion that is Odd Child in Westfall for the Alliance and Apothecary Renferrel in The Sepulcher for the Horde. A recipe that rank trainers teach too is learned from them as before.

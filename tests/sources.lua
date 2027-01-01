@@ -482,9 +482,31 @@ step("Odd Child: lone trainers from the data teach the Discolored potions; route
   eq(fake[1].special, 1937, "Horde: Renferrel's")
   check(ns.DATA.towns[1937] ~= nil, "Renferrel stands in a town: no far trip")
   -- a recipe rank trainers teach too is no lone trainer's (no trip, no avoid)
-  local hs = ns.spellTrainers(2153)
-  check(hs and not hs.only, "Handstitched Leather Pants: rank trainers teach it too")
-  eq(ns.plans.recipe(165, 2153).special, nil, "so it has no lone trainer")
+  local shared
+  for spell, list in pairs(ns.DATA.spellTrainers) do if not list.only then shared = spell break end end
+  check(shared, "a recipe rank trainers teach too")
+  local rs
+  for skill in pairs(ns.DATA.profs) do rs = rs or (ns.plans.recipe(skill, shared)) end
+  check(rs and rs.special == nil, "so it has no lone trainer: " .. tostring(shared))
+  -- Black Mageweave Shoulders: the data names only Timothy Worthington (Dustwallow Marsh) and Daryl Stack
+  -- (Hillsbrad), not Georgio Bolero (Stormwind's Artisan tailor): Alliance learn it from Timothy. Gloves: any tailor
+  -- Handstitched Leather Pants: every teacher listed, the nearest in Stormwind: no trip
+  local hp = ns.plans.recipe(165, 2153)
+  check(ns.spellTrainers(2153).only, "2153: every teacher listed")
+  check(hp.special and ns.sources.minutesFrom(ns.sources.home("a"), hp.special) == 0, "the nearest in your city: " .. tostring(hp.special))
+  eq(ns.sources.planExtra(hp, { side = "a", home = ns.sources.home("a"), goldPer10 = 1, avoid = true }), 0, "no trip")
+  local sh = ns.plans.recipe(197, 12074)
+  check(ns.spellTrainers(12074) and ns.spellTrainers(12074).only, "12074: only the trainers the data names")
+  eq(sh.special, 11052, "Shoulders: Timothy Worthington")
+  local gl = ns.plans.recipe(197, 12053)
+  eq(gl.special, nil, "Gloves: any Artisan tailor")
+  local at = ns.options.learnNpcs({ how = "trainer", r = gl }, 197) or {}
+  local georgio = false
+  for _, id in ipairs(at) do if id == 1346 then georgio = true end end
+  check(georgio, "Gloves: Georgio Bolero teaches them")
+  local home = ns.sources.home("a")
+  check(ns.sources.planExtra(sh, { side = "a", home = home, goldPer10 = 1, avoid = true }) >= ns.sources.AVOID,
+    "Shoulders from Stormwind: a far trip, avoided")
   -- Major Discolored Healing Potion: learn 250, known
   local major = ns.plans.recipe(ALCH, 1231583)
   check(major and major.learn == 250 and major.learnKnown, "Major Discolored: learn 250, known")

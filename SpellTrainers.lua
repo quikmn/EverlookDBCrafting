@@ -1,8 +1,10 @@
 -- Trainers that teach a recipe but train no rank of its profession: a lone NPC somewhere (Odd Child in Moonbrook,
 -- Apothecary Renferrel in The Sepulcher). From the data (DATA.spellTrainers: classic-db, EG Link and the trainer
--- windows players recorded with the EverlookDB Collector). A recipe only such trainers teach (marked only = 1) is
--- named with the nearest one for your faction, pinned on the map, and counted as a trip from your city; one that
--- stands in no town, or far away, is a far trip ("Avoid patterns that need a long trip" steers clear of it).
+-- windows players recorded with the EverlookDB Collector). A row marked only = 1 lists every trainer that teaches
+-- the recipe, rank trainers too: not every rank trainer does (Georgio Bolero doesn't teach Black Mageweave
+-- Shoulders). Such a recipe is learned from the nearest of them for your faction, pinned on the map, and counted as a
+-- trip from your city when that one isn't in it; one that stands in no town, or far away, is a far trip ("Avoid
+-- patterns that need a long trip" steers clear of it).
 local _, ns = ...
 
 -- minutes from a capital to such a trainer when the data has no spot for the way there: an estimate, said so

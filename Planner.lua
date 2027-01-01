@@ -663,6 +663,12 @@ local function planOnce(recipes, o, memo, lo, hi)
     for _, r in ipairs(recipes) do if o.banned[r.spell] then banned[r] = true end end
   end
   local reach = function(r) return r.stall or o.to end
+  -- a lone trainer's recipes go together: leaving one out for another of the same trainer saves no trip (Timothy
+  -- Worthington teaches Black Mageweave Headband, Shoulders and Simple Black Dress)
+  local byTrainer = {}
+  for _, r in ipairs(recipes) do
+    if r.special then byTrainer[r.special] = byTrainer[r.special] or {}; table.insert(byTrainer[r.special], r) end
+  end
   local function bestWith(base, fkey, o, lo, hi)
     local pkey = (o.ahPatterns and "ah" or "-") .. "|" .. fkey
     local prep = memo.preps[pkey]
@@ -692,6 +698,12 @@ local function planOnce(recipes, o, memo, lo, hi)
       local each = (roundEnd - at) / math.max(1, #cands)
       for _, st in ipairs(cands) do
         excluded[st.r] = true
+        local also = {}
+        if st.r.special and not (st.r.item and st.r.item ~= 0) then
+          for _, r in ipairs(byTrainer[st.r.special] or {}) do
+            if not excluded[r] and not (o.known and o.known[r.spell]) then excluded[r] = true; also[#also + 1] = r end
+          end
+        end
         local alt = routeOf(excluded, at, at + each)
         at = at + each
         -- never at the price of more yellow or green points (reliable skill-ups come before gold), unless the
@@ -703,6 +715,7 @@ local function planOnce(recipes, o, memo, lo, hi)
           break
         end
         if not banned[st.r] then excluded[st.r] = nil end
+        for _, r in ipairs(also) do if not banned[r] then excluded[r] = nil end end
       end
       if not improved then break end
       at = roundEnd

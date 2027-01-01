@@ -2992,7 +2992,8 @@ function paintRow0(r, row, rt, skillNow)
       return
     end
     -- a lone trainer's recipe: who, where, the landmark, in orange (a trip of its own)
-    if l.special and not row.done then
+    -- (a teacher in your own city is an ordinary Learn row: no trip)
+    if l.special and not row.done and ns.sources.minutesFrom(ns.sources.home(rt.side), l.special) ~= 0 then
       local spName = ns.DATA.npcs[l.special] and ns.DATA.npcs[l.special][1] or "?"
       -- the skill it needs: an estimate unless a trainer window confirmed it, and what AllTheThings says when it differs
       local rec = l.r
