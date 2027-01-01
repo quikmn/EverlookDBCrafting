@@ -249,7 +249,7 @@ function TT.reagentLines(t, id)
     else
       t:Line("Skill-up route", "you have enough", { note = table.concat(need.skills, ", "), stale = true })
     end
-    t:Detail("Needed / you have", need.need .. " / " .. need.have)
+    t:Detail("Have / need", need.have .. " / " .. need.need)
   end
   local list = TT.listNeed(id)
   if list and list.short > 0 then

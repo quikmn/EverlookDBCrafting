@@ -226,7 +226,7 @@ step("tooltip, material on a route: how many more the route needs", function()
   local lines = tip(LINEN, false)
   local l = has(lines, "^Skill%-up route")
   check(l and l:find("more", 1, true), "route line: " .. table.concat(lines, " / "))
-  check(has(lines, "Needed / you have"), "detail")
+  check(has(lines, "Have / need"), "detail")
   -- you have enough: the line says so instead
   ns.me().bags[LINEN] = 400
   check((has(tip(LINEN, false), "^Skill%-up route") or ""):find("enough", 1, true), "enough")

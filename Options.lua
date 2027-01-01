@@ -685,7 +685,7 @@ app:Section("planner", "Skill-up planner", function(stack)
     empty = "None yet: each route you calculate is kept here.",
     items = function()
       local out, cur = {}, ns.plans.saved(O.selected())
-      for _, h in ipairs(ns.plans.history()) do if h.route ~= cur then out[#out + 1] = h end end
+      for _, h in ipairs(ns.plans.history()) do if not ns.plans.sameRoute(h.route, cur) then out[#out + 1] = h end end
       return out
     end,
     icon = function(h) return ns.profIcon(h.skill) end,

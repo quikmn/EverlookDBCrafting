@@ -2386,5 +2386,247 @@ step("crafting time: casts from the data, your own measured casts first; shown p
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+local function plainOf(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+
+-- counts every route worked out while fn runs: marks and the view must never plan again
+local function countPlans(fn)
+  local Pl = ns.plans
+  local calc, async, n = Pl.calculate, Pl.calculateAsync, 0
+  Pl.calculate = function(...) n = n + 1; return calc(...) end
+  Pl.calculateAsync = function(...) n = n + 1; return async(...) end
+  local ok, err = pcall(fn)
+  Pl.calculate, Pl.calculateAsync = calc, async
+  assert(ok, err)
+  return n
+end
+
+step("right-click marks a step done: an Undo line on top brings the exact step back, the route untouched", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  check(rt, "no route")
+  local at = rt.at
+  G.openSteps = true
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200; G.render()
+  local skillNow = Pl.skillNow(197)
+  local ci = Pl.currentStep(rt, skillNow)
+  local rec = Pl.recipe(197, rt.steps[ci].spell)
+  local plans = countPlans(function()
+    -- right-click the current step in the list
+    local at2
+    for i, v in ipairs(G.view) do if v.kind == "step" and v.i == ci then at2 = i end end
+    check(at2, "the current step isn't in the list")
+    local r = EverlookCraftGuide.rows[at2]
+    r:GetScript("OnClick")(r, "RightButton")
+    check(EverlookCraftChar.done[197][ci], "not marked done")
+    check(Pl.currentStep(rt, skillNow) ~= ci, "still the current step")
+    -- one line on top: "Marked done: <recipe>  Undo"
+    local top = G.view[1]
+    eq(top.undo, ci, "the Undo line is on top")
+    eq(plainOf(top.text), "Marked done: " .. rec.name, "the Undo line names the step")
+    eq(plainOf(EverlookCraftGuide.rows[1].right:GetText()), "Undo", "the Undo word")
+    EverlookCraftGuide.rows[1]:GetScript("OnClick")(EverlookCraftGuide.rows[1], "LeftButton")
+  end)
+  eq(plans, 0, "Undo planned a route")
+  check(not (EverlookCraftChar.done[197] or {})[ci], "Undo left the mark")
+  eq(Pl.currentStep(rt, skillNow), ci, "Undo brought back the exact step")
+  check(Pl.saved(197) == rt and rt.at == at, "the route changed")
+  check(G.view[1].undo == nil, "the Undo line stays after Undo")
+  ns.settings().guideRows = nil; G.openSteps = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("Done steps at the bottom, folded: every step marked done, each with Not done; only the marks change", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  check(#rt.steps >= 3, "a route of three steps at least")
+  G.openSteps = true; G.doneOpen = nil
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 400
+  local plans = countPlans(function()
+    G.markDone(197, 1, true); G.markDone(197, 2, true); G.markDone(197, 3, true)
+    local head
+    for _, v in ipairs(G.view) do if v.toggle == "doneSteps" then head = v end end
+    check(head, "no Done steps heading")
+    eq(head.text, "+ Done steps (3)", "folded, with the count")
+    for _, v in ipairs(G.view) do check(not v.doneStep, "folded, yet its rows show") end
+    -- unfold: one row each, "Not done" on the right
+    local hi
+    for i, v in ipairs(G.view) do if v == head then hi = i end end
+    EverlookCraftGuide.rows[hi]:GetScript("OnClick")(EverlookCraftGuide.rows[hi], "LeftButton")
+    local marked = {}
+    for i, v in ipairs(G.view) do
+      if v.doneStep then
+        marked[#marked + 1] = v.doneStep
+        eq(plainOf(EverlookCraftGuide.rows[i].right:GetText()), "Not done", "Not done on the row")
+        local r = Pl.recipe(197, rt.steps[v.doneStep].spell)
+        check(plainOf(EverlookCraftGuide.rows[i].name:GetText()):find(r.name, 1, true), "the row names the step")
+      end
+    end
+    eq(table.concat(marked, ","), "1,2,3", "every marked step, in route order")
+    -- Not done on step 2
+    for i, v in ipairs(G.view) do
+      if v.doneStep == 2 then EverlookCraftGuide.rows[i]:GetScript("OnClick")(EverlookCraftGuide.rows[i], "LeftButton") break end
+    end
+    check(not EverlookCraftChar.done[197][2] and EverlookCraftChar.done[197][1] and EverlookCraftChar.done[197][3], "Not done changed the wrong marks")
+    for _, v in ipairs(G.view) do if v.toggle == "doneSteps" then head = v end end
+    eq(head.text, "- Done steps (2)", "two left")
+    G.markDone(197, 1, false); G.markDone(197, 3, false)
+    for _, v in ipairs(G.view) do check(v.toggle ~= "doneSteps", "the section stays with no step marked") end
+  end)
+  eq(plans, 0, "marks planned a route")
+  check(Pl.saved(197) == rt, "the route changed")
+  ns.settings().guideRows = nil; G.openSteps = nil; G.doneOpen = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("Back / Forward in the card step through the route: step n of m, the buttons act on it, and Back to where you are", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  ns.guide.open(197); G.render()
+  local card = EverlookCraftGuide.card
+  local skillNow = Pl.skillNow(197)
+  local ci = Pl.currentStep(rt, skillNow)
+  check(ci and #rt.steps >= 2, "a current step and another")
+  local function nameOf(i) return Pl.recipe(197, rt.steps[i].spell).name end
+  eq(card.name:GetText(), nameOf(ci), "the card on the current step")
+  check(not card.home:IsShown(), "Back to where you are on the current step")
+  local plans = countPlans(function()
+    local dir = ci < #rt.steps and 1 or -1
+    local btn = dir == 1 and card.next or card.prev
+    btn:GetScript("OnClick")(btn, "LeftButton")
+    local vi = ci + dir
+    eq(card.name:GetText(), nameOf(vi), "stepped to the next step")
+    check(plainOf(card.info:GetText()):find(("^step %d of %d"):format(vi, #rt.steps)), "says which step: " .. plainOf(card.info:GetText()))
+    check(card.home:IsShown() and plainOf(card.home.label:GetText()):find("^Back"), "no way back")
+    eq(select(1, G.currentStep()), vi, "the card's buttons act on the step shown")
+    -- and the other way: back on the step you are on, the card follows your skill again
+    local back = dir == 1 and card.prev or card.next
+    back:GetScript("OnClick")(back, "LeftButton")
+    eq(card.name:GetText(), nameOf(ci), "back on the current step")
+    check(G.viewStep == nil and not card.home:IsShown(), "still browsing on the current step")
+    -- two away, then Back to where you are
+    btn:GetScript("OnClick")(btn, "LeftButton")
+    card.home:GetScript("OnClick")(card.home, "LeftButton")
+    eq(card.name:GetText(), nameOf(ci), "Back to where you are")
+    eq(select(1, G.currentStep()), ci, "the buttons on the current step again")
+    -- the ends: Back stops at step 1
+    for _ = 1, #rt.steps + 2 do card.prev:GetScript("OnClick")(card.prev, "LeftButton") end
+    eq(G.viewStep or ci, 1, "Back stops at the first step")
+    check(not card.prev.__enabled, "Back enabled on step 1")
+    card.home:GetScript("OnClick")(card.home, "LeftButton")
+  end)
+  eq(plans, 0, "the view planned a route")
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("New route from your skill now asks in the card first; Keep changes nothing; Replace keeps the old route under Earlier routes with its marks", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  EverlookCraftChar.done[197] = { [1] = true }
+  ns.guide.open(197); G.render()
+  local f = EverlookCraftGuide
+  check(plainOf(f.reset.label:GetText()):find("^New route"), "label: " .. plainOf(f.reset.label:GetText()))
+  local plans = countPlans(function()
+    f.reset:GetScript("OnClick")(f.reset, "LeftButton")
+    check(f.card.replace:IsShown() and f.card.keep:IsShown(), "no Replace / Keep in the card")
+    check(plainOf(f.card.left:GetText()):find("^Replace your route%?"), "question: " .. plainOf(f.card.left:GetText()))
+    check(not f.card.go:IsShown(), "Craft shows under the question")
+    f.card.keep:GetScript("OnClick")(f.card.keep, "LeftButton")
+    check(not f.card.replace:IsShown() and f.card.go:IsShown(), "Keep left the question")
+  end)
+  eq(plans, 0, "asking planned a route")
+  check(Pl.saved(197) == rt and EverlookCraftChar.done[197][1], "Keep changed the route or its marks")
+  -- Replace: the same target, the old route (and its marks) under Earlier routes
+  local to
+  local async = Pl.calculateAsync
+  Pl.calculateAsync = function(skill, t, ...) to = t; return async(skill, t, ...) end
+  f.reset:GetScript("OnClick")(f.reset, "LeftButton")
+  f.card.replace:GetScript("OnClick")(f.card.replace, "LeftButton")
+  Pl.calculateAsync = async
+  eq(to, rt.to, "the new route's target")
+  Pl.wait()
+  check(Pl.saved(197) ~= rt, "no new route")
+  local kept
+  for _, h in ipairs(Pl.history()) do if h.route == rt then kept = h end end
+  check(kept and kept.done and kept.done[1], "the old route isn't under Earlier routes with its marks")
+  Pl.useAgain(kept)
+  check(Pl.saved(197) == rt and EverlookCraftChar.done[197][1], "Use again lost the marks")
+  EverlookCraftGuide:Hide()
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("have / need everywhere: a Prep row counts like the Bring row, then what to do (36 / 39, buy 3 (3s for 3))", function()
+  local G, Pl = ns.guide, ns.plans
+  local me = ns.me()
+  local keepBags, keepBank = me.bags, me.bank
+  me.bags, me.bank = {}, {}
+  local rt = Pl.calculate(197, 200, 120)
+  -- an item the prep buys at the auction house
+  local x
+  for _, r in ipairs(G.rows(rt, 120)) do if r.prep and r.kind == "item" and r.need >= 6 then x = r break end end
+  check(x, "no AH item in the prep")
+  -- priced at the auction house: 1s each
+  local unit = ns.prices.unit
+  ns.prices.unit = function(id, ...) if id == x.id then return 100, "ah", "auction house" end return unit(id, ...) end
+  eq(x.have, 0, "nothing in the bags yet")
+  -- in the bags: all but 3
+  me.bags[x.id] = x.need - 3
+  G.openSteps = true
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 400; G.render()
+  local prepRow, bringRow
+  for i, v in ipairs(G.view) do
+    if v.prep and v.id == x.id then prepRow = { v = v, r = EverlookCraftGuide.rows[i] } end
+    if v.mode == "bring" and v.id == x.id and not bringRow then bringRow = { v = v, r = EverlookCraftGuide.rows[i] } end
+  end
+  check(prepRow, "the prep row went")
+  eq(prepRow.v.need, x.need, "the same need")
+  eq(prepRow.v.have, x.need - 3, "have: what you own of it")
+  eq(plainOf(prepRow.r.right:GetText()), ("%d / %d"):format(x.need - 3, x.need), "have / need on the right")
+  local cost = plainOf(ns.money(300))
+  check(plainOf(prepRow.r.name:GetText()):find(("buy 3 at the AH (%s for 3)"):format(cost), 1, true) or plainOf(prepRow.r.name:GetText()):find(("buy 3 (%s for 3)"):format(cost), 1, true),
+    "what to do: " .. plainOf(prepRow.r.name:GetText()))
+  -- the Bring row: have / need the same way (what is in your bags of what the trip brings)
+  check(bringRow, "no Bring row")
+  local b = bringRow.v
+  eq(b.have, math.min(b.need, x.need - 3), "Bring counts the bags")
+  local right = plainOf(bringRow.r.right:GetText())
+  check(right == "in bags" or right == ("%d / %d"):format(b.have, b.need), "Bring: " .. right)
+  -- no x / y in the guide that is not have / need: a row that is made says how many to make
+  for i, v in ipairs(G.view) do
+    if v.kind == "item" and v.mode == "make" and (v.first or v.later) then
+      check(plainOf(EverlookCraftGuide.rows[i].right:GetText()):find("^make %d+$"), "a Make row: " .. plainOf(EverlookCraftGuide.rows[i].right:GetText()))
+    end
+    if v.kind == "item" and v.mode ~= "mail" and v.mode ~= "bring" and not (v.mode == "make" and (v.first or v.later)) then
+      local t = plainOf(EverlookCraftGuide.rows[i].right:GetText())
+      local h, n = t:match("^(%d+) / (%d+)")
+      if h then check(tonumber(h) == math.min(v.have, v.need) and tonumber(n) == v.need, "not have / need: " .. t) end
+    end
+  end
+  me.bags, me.bank = keepBags, keepBank
+  ns.prices.unit = unit
+  ns.settings().guideRows = nil; G.openSteps = nil
+  EverlookCraftGuide:Hide()
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("prep row wording: 36 / 39 of Elixir of Wisdom, buy 3 (3s for 3)", function()
+  local G = ns.guide
+  ns.guide.open(197)
+  local f = EverlookCraftGuide
+  local r = f.rows[1]
+  local id = 3383 -- Elixir of Wisdom
+  local row = { kind = "item", mode = "ah", id = id, need = 39, have = 36, short = 3, prep = true, price = 100, e = { id = id, price = 100 } }
+  -- paint the row as the guide does
+  G.view = { row }
+  local rows = G.rows
+  G.rows = function() return { row } end
+  G.offset = 0; G.render()
+  G.rows = rows
+  eq(plainOf(f.rows[1].right:GetText()), "36 / 39", "have / need")
+  local name = plainOf(f.rows[1].name:GetText())
+  check(name:find("buy 3 at the AH (3s for 3)", 1, true) or name:find("buy 3 (3s for 3)", 1, true), "name: " .. name)
+  f:Hide()
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures

@@ -295,6 +295,29 @@ function Pl.remember(out)
   while #c.history > Pl.HISTORY do table.remove(c.history) end
 end
 
+-- The current route in the history (a route from before the history was kept, or one saved over a reload is looked
+-- up by when it was worked out), with a copy of its done marks for Use again. Returns its entry.
+function Pl.keepInHistory(skill)
+  local c = EverlookCraftChar
+  local cur = c and c.routes[skill]
+  if not cur then return nil end
+  c.history = c.history or {}
+  local entry
+  for _, h in ipairs(c.history) do
+    if h.route == cur or (h.skill == skill and h.at == cur.at and h.from == cur.from and h.to == cur.to) then entry = h break end
+  end
+  if not entry then Pl.remember(cur); entry = c.history[1] end
+  local marks = {}
+  for i, v in pairs(c.done[skill] or {}) do marks[i] = v end
+  entry.done = marks
+  return entry
+end
+
+-- the same route as an earlier one (the saved variables hand back copies after a reload, so also by when)
+function Pl.sameRoute(a, b)
+  return a ~= nil and b ~= nil and (a == b or (a.skill == b.skill and a.at == b.at and a.from == b.from and a.to == b.to))
+end
+
 function Pl.history()
   return EverlookCraftChar and EverlookCraftChar.history or {}
 end
@@ -304,7 +327,9 @@ function Pl.useAgain(entry)
   if not (entry and entry.route and entry.skill) or Pl.job then return nil end
   stash(entry.skill)
   EverlookCraftChar.routes[entry.skill] = entry.route
-  EverlookCraftChar.done[entry.skill] = {}
+  local marks = {}
+  for i, v in pairs(entry.done or {}) do marks[i] = v end
+  EverlookCraftChar.done[entry.skill] = marks
   EverlookCraftChar.lastSkill = entry.skill
   if ns.onRoute then ns.onRoute(entry.skill) end
   return entry.route
@@ -445,7 +470,10 @@ end
 function Pl.startOver(skill, onDone)
   local c = EverlookCraftChar
   if not c or not skill then return nil, "no profession" end
-  return Pl.calculateAsync(skill, nil, nil, { banned = {}, skipped = {}, onDone = onDone })
+  local old = c.routes[skill]
+  -- the route it replaces stays under Earlier routes, with its marks; the new one goes to the same target
+  Pl.keepInHistory(skill)
+  return Pl.calculateAsync(skill, old and old.to or nil, nil, { banned = {}, skipped = {}, onDone = onDone })
 end
 
 -- "Not this one": leave a recipe out of this character's routes (on = false brings it back), then plan again from

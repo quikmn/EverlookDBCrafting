@@ -1,5 +1,13 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up guide: a step marked done by accident can be taken back. Right-click still marks a step done, and now a line on top of the list says so: "Marked done: Black Mageweave Shoulders  Undo" (for the session). Undo puts that exact step back where it was. Before, the step disappeared with no way back, and the guide jumped to the next one.
+- Skill-up guide: "Done steps (3)" at the bottom, folded, lists every step you marked done, each with "Not done". Undo and Not done only change the marks: the route stays, nothing is worked out again.
+- Skill-up guide: Back and Forward arrows either side of the recipe name in the step card step through the route's steps. The card then says "step 4 of 12" and how that step stands (done, marked done, ahead), Craft and Show recipe act on the step shown, and "Back to where you are" returns to the step your skill is on. Only the view changes.
+- Skill-up guide: "Start over" is now "New route from your skill now" and asks in the step card first: "Replace your route?" with Replace and Keep. The new route keeps the current target and counts everything you own. The route it replaces stays under Earlier routes in the planner with its done marks, and Use again brings it back with them.
+- Skill-up guide: Prep rows count have / need like the Bring rows, then say what to do: "Bolt of Woolen Cloth  buy 39 at the AH (2g 35s for 39)  192 / 231", or "make 39 from 117 Wool Cloth". Before, a Prep row said "0 / 39", which read as "you have none" when 192 were in your bags. Make rows in a trip say "make 39" on the right, not "0 / 39". Every "x / y" in the guide, the planner and the tooltips is now have / need; the item tooltip's "Needed / you have" is "Have / need".
+
 ## v0.27.0 (2027-01-01)
 
 - Skill-up guide: craft from the step card. "Craft 9" crafts what the step still takes, capped by the materials in your bags, and "Craft 1" crafts one. With the profession window closed, the same click opens it and the craft starts once its recipes are in. When the bags lack a craft's worth, the button says what is short ("Missing 3 Bolt of Silk Cloth"). In combat, while a craft casts, or for a recipe you don't know, the button is dimmed and its tooltip says why. The book icon shows the recipe in the game's window.

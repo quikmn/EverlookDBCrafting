@@ -13,7 +13,7 @@ Level your professions the cheap and reliable way on WoW Forever. Type `/ecraft`
   drop or quest recipes, and a reputation vendor's pattern only once you have the standing. Optionally add patterns
   that are for sale on the auction house right now.
 - **Skill-up guide.** A small movable checklist: the current step with a live skill bar, the shopping list, what to
-  have in your bags, and every step with rank training, tools and recipes to learn. Right-click a step to mark it done.
+  have in your bags, and every step with rank training, tools and recipes to learn. Right-click a step to mark it done (Undo on top, Done steps at the bottom); Back and Forward in the step card walk the route.
 - **Skill-up cards.** "Hurray! Tailoring 151" at the top right whenever a profession rises: crafting, gathering,
   Fishing, Cooking, First Aid and the rest. A bar shows how far you are toward the rank's cap, and a hint says what's
   next: the rank to train when you hit the cap, or the next step of your route. Fireworks every 25 points. With

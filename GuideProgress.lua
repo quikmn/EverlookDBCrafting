@@ -1,4 +1,4 @@
--- The guide while a route is worked out (Start over, "not this one", the planner's Calculate): a small progress line
+-- The guide while a route is worked out (New route from your skill now, "not this one", the planner's Calculate): a small progress line
 -- above its bottom buttons, in the place of the hint, until the new route is in. Plans.calculateAsync drives it.
 local _, ns = ...
 
