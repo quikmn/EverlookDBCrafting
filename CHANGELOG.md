@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.23.2 (2027-01-01)
 
 - Skill-up guide: a Refresh button in the title bar (next to the planner cog) counts your bags again at once and updates have / need, the errands and the costs. The route stays; Start over plans a new one. The guide still updates by itself 2 seconds after your bags change.
 - Skill-up guide: "Made 10 · ~5 crafts left" showed broken characters between the two; it shows a dot again, and the line gets shorter instead of running under Show recipe.
