@@ -367,7 +367,11 @@ function F.plan(rows, goal, o)
   end
   -- the cheapest way to fill one more of this crate now: cost, the option, what is taken from your own stock
   local function fillCost(opt)
-    if not opt.unit then return nil end
+    -- yours with no price on the auction house now (you bought the last ones): it still fills the crate
+    if not opt.unit then
+      if ownLeft(opt.id) >= opt.n then return 0, opt.n, 0 end
+      return nil
+    end
     local own = math.min(opt.n, ownLeft(opt.id))
     local buy = opt.n - own
     if buy > 0 and opt.how == "ah" and ahLeft(opt.id) < buy then return nil end
@@ -395,7 +399,7 @@ function F.plan(rows, goal, o)
   end
   local cands = {}
   for _, res in ipairs(rows or {}) do
-    if res.perFavor and res.c.favor and res.c.favor > 0 then cands[#cands + 1] = res end
+    if res.c.favor and res.c.favor > 0 and (res.perFavor or haveOf(res.c.id) > 0) then cands[#cands + 1] = res end
   end
   goal = math.floor(tonumber(goal) or 0)
   if goal <= 0 then return plan end

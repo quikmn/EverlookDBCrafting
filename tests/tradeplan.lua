@@ -250,5 +250,92 @@ step("/ecraft trade: the window's lines, a recipe click opens Recipes, the link 
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("the Merchant's Favor plan: the goals side by side in gold, the cheapest first, the path, one AH list, live ticks", function()
+  local sent, bought = nil, {}
+  -- 50 of everything up; what you buy is gone from the auction house
+  EverlookDBAuctionsAPI = { version = 2,
+    price = function(id) local q = 50 - (bought[id] or 0); if q > 0 then return 10000, 600, q, 3 end end,
+    addShoppingList = function(name, items) sent = { name = name, items = items }; return true, true end }
+  local TF = ns.tradeFocus
+  local s = P.read()
+  local plan = P.compute(s)
+  local t0 = os.clock()
+  local goals = TF.goals(s, plan)
+  print(("         the three goals worked out in %.0f ms"):format((os.clock() - t0) * 1000))
+  t0 = os.clock()
+  ns.tradeFocus.goals(s, plan, { only = "pet" })
+  print(("         one goal (the path view) in %.0f ms"):format((os.clock() - t0) * 1000))
+  eq(goals[1].key, "recipes", "the recipes worth buying first")
+  eq(goals.cheapest, "recipes", "the default: the cheapest goal with the recipes")
+  eq(#goals, 3, "recipes, Revered, Exalted")
+  for i = 1, 2 do
+    check(not goals[i].unpriced, goals[i].key .. " priced: " .. tostring(goals[i].unpriced))
+    check(goals[i].gold > 0, goals[i].key .. " costs gold")
+  end
+  check(goals[1].gold < goals[2].gold, "recipes < Revered")
+  -- the Pack Kodo's 6,000 Favor is past one plan's 400 crates: it says so, and has no price
+  check(goals[3].unpriced == nil or goals[3].unpriced:find("400 crates", 1, true), tostring(goals[3].unpriced))
+  eq(goals[1].repNeed, 0, "Honored is enough for the recipes")
+  eq(goals[1].favorNeed, plan.favorNeed - 100, "the Favor past what you have")
+  check(goals[1].fp.favor >= goals[1].favorNeed, "the crates give the Favor")
+  -- step 1: the choice, aligned rows with gold, one verdict
+  local m = TF.model(s, plan, { goals = goals })
+  eq(m.main.headline, "Where do you want to get to?", "the question")
+  eq(#m.main.choice.rows, 3, "a row per goal")
+  check(m.main.choice.rows[1].picked and not m.main.choice.rows[2].picked, "the cheapest picked")
+  check(m.main.choice.verdict:find("^Cheapest: the recipes worth buying, %d+g"), m.main.choice.verdict)
+  for i, r in ipairs(m.main.choice.rows) do check((r.amount or i == 3) and r.note:find("%.$"), "gold and a note: " .. r.label) end
+  -- the path to Revered: one AH list, Special Deliveries before the writs, each writ at its customer, the recipes
+  local g = goals[2]
+  local steps = TF.steps(s, plan, g)
+  eq(steps[1].key, "ah", "the auction house first")
+  local keys, at = {}, {}
+  for i, e in ipairs(steps) do keys[#keys + 1] = e.key; at[e.key] = at[e.key] or i end
+  check(at.special and at.writ and at.special < at.writ, "Special Deliveries before the writs: " .. table.concat(keys, " "))
+  check(at.recipe and at.recipe > at.writ, "the recipes after the reputation")
+  for _, e in ipairs(steps) do
+    check(not e.text:find("Vendor unknown", 1, true), "named: " .. e.text)
+    if e.key == "recipe" then check(e.text:find("Redridge Mountains", 1, true), "the Favor vendor: " .. e.text) end
+    if e.key == "writ" then check(e.pin, "a writ has Map") end
+  end
+  -- in the window: the focus is the main area, the lines are behind Show details
+  local f = rawget(_G, "EverlookCraftTradePlan")
+  EverlookCraftDB.settings.tradeGoal = "pet"
+  ns.focus.lines = nil
+  ns.tradePlanWindow.open()
+  check(f:IsShown(), "the window")
+  check(f.focus.host:IsShown() and not f.list:IsShown(), "the plan shown, the details hidden")
+  check(ns.focus.lines and ns.focus.lines <= 12, "at most 12 lines: " .. tostring(ns.focus.lines))
+  check(f.focus.host.pool.headline[1]:GetText() == "Go to the auction house and press Buy this list", "drawn: the AH step")
+  local model = TF.live(function() end)
+  eq(model.main.buttons[1].label, "Add to the AH list", "the one action")
+  model.main.buttons[1].fn()
+  check(sent and sent.name == TF.LIST, "one list: " .. tostring(sent and sent.name))
+  eq(#sent.items, #steps[1].buy, "everything the goal buys")
+  -- bought: the step ticks off by itself
+  local me = ns.me()
+  local bags = {}
+  for _, it in ipairs(sent.items) do bags[it[1]] = it[2] end
+  me.bags, bought = bags, bags
+  ns.stock.memo = nil
+  local after = TF.steps(s, plan, TF.goals(P.read(), plan)[2])
+  check(after[1].key ~= "ah", "bought: the AH step is gone, now " .. tostring(after[1].key))
+  me.bags, bought = {}, {}
+  -- Show details: the old lines; Back to the plan
+  f.focusDetails = true
+  ns.tradeFocus.paint(f)
+  check(f.list:IsShown() and not f.focus.host:IsShown() and f.focus.back:IsShown(), ("details: list %s host %s back %s shown %s"):format(
+    tostring(f.list:IsShown()), tostring(f.focus.host:IsShown()), tostring(f.focus.back:IsShown()), tostring(f:IsShown())))
+  f.focus.back:GetScript("OnClick")(f.focus.back)
+  check(f.focus.host:IsShown(), "back to the plan")
+  -- the picking view fits too
+  TF.state.picking = true
+  ns.tradeFocus.paint(f)
+  check(ns.focus.lines <= 12, "the choice: at most 12 lines: " .. ns.focus.lines)
+  TF.state.picking = false
+  EverlookDBAuctionsAPI = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 print(("tradeplan: %d passed, %d failed"):format(passes, #failures))
 return #failures

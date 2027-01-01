@@ -124,10 +124,11 @@ function W.SkillBar(parent, width, T, height, bare)
     local frac = math.max(0, math.min(1, ((value or lo) - lo) / (hi - lo)))
     self.fill:SetWidth(math.max(1, w * frac))
     self.fill:SetShown(frac > 0)
-    self.lo:SetText(bare and "" or tostring(lo))
-    self.hi:SetText(bare and "" or tostring(hi))
+    -- noMarks (reputation, Favor): the sentence above says the numbers with their units
+    self.lo:SetText((bare or self.noMarks) and "" or tostring(lo))
+    self.hi:SetText((bare or self.noMarks) and "" or tostring(hi))
     for i, cap in ipairs({ 75, 150, 225 }) do
-      local inside = cap > lo and cap < hi
+      local inside = not self.noMarks and cap > lo and cap < hi -- noMarks: not a skill bar (reputation, Favor)
       local x = w * (cap - lo) / (hi - lo)
       self.marks[i]:ClearAllPoints()
       self.marks[i]:SetPoint("TOPLEFT", x - 1, 0)

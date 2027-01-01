@@ -263,6 +263,9 @@ local function make()
     GameTooltip:Show()
   end)
   primary:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  -- the main area: the Merchant's Favor plan (TradeFocus.lua); these lines are its details
+  ns.tradeFocus.attach(f, { hide = { bar, f.list }, details = function() end,
+    note = "what you have done, your professions, every recipe" })
   f:HookScript("OnShow", function() PW.render() end)
   return f
 end
@@ -287,6 +290,7 @@ function PW.render()
     (s.favor and (DOT .. commas(s.favor) .. " Favor") or ""))
   PW.items = PW.lines(s, plan)
   f.list:SetItems(PW.items, true)
+  ns.tradeFocus.paint(f)
 end
 
 function PW.open() make():Show(); PW.render() end
@@ -299,4 +303,13 @@ ns.writs.onChange = function() if prevChange then prevChange() end PW.render() e
 local prevScanned = ns.onScanned
 ns.onScanned = function(skill) if prevScanned then prevScanned(skill) end PW.render() end
 ns.on("CURRENCY_DISPLAY_UPDATE", function() PW.render() end)
+-- what you buy or take from the mail ticks the plan's steps: once per burst of bag changes
+local stockSoon
+local prevStock = ns.onStock
+ns.onStock = function()
+  if prevStock then prevStock() end
+  if not (f and f:IsShown()) or stockSoon then return end
+  stockSoon = true
+  C_Timer.After(0.3, function() stockSoon = false; PW.render() end)
+end
 ns.on("PLAYER_REGEN_ENABLED", function() if dirty then PW.render() end end)

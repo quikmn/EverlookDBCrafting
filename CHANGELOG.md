@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## v0.31.0 (2027-01-01)
+
+- /ecraft trade and /ecraft writs open on the Merchant's Favor plan: one thing to do now, the next 3 steps, and the old lists behind Show details.
+- Step 1 asks for the goal, with the options side by side in gold: the recipes worth buying for your professions, Revered (the Packmule Treat and the recipes it unlocks) and Exalted (the Pack Kodo). Each option says the reputation, the writs, the crates and the Favor. One line names the cheapest, and it is picked by default. A goal the auction house can't fully supply says why and shows no price.
+- Then the path: one auction house list ("Favor plan") with every writ, crate and item the goal needs, the one-time quests where the plan takes them (You're Hired!, Special Deliveries), the crates for Marcy Baker or Dokimi, each writ at its customer, and each recipe at its vendor. Every place is named with its coordinates and has a Map button. The steps tick off as you buy, hand in and learn. Only this character's bags, bank and mail count, because it hands the writs and crates in.
+- Merchant's Favor bulk plan: a crate or bundle you already have now counts even when the auction house has none left.
+
 ## v0.30.0 (2027-01-01)
 
 - One trip to the auction house is now the default. Everything the route needs that the AH has goes on one AH list at the AH price: materials, vials and other vendor goods, and patterns. Only what the AH has none of comes from a vendor, and that vendor is named with city and coordinates.

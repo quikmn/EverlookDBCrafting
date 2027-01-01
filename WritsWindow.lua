@@ -295,6 +295,9 @@ local function make()
   tipOn(v.primary, "Add to shopping list", "Puts every writ and item the plan buys at the auction house (or the " ..
     "materials, when crafting it is cheaper) on one shopping list, \"" .. W().PLAN_LIST .. "\", in EverlookDB Auctions, " ..
     "minus what you already have. Buy them in its Shopping tab.")
+  -- the main area: the Merchant's Favor plan (TradeFocus.lua); the bars and the writ list are its details
+  ns.tradeFocus.attach(f, { hide = { goalBar, showBar, planBar, v.notes, v.list }, details = function() end,
+    note = "every writ, the hand-in list, the goal in reputation" })
   f:HookScript("OnShow", function() WW.render() end)
   f:HookScript("OnSizeChanged", function() if f:IsShown() then v.list:Render() end end)
   f.view, f.list = v, v.list
@@ -462,6 +465,7 @@ function WW.render()
     or "|cffffd100No auction prices: install EverlookDB Auctions (or Auctionator) and scan the auction house.|r")
   v.primary:SetUsable(ns.favor.auctionsCanShop() and plan ~= nil and #plan.buy > 0)
   v.list:SetItems(WW.items(rows, plan), true)
+  ns.tradeFocus.paint(f)
 end
 
 function WW.open()
