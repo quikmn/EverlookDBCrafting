@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.28.10 (2027-01-01)
+
+- Planner: the Total, Materials, Patterns and Trainers tiles are 12 px taller. There is room above the label and below the value, and the value sits in the middle of the space under the label. What is below the tiles moves down with them.
+
 ## v0.28.9 (2027-01-01)
 
 - Not every trainer teaches every recipe of its rank. Georgio Bolero in Stormwind doesn't teach Black Mageweave Shoulders, Headband or Simple Black Dress: the data names only Timothy Worthington (Dustwallow Marsh) and Daryl Stack (Hillsbrad Foothills). The guide used to send you to Georgio for them. Now a recipe that only some trainers teach is learned from the nearest of them for your faction. If that trainer isn't in your city, it counts as a trip, and a far one when it is 10 minutes or more away or in no town.

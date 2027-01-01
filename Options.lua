@@ -629,16 +629,17 @@ app:Section("planner", "Skill-up planner", function(stack)
 
   -- tiles and the bar
   local box = CreateFrame("Frame")
-  box:SetSize(stack.width, 104)
+  local TH = ns.widgets.TILE_H
+  box:SetSize(stack.width, TH + 48)
   box.tiles = ns.widgets.Tiles(box, 4, stack.width, T, { lead = true })
   box.tiles:SetPoint("TOPLEFT", 0, 0)
   box.resale = UI.Text(box, T.fontSmall + 1, T.muted)
-  box.resale:SetPoint("TOPLEFT", 0, -62)
+  box.resale:SetPoint("TOPLEFT", 0, -(TH + 6))
   box.resale:SetPoint("RIGHT", 0, 0)
   box.resale:SetWordWrap(false)
   box.bar = ns.widgets.SkillBar(box, stack.width, T, 8)
-  box.bar:SetPoint("TOPLEFT", 0, -80)
-  stack:Add(box, 104, 8)
+  box.bar:SetPoint("TOPLEFT", 0, -(TH + 24))
+  stack:Add(box, TH + 48, 8)
   O.box = box
 
   -- what the route needs, by where you get it, one click from its group below: "Need: AH 45g 20s  Vendors 38g ..."

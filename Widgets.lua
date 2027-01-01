@@ -10,9 +10,11 @@ ns.widgets = W
 
 -- A row of tiles: { { label, value } ... }. tiles:Set(i, label, value[, note]). opts.lead: the first tile is the one
 -- that matters (the total): wider, in the accent colour, its number bigger; the others a little smaller
+W.TILE_H = 68   -- room above the label and below the value; the value centred in what is under the label
 function W.Tiles(parent, n, width, T, opts)
+  local H = W.TILE_H
   local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(width, 56)
+  f:SetSize(width, H)
   f.tiles = {}
   local gap = 8
   local lead = opts and opts.lead
@@ -26,7 +28,7 @@ function W.Tiles(parent, n, width, T, opts)
   for i = 1, n do
     local t = CreateFrame("Frame", nil, f)
     local tw = (lead and i == 1) and lw or w
-    t:SetSize(tw, 56)
+    t:SetSize(tw, H)
     t:SetPoint("TOPLEFT", x, 0)
     x = x + tw + gap
     local isLead = lead and i == 1
@@ -36,11 +38,14 @@ function W.Tiles(parent, n, width, T, opts)
       t.bg, t.edge = U.RoundBox(t, 6, T.surface, T.border)
     end
     t.label = UI.Text(t, T.fontSmall, isLead and T.accent or T.muted)
-    t.label:SetPoint("TOPLEFT", 10, -9)
+    local labelTop = 11
+    t.label:SetPoint("TOPLEFT", 10, -labelTop)
     t.label:SetPoint("RIGHT", -8, 0)
     t.label:SetWordWrap(false)
     t.value = UI.Text(t, isLead and (T.fontTitle + 5) or (T.fontTitle - 1), T.text)
-    t.value:SetPoint("TOPLEFT", t.label, "BOTTOMLEFT", 0, isLead and -4 or -6)
+    -- centred in the room under the label (every tile the same height as the first)
+    local under = labelTop + T.fontSmall + 2
+    t.value:SetPoint("LEFT", t, "TOPLEFT", 10, -math.floor(under + (H - under) / 2 + 0.5))
     t.value:SetPoint("RIGHT", -8, 0)
     t.value:SetWordWrap(false)
     f.tiles[i] = t
