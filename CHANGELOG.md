@@ -1,5 +1,10 @@
 # EverlookDB Crafting
 
+## v0.27.3 (2027-01-01)
+
+- Item tooltips are narrower and easier to read. Lines from EverlookDB addons never make a tooltip wider than about 300 pixels; a long list of names or a long note wraps on its own line under its label.
+- The lines come in sections with a short header: Prices, Crafting, Disenchant, Gear, Who has it. "You can make this", "Guild can make this" and "Used in" sit under Crafting.
+
 ## v0.27.2 (2027-01-01)
 
 - Skill-up guide: a step is done only when your skill has passed its end. Right-click no longer marks a step done: marking one early only hid a step you still had to level through. If you level past a step with another recipe (gloves instead of the planned shoulders), the guide follows your skill as before.
