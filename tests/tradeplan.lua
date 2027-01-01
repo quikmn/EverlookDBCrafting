@@ -95,14 +95,18 @@ step("loads in TOC order; the Merchant's Favor recipes in recipe item order, eac
   eq(byName("Brawler's Leather Boots").standing, 4, "LW 30: Neutral")
 end)
 
-step("worth it: endgame bind-on-pickup, anything that binds on equip or use, level 45+ goods, enchants from 200", function()
-  local yes = { "Enriched Thorium Helm", "Legionite Glaive", "Totem of Thunder", "Gnomish Poultryizer", "Black Sandals",
+step("worth it: bind-on-pickup from level 52 or on a BiS list, anything that binds on equip or use, level 45+ goods, enchants from 200", function()
+  local yes = { "Enriched Thorium Helm", "Legionite Glaive", "Totem of Thunder", "Gnomish Poultryizer", "Satchel of Dark Iron Bombs",
+    "Talons of Wrath", "Warder's Waistguard", "Skulker's Leather Waistguard",
     "Elixir of Greater Fortitude", "Major Frenzy Potion", "Wicked Smoothie", "Mystic Rugged Armor Kit",
     "Ultralight Goblin Glider", "Mageweave Reagent Bag", "SAF-T Disposable Parachute", "Enchant Cloak - Agility",
     "Enchant Necklace - Strength" }
   local no = { "Acolyte's Boots", "Brawler's Leather Belt", "Flame Gown", "Justicar's Gauntlet", "Mender's Leather Gloves",
     "Arcanite Blacksmith Hammer", "Elixir of Lesser Intellect", "Frenzy Potion", "Venomous Smoothie",
-    "EZ-Thro Copper Bomb XL", "Forceful Thick Armor Kit", "Emergency Field Cloak", "Enchant Weapon - Insight" }
+    "EZ-Thro Copper Bomb XL", "Forceful Thick Armor Kit", "Emergency Field Cloak", "Enchant Weapon - Insight",
+    -- the level-50 sets (item level 55) on no BiS list, or not in a slot's 3 best
+    "Black Sandals", "Golden Sandals", "Radiant Sandals", "Prowler's Leather Waistguard", "Officer's Waistguard",
+    "Thorium Greatmace", "Stalker's Mail Belt", "Netherpearl Shoulders" }
   for _, n in ipairs(yes) do check(P.worthIt(byName(n)), n .. " should be worth it") end
   for _, n in ipairs(no) do
     local ok, why = P.worthIt(byName(n))
@@ -112,15 +116,30 @@ step("worth it: endgame bind-on-pickup, anything that binds on equip or use, lev
   eq(why, "binds when picked up, level 17", "why not")
   _, why = P.worthIt(byName("Enchant Weapon - Insight"))
   eq(why, "an enchant learned at 140", "why not, an enchant")
+  -- the short reason the Customize list shows
+  local _, _, r = P.worthIt(byName("Black Sandals"))
+  eq(r, "levelling gear, BoP level 50", "reason: levelling gear")
+  _, _, r = P.worthIt(byName("Brilliant Wand"))
+  eq(r, "on 9 specs' BiS lists", "reason: BiS")
+  _, _, r = P.worthIt(byName("Talons of Wrath"))
+  eq(r, "on 1 spec's BiS list", "reason: BiS below the cut")
+  _, _, r = P.worthIt(byName("Gnomish Poultryizer"))
+  eq(r, "endgame, BoP level 60", "reason: endgame")
+  _, _, r = P.worthIt(byName("Enchant Cloak - Agility"))
+  eq(r, "enchant, skill 300", "reason: enchant")
+  -- every BiS entry is a bind-on-pickup Favor item
+  local made = {}
+  for _, t in ipairs(P.recipes()) do if t.binds == 1 and t.r then made[t.r.creates] = true end end
+  for item in pairs(P.BIS) do check(made[item], "P.BIS " .. item .. " is no bind-on-pickup Favor item") end
 end)
 
 local TOTEM, THORIUM_HELM, CLOAK_AGI, INSIGHT, BLACK_SANDALS, NECK_STR, FLAME_GOWN
-step("setup: Tailoring 300 and Enchanting 250 read; knows Black Sandals and Enchant Weapon - Insight", function()
+step("setup: Tailoring 300 and Enchanting 250 read; knows Black Sandals, Mageweave Reagent Bag and Enchant Weapon - Insight", function()
   local me = ns.me()
   BLACK_SANDALS, INSIGHT, FLAME_GOWN = byName("Black Sandals"), byName("Enchant Weapon - Insight"), byName("Flame Gown")
   TOTEM, CLOAK_AGI, NECK_STR, THORIUM_HELM = byName("Totem of Thunder"), byName("Enchant Cloak - Agility"),
     byName("Enchant Necklace - Strength"), byName("Enriched Thorium Helm")
-  me.profs[TAILORING] = { rank = 300, max = 300, known = { [BLACK_SANDALS.spell] = true } }
+  me.profs[TAILORING] = { rank = 300, max = 300, known = { [BLACK_SANDALS.spell] = true, [byName("Mageweave Reagent Bag").spell] = true } }
   me.profs[ENCHANTING] = { rank = 250, max = 300, known = { [INSIGHT.spell] = true } }
   me.profs[LEATHERWORKING] = nil
 end)
@@ -144,7 +163,7 @@ step("the plan: next quest step, writs by rank, recipes worth buying and whether
   PLAN = P.compute(S)
   eq(PLAN.standing, 6, "Honored"); eq(PLAN.next, 7, "next Revered"); eq(PLAN.toNext, 21000 - 9500, "to Revered")
   eq(PLAN.nextStep.key, "special", "next step")
-  eq(ns.tradePlanWindow.stepText(PLAN.nextStep, S, PLAN), "Fulfil 2 more writs for Special Deliveries (+4,000 rep, 30 Favor).", "step text")
+  eq(ns.tradePlanWindow.stepText(PLAN.nextStep, S, PLAN), "Fulfil 2 more writs for Special Deliveries (+4,000 rep, 30 Favor, once per character).", "step text")
   eq(PLAN.ranks[2].done, 2, "Journeyman done"); eq(PLAN.ranks[2].total, 45, "Journeyman writs")
   eq(PLAN.ranks[3].done, 1, "Expert done"); eq(PLAN.ranks[3].total, 60, "Expert writs")
   eq(PLAN.ranks[4].done, 1, "Artisan done"); eq(PLAN.ranks[4].total, 45, "Artisan writs")
@@ -201,7 +220,7 @@ step("the plan code: its exact first bytes, URL-safe, and a round trip", functio
   check(d.known[BLACK_SANDALS.item] and d.known[INSIGHT.item], "known recipes")
   n = 0
   for _ in pairs(d.known) do n = n + 1 end
-  eq(n, 2, "only those")
+  eq(n, 3, "only those")
   -- the writ bits are in quest order: 94004 is bit 1, 94212 bit 2 (byte 11 = 1100 0000)
   local h = S.writDone
   S.writDone = { [94004] = true, [94212] = true }
@@ -283,7 +302,11 @@ step("the Merchant's Favor plan: the goals side by side in gold, the cheapest fi
   eq(m.main.headline, "Where do you want to get to?", "the question")
   eq(#m.main.choice.rows, 3, "a row per goal")
   check(m.main.choice.rows[1].picked and not m.main.choice.rows[2].picked, "the cheapest picked")
-  check(m.main.choice.verdict:find("^Cheapest: the recipes worth buying, %d+g"), m.main.choice.verdict)
+  check(m.main.choice.verdict:find("^Cheapest: the recipes worth buying %(no pet or mount%), %d+g"), m.main.choice.verdict)
+  check(m.main.choice.rows[1].label:find("^Only the recipes worth buying: "), m.main.choice.rows[1].label)
+  eq(goals[1].goal, nil, "the recipes goal has no pet or mount")
+  for _, b in ipairs(goals[1].recipes) do check(b.t.standing <= goals[1].standing, "a recipe past the goal's standing") end
+  eq(m.main.buttons[2].label, "Customize selection", "the choice can be customized")
   for i, r in ipairs(m.main.choice.rows) do check((r.amount or i == 3) and r.note:find("%.$"), "gold and a note: " .. r.label) end
   -- the path to Revered: one AH list, Special Deliveries before the writs, each writ at its customer, the recipes
   local g = goals[2]
@@ -333,6 +356,113 @@ step("the Merchant's Favor plan: the goals side by side in gold, the cheapest fi
   ns.tradeFocus.paint(f)
   check(ns.focus.lines <= 12, "the choice: at most 12 lines: " .. ns.focus.lines)
   TF.state.picking = false
+  EverlookDBAuctionsAPI = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("Customize selection: every Favor recipe of yours with Favor, standing and a reason; picks change the plan, saved per character, Back to suggested", function()
+  local TF = ns.tradeFocus
+  P.resetPicks()
+  local s = P.read()
+  local plan = P.compute(s)
+  local sel = TF.selection(s, plan)
+  local byItem = {}
+  for _, r in ipairs(sel.rows) do
+    byItem[r.t.item] = r
+    check(r.t.skill == TAILORING or r.t.skill == ENCHANTING, "only your professions: " .. r.name)
+    check(type(r.reason) == "string" and r.reason ~= "" and r.favor > 0 and P.STANDINGS[r.standing], "reason, Favor, standing: " .. r.name)
+    eq(r.want, (P.worthIt(r.t)), "the rule sets the start: " .. r.name)
+  end
+  eq(sel.changed, 0, "no picks yet")
+  eq(sel.want, #plan.buy, "wanted and not learned = the plan's recipes")
+  local flame = byItem[FLAME_GOWN.item]
+  check(flame and not flame.want and flame.reason:find("^levelling gear, BoP level"), "Flame Gown: " .. tostring(flame and flame.reason))
+  check(byItem[BLACK_SANDALS.item].known, "learned ones are listed as learned")
+  -- want the Flame Gown, don't want the Totem of Thunder
+  P.setPick(FLAME_GOWN.item, true)
+  P.setPick(TOTEM.item, false)
+  eq(EverlookCraftChar.favorPicks[FLAME_GOWN.item], true, "saved per character")
+  s = P.read()
+  plan = P.compute(s)
+  local buy = {}
+  for _, b in ipairs(plan.buy) do buy[b.t.item] = true end
+  check(buy[FLAME_GOWN.item] and not buy[TOTEM.item], "the plan buys the picks only")
+  sel = TF.selection(s, plan)
+  eq(sel.changed, 2, "two picks")
+  check(TF.selectionLine(sel):find("^You want %d+ recipes: [%d,]+ Merchant's Favor in total, needs %a+%.$"), TF.selectionLine(sel))
+  local goals = TF.goals(s, plan, { only = "recipes" })
+  check(goals[1].key == "recipes" and goals[1].label:find("^Only your chosen recipes: "), goals[1].label)
+  local has = false
+  for _, b in ipairs(goals[1].recipes) do if b.t.item == FLAME_GOWN.item then has = true end end
+  check(has, "the goal counts the picked recipe")
+  -- a pick back to the rule is no pick
+  P.setPick(TOTEM.item, true)
+  eq(EverlookCraftChar.favorPicks[TOTEM.item], nil, "back to the rule: not saved")
+  -- the window: Customize selection opens the list, Back to suggested resets, Back to the goals returns
+  local f = rawget(_G, "EverlookCraftTradePlan")
+  EverlookCraftDB.settings.tradeGoal = nil
+  TF.state.picking, TF.state.customizing = true, false
+  ns.tradePlanWindow.open()
+  local m = TF.live(function() TF.paint(f) end)
+  eq(m.main.buttons[2].label, "Customize selection", "the button in the goal step")
+  m.main.buttons[2].fn()
+  check(TF.state.customizing and f.focus.custom and f.focus.custom:IsShown() and not f.focus.host:IsShown(), "the list shown")
+  local c = f.focus.custom
+  check(#c.list.items == #sel.rows, "every recipe in the list")
+  check(c.line:GetText():find("1 of your own pick", 1, true), c.line:GetText())
+  local row = c.list.rows[1]
+  check(row and row.toggle:GetText() and (row.toggle:GetText() == "Want" or row.toggle:GetText() == "Don't want" or row.toggle:GetText() == "Learned"), "a toggle in words")
+  -- a toggle: the pick flips and the list keeps its place
+  local first
+  for i, r in ipairs(c.list.rows) do if r.item and not r.item.known then first = r break end end
+  local was, picked = first.item.want, first.item.t
+  first.toggle:GetScript("OnClick")(first.toggle)
+  eq(P.wanted(picked), not was, "the toggle flips the pick")
+  c.reset:GetScript("OnClick")(c.reset)
+  check(not P.customized(), "Back to suggested: no picks")
+  check(not c.reset:IsEnabled(), "nothing to reset")
+  c.done:GetScript("OnClick")(c.done)
+  check(not TF.state.customizing and f.focus.host:IsShown() and not c:IsShown(), "back to the goals")
+  TF.state.picking = false
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("Crate Return: receipts fill the reputation the writs can't give, at the scribe's named spot, with the Favor trade-off", function()
+  local TF, W = ns.tradeFocus, ns.writs
+  -- no writs left on the auction house: only the one-time quests and the receipts
+  local wp = W.plan({}, 1000, { have = function() return 0 end, qty = function() return 100 end, steps = {},
+    receipt = { crate = 250000, crateGold = 5000, favorGold = 15 * 300 } })
+  eq(wp.receipts, 20, "1,000 rep: 20 receipts")
+  eq(wp.receiptFavor, 300, "300 Favor")
+  eq(wp.rep, 1000, "the reputation")
+  eq(wp.gold, 20 * 5000, "the crates' gold (the Favor is bought with crates in the Favor plan)")
+  eq(wp.buy[1][1], 250000, "the empty crates on the AH list"); eq(wp.buy[1][2], 20, "20 of them")
+  -- a writ cheaper per reputation goes first
+  local cheap = { w = { id = 1, quest = 1, rep = 300, item = 2, n = 1, map = 1433, x = 1, y = 1, seen = true }, writ = { cost = 0, how = "owned", have = 1 },
+    item = { id = 2, n = 1, unit = 100, how = "ah", have = 0, buy = 1 } }
+  local wp2 = W.plan({ cheap }, 1000, { have = function(id) return id == 1 and 1 or 0 end, qty = function() return 100 end, steps = {},
+    receipt = { crate = 250000, crateGold = 5000, favorGold = 4500 } })
+  eq(wp2.writs, 1, "the writ first"); eq(wp2.receipts, 14, "then 14 receipts for the last 700")
+  -- in the path: the scribe named with zone and coordinates and a Map button, the Favor trade-off, the hand-in
+  EverlookDBAuctionsAPI = { version = 2, price = function() return 10000, 600, 50, 3 end, addShoppingList = function() return true, true end }
+  local s = P.read()
+  local plan = P.compute(s)
+  local goals = TF.goals(s, plan, { only = "pet", wrows = {}, receipt = { crate = 250000, crateGold = 5000, favorGold = 4500 } })
+  local g
+  for _, x in ipairs(goals) do if x.key == "pet" then g = x end end
+  check(g and g.wp.receipts > 0, "the pet goal takes receipts when no writ is left")
+  eq(g.favorNeed, math.max(0, g.favor + g.wp.receiptFavor - s.favor - g.wp.favor), "the receipts' Favor is in the Favor to get")
+  local steps = TF.steps(s, plan, g)
+  local at = {}
+  for i, e in ipairs(steps) do at[e.key] = at[e.key] or i end
+  check(at.receipts and at.crateReturn and at.crates and at.crates < at.receipts and at.receipts < at.crateReturn, "crates, then receipts, then the hand-in")
+  local r = steps[at.receipts]
+  check(r.text:find("Dianne Softstep, Redridge Mountains 9.0 76.6", 1, true), r.text)
+  check(r.pin, "a Map button")
+  check(r.body:find("doesn't go to recipes", 1, true) and r.body:find("per 1,000 rep", 1, true), r.body)
+  check(steps[at.crateReturn].text:find("Marcy Baker", 1, true), steps[at.crateReturn].text)
+  local c = steps[at.crates]
+  check(c.body:find("Favor only comes from crates; writs give reputation.", 1, true) and c.body:find("for the Packmule Treat", 1, true), c.body)
   EverlookDBAuctionsAPI = nil
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)

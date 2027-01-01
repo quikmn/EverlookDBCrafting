@@ -27,12 +27,37 @@ P.GOALS = {
 -- WORTH IT: the Favor recipes a character at the level cap still wants. Only the professions it has. A recipe is worth
 -- it when what it makes
 --   - is no item (an enchant): learned at skill P.ENCHANT_SKILL or more (the lower enchants are for levelling);
---   - binds when picked up (gear, held items and tools for yourself): needs level P.BOP_LEVEL or more;
+--   - binds when picked up (gear, held items and tools for yourself): needs level P.BOP_LEVEL or more, or it is on a
+--     spec's BiS list at everlookdb.com (P.BIS);
 --   - binds when equipped or used (bags, gear to sell, gadgets like the glider): always;
 --   - doesn't bind (potions, elixirs, food, kits, bombs): its level is P.ITEM_LEVEL or more (its required level, else
 --     its item level when it has no required level).
--- Everything else is levelling filler: the low bind-on-pickup sets, lesser elixirs, early bombs and food.
-P.ENCHANT_SKILL, P.BOP_LEVEL, P.ITEM_LEVEL = 200, 50, 45
+-- Everything else is levelling filler: the bind-on-pickup sets up to level 50, lesser elixirs, early bombs and food.
+-- Why 52 for bind-on-pickup: the Favor recipes' own items jump from the level-50 sets (item level 55, the Honored
+-- 90-Favor belts, sandals, maces) to level 52 and up (item level 57 to 65: the relics, the wand, Enriched Thorium,
+-- the glaive). Of the 20 items at 50, 13 are on no BiS list and the others at best 4th or lower in their slot; every
+-- piece from 55 up is on one.
+P.ENCHANT_SKILL, P.BOP_LEVEL, P.ITEM_LEVEL = 200, 52, 45
+
+-- The bind-on-pickup Favor items on everlookdb.com's BiS lists (web/data/bis.json of 2027-01-01): item made -> how many
+-- specs list it, in a set (any phase, any budget) or among the 3 best alternatives for its slot. A 10th alternative
+-- 20 DPS behind doesn't count: every slot lists 10 to 15.
+P.BIS = {
+  [220606] = 1, -- Idol of the Dream (level 55): druid_feral_cat
+  [228176] = 3, -- Totem of Thunder (level 60): shaman_elemental, shaman_enhancement, shaman_restoration
+  [249385] = 9, -- Brilliant Wand (level 55): mages, shadow priest, warlocks
+  [249441] = 1, -- Talons of Wrath (level 40): druid_balance
+  [249442] = 1, -- Libram of Invocation (level 40): paladin_retribution
+  [250563] = 1, -- Warder's Sabatons (level 47): paladin_protection
+  [250572] = 1, -- Sentinel's Waistguard (level 50): paladin_protection
+  [250573] = 1, -- Warder's Waistguard (level 50): paladin_protection
+  [250583] = 1, -- Warder's Wristguards (level 45): paladin_protection
+  [250595] = 1, -- Enriched Thorium Breastplate (level 57): paladin_protection
+  [250596] = 1, -- Enriched Thorium Leggings (level 58): paladin_protection
+  [250597] = 1, -- Enriched Thorium Helm (level 58): paladin_protection
+  [250619] = 2, -- Legionite Glaive (level 58): druid_feral_cat, hunter_bm
+  [252474] = 1, -- Skulker's Leather Waistguard (level 50): druid_feral_cat
+}
 
 local try, plain = ns.try, ns.plain
 
@@ -66,21 +91,54 @@ function P.name(t)
   return it and it[1] or (t.r and t.r.name) or ("item " .. t.item)
 end
 
--- Is the recipe worth buying at the level cap (the rule above)? The second result says why not.
+-- Is the recipe worth buying at the level cap (the rule above)? The second result says why not, the third in a few
+-- words why or why not (the Customize list: "on 3 specs' BiS lists", "levelling gear, BoP level 45").
 function P.worthIt(t)
   if not t.makesItem then
     local learn = t.r and t.r.learn or 0
-    if learn >= P.ENCHANT_SKILL then return true end
-    return false, ("an enchant learned at %d"):format(learn)
+    if learn >= P.ENCHANT_SKILL then return true, nil, ("enchant, skill %d"):format(learn) end
+    return false, ("an enchant learned at %d"):format(learn), ("levelling enchant, skill %d"):format(learn)
   end
   if t.binds == 1 then
-    if t.reqLevel >= P.BOP_LEVEL then return true end
-    return false, ("binds when picked up, level %d"):format(t.reqLevel)
+    local creates = t.r and t.r.creates
+    local bis = creates and P.BIS[creates]
+    if bis then
+      return true, nil, bis == 1 and "on 1 spec's BiS list" or ("on %d specs' BiS lists"):format(bis)
+    end
+    if t.reqLevel >= P.BOP_LEVEL then return true, nil, ("endgame, BoP level %d"):format(t.reqLevel) end
+    return false, ("binds when picked up, level %d"):format(t.reqLevel), ("levelling gear, BoP level %d"):format(t.reqLevel)
   end
-  if t.binds == 2 or t.binds == 3 then return true end
+  if t.binds == 2 then return true, nil, "binds when equipped: sells" end
+  if t.binds == 3 then return true, nil, "binds when used" end
   local level = t.reqLevel > 1 and t.reqLevel or t.ilvl
-  if level >= P.ITEM_LEVEL then return true end
-  return false, ("level %d"):format(level)
+  if level >= P.ITEM_LEVEL then return true, nil, ("level %d"):format(level) end
+  return false, ("level %d"):format(level), ("levelling, level %d"):format(level)
+end
+
+-- The player's own picks (Customize selection), per character: { [recipe item] = true (want) | false (don't) }
+function P.picks()
+  local c = rawget(_G, "EverlookCraftChar")
+  if type(c) ~= "table" then return {} end
+  c.favorPicks = type(c.favorPicks) == "table" and c.favorPicks or {}
+  return c.favorPicks
+end
+-- does the plan buy it: the player's pick, else the rule. picks: P.read()'s (nil: the saved ones)
+function P.wanted(t, picks)
+  local p = (picks or P.picks())[t.item]
+  if p ~= nil then return p end
+  return (P.worthIt(t))
+end
+function P.setPick(item, want)
+  local t = P.recipes().byItem[item]
+  local picks = P.picks()
+  if t and want == (P.worthIt(t)) then picks[item] = nil else picks[item] = want end
+end
+function P.resetPicks()
+  local c = rawget(_G, "EverlookCraftChar")
+  if type(c) == "table" then c.favorPicks = {} end
+end
+function P.customized()
+  return next(P.picks()) ~= nil
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -128,7 +186,8 @@ end
 
 -- Everything the plan needs from the game, read once: { side, level, value, repKnown, favor (nil unknown), quests =
 -- { label, hired, special } (done), progress = { hired = { have, need }, special = ... }, writDone = { [quest] = true },
--- profs = { [skill] = { rank, max, read } }, known = { [recipe item] = true }, owned = { [goal key] = true/false } }
+-- profs = { [skill] = { rank, max, read } }, known = { [recipe item] = true }, owned = { [goal key] = true/false },
+-- picks = { [recipe item] = want } (Customize selection) }
 function P.read()
   local side = W().side()
   local s = { side = side, level = W().level(), quests = {}, progress = {}, writDone = {}, profs = {}, known = {}, owned = {} }
@@ -155,6 +214,8 @@ function P.read()
     if s.profs[t.skill] and knows(t) then s.known[t.item] = true end
   end
   for _, g in ipairs(P.GOALS) do s.owned[g.key] = P.owned(g) end
+  s.picks = {}
+  for k, v in pairs(P.picks()) do s.picks[k] = v end
   return s
 end
 
@@ -222,7 +283,7 @@ function P.compute(s)
       local known = s.known[t.item] or false
       p.favor = p.favor + 1
       if known then p.favorKnown = p.favorKnown + 1; out.knownList[#out.knownList + 1] = t end
-      if P.worthIt(t) then
+      if P.wanted(t, s.picks or {}) then
         p.worth = p.worth + 1
         if known then p.worthKnown = p.worthKnown + 1
         else

@@ -47,7 +47,7 @@ end
 function PW.stepText(c, s, plan)
   local npc = ns.DATA and ns.DATA.trade and ns.DATA.trade.npc[s.side]
   local who = npc and ns.DATA.npcs[npc] and ns.DATA.npcs[npc][1] or (s.side == "h" and "Dokimi" or "Marcy Baker")
-  local gives = ("+%s rep, %d Favor"):format(commas(c.rep), c.favor)
+  local gives = ("+%s rep, %d Favor, once per character"):format(commas(c.rep), c.favor)
   if c.key == "label" then
     return ("Fill a Waylaid Crate and hand it in to %s: the Shipping Label, %s."):format(who, gives)
   elseif c.key == "hired" then
@@ -159,7 +159,11 @@ function PW.lines(s, plan)
         ("%d Artisan, %d Expert, %d Journeyman."):format(plan.ranks[4] and plan.ranks[4].left or 0,
           plan.ranks[3] and plan.ranks[3].left or 0, plan.ranks[2] and plan.ranks[2].left or 0),
         "Counted with the most reputation first; the writs plan picks the cheapest ones." }
-      if e.short then tip[#tip + 1] = "A Forged Delivery Receipt (15 Favor) turns an empty crate into +50 rep." end
+      if e.short then
+        local v = ns.writs.RECEIPT.vendor[s.side] or ns.writs.RECEIPT.vendor.a
+        tip[#tip + 1] = ("Crate Return: a Forged Delivery Receipt (15 Favor, %s, %s %.1f %.1f) on an empty Waylaid Crate gives +50 rep, any number of times."):format(
+          v.name, ns.map.zoneName(v.map) or "zone unknown", v.x, v.y)
+      end
       tip[#tip + 1] = "Click: the writs plan for " .. P().STANDINGS[g.standing] .. "."
       add(e.short and "lock" or "todo", text, { click = "writs", standing = g.standing, tip = tip })
     end

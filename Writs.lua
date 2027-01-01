@@ -40,6 +40,15 @@ W.STEPS = {
   { key = "special", name = "Special Deliveries", rep = 4000, favor = 30, writs = 3 },
 }
 
+-- Crate Return (quest 93862, repeatable until Exalted): a Forged Delivery Receipt (15 Merchant's Favor from the
+-- Uncertified Scribe) used on an unfilled Waylaid Crate makes a Notarized Shipping Container; Marcy Baker or Dokimi
+-- take it for +50 reputation and 1 silver, no Favor. Seen in game on 2026-12-30 (21 hand-ins, 50 each); the vendors'
+-- spots are AllTheThings' (not in Data.lua's NPCs).
+W.RECEIPT = { item = 262902, container = 262917, quest = 93862, favor = 15, rep = 50, vendor = {
+  a = { npc = 256742, name = "Dianne Softstep", map = 1433, x = 9.0, y = 76.6 },
+  h = { npc = 256672, name = "Kurvelk Shadowhoof", map = 1413, x = 49.8, y = 30.0 },
+} }
+
 ns.DEFAULTS.settings.writTarget = 8 -- the standing to reach (5 Friendly .. 8 Exalted)
 ns.DEFAULTS.settings.writGain = 0   -- or this much more reputation (0: the standing)
 ns.DEFAULTS.settings.writTier = 0   -- 0 all, else 2..4
@@ -253,8 +262,12 @@ end
 -- label isn't done yet); "Special Deliveries" comes free with the plan's third writ once "You're Hired!" is done or
 -- planned.
 
+-- Crate Return joins in too when o.receipt is given: each +50 reputation for one empty Waylaid Crate (o.receipt.crate,
+-- bought at the auction house or yours) and 15 Favor, ranked at the crate's gold plus the Favor's gold (o.receipt.gold);
+-- any number of times.
 -- rows: a ranking (W.rank / W.current). need: reputation. o = { have(id), qty(id), steps (W.steps()), crateCost
--- (gold for one stocked crate, nil unknown), labelDone }. Returns { writs, rep, gold, favor (Merchant's Favor the
+-- (gold for one stocked crate, nil unknown), labelDone, receipt = { crate (item), crateGold, favorGold (one receipt's
+-- 15 Favor in gold) } }. Also returns receipts, receiptFavor. Returns { writs, rep, gold, favor (Merchant's Favor the
 -- quests give), unconfirmed (reputation not yet seen at a player's turn-in), short, picks = { { res, n, rep, gold } }
 -- (cheapest per reputation first), steps = { { step, rep, gold, crates } } (the one-time quests taken), buy = { { id,
 -- n } } (the auction house), vendor, crafts = { { recipe, n } }, skipped (writs left out: customer unknown) }
@@ -278,7 +291,14 @@ function W.plan(rows, need, o)
     return math.max(0, q - (usedAH[id] or 0))
   end
   local plan = { writs = 0, rep = 0, gold = 0, favor = 0, unconfirmed = 0, picks = {}, steps = {}, buy = {}, vendor = {},
-    crafts = {}, skipped = 0 }
+    crafts = {}, skipped = 0, receipts = 0, receiptFavor = 0, receiptGold = 0 }
+  local rc = o.receipt
+  local function receiptNext()
+    if not (rc and rc.crate and rc.favorGold) then return nil end
+    if ownLeft(rc.crate) > 0 then return { own = true, cost = rc.favorGold } end
+    if rc.crateGold and ahLeft(rc.crate) >= 1 then return { own = false, cost = rc.crateGold + rc.favorGold } end
+    return nil
+  end
   local pickOf, buyIdx, vendIdx, craftIdx = {}, {}, {}, {}
   local function add(list, idx, id, n)
     if n <= 0 then return end
@@ -348,7 +368,16 @@ function W.plan(rows, need, o)
         end
       end
     end
-    if hired and not plan.hired and (not bestKey or hired.gold / hired.rep <= bestKey) then
+    local rx = receiptNext()
+    local rKey = rx and rx.cost / W.RECEIPT.rep
+    if rx and (not bestKey or rKey < bestKey - 1e-9) and not (hired and not plan.hired and hired.gold / hired.rep <= rKey) then
+      if rx.own then usedOwn[rc.crate] = (usedOwn[rc.crate] or 0) + 1
+      else usedAH[rc.crate] = (usedAH[rc.crate] or 0) + 1; add(plan.buy, buyIdx, rc.crate, 1) end
+      local gold = rx.own and 0 or rc.crateGold
+      plan.receipts, plan.receiptFavor = plan.receipts + 1, plan.receiptFavor + W.RECEIPT.favor
+      plan.receiptGold = plan.receiptGold + gold
+      plan.rep, plan.gold = plan.rep + W.RECEIPT.rep, plan.gold + gold
+    elseif hired and not plan.hired and (not bestKey or hired.gold / hired.rep <= bestKey) then
       plan.hired = true
       take(hired)
       bonus()
@@ -391,7 +420,7 @@ function W.plan(rows, need, o)
   if not plan.short and plan.writs >= W.PLAN_MAX and plan.rep < need then
     plan.short = ("stopped at %d writs"):format(W.PLAN_MAX)
   end
-  if not plan.short and #cands == 0 and #plan.steps == 0 then plan.short = "no writ has a price yet" end
+  if not plan.short and #cands == 0 and #plan.steps == 0 and plan.receipts == 0 then plan.short = "no writ has a price yet" end
   table.sort(plan.picks, function(x, y)
     local a, b = x.gold / x.rep, y.gold / y.rep
     if a ~= b then return a < b end
@@ -408,6 +437,21 @@ function W.crateCost()
     if res.total and (not best or res.total < best) then best = res.total end
   end
   return best
+end
+
+-- Crate Return's costs now: { crate (the cheapest unfilled crate to buy, or one you have), crateGold, favorGold (15
+-- Favor at the cheapest crate's gold per Favor) }, or nil when no crate has a price. rows: Favor's ranking.
+function W.receiptCost(rows, haveOf)
+  local crate, crateGold, owned, perFavor
+  for _, res in ipairs(rows or ns.favor.current()) do
+    if res.perFavor and (not perFavor or res.perFavor < perFavor) then perFavor = res.perFavor end
+    local cost = res.crate and res.crate.how == "ah" and res.crate.cost
+    if cost and (not crateGold or cost < crateGold) then crate, crateGold = res.c.id, cost end
+    if not owned and haveOf and (haveOf(res.c.id) or 0) > 0 then owned = res.c.id end
+  end
+  crate = crate or owned
+  if not (crate and perFavor) then return nil end
+  return { crate = crate, crateGold = crateGold, favorGold = perFavor * W.RECEIPT.favor }
 end
 
 -- the plan for the saved goal and filters

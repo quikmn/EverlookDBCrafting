@@ -76,7 +76,9 @@ function TF.goals(s, plan, o)
   if #plan.buy > 0 then
     local st = plan.standing
     for _, b in ipairs(plan.buy) do st = math.max(st, b.t.standing) end
-    add("recipes", st, nil, "The recipes worth buying: " .. names(plan.buy, 2), "the recipes worth buying")
+    local mine = P().customized()
+    add("recipes", st, nil, (mine and "Only your chosen recipes: " or "Only the recipes worth buying: ") .. names(plan.buy, 2),
+      mine and "your chosen recipes (no pet or mount)" or "the recipes worth buying (no pet or mount)")
   end
   for _, e in ipairs(plan.goals) do
     if not e.owned then
@@ -96,12 +98,15 @@ function TF.goals(s, plan, o)
   if crateCost == nil then crateCost = W().crateCost() end
   local hired
   for _, st in ipairs(steps) do if st.key == "hired" and not st.done then hired = st end end
+  -- Crate Return: 50 reputation for an empty crate and 15 Favor, when that beats the next writ
+  local receipt = o.receipt
+  if receipt == nil then receipt = W().receiptCost(frows, have) end
   for _, g in ipairs(out) do
     g.repNeed = math.max(0, W().STARTS[g.standing] - s.value)
     if not o.only or o.only == g.key then
       g.wp = W().plan(wrows, g.repNeed, { have = have, qty = qty, steps = steps, crateCost = crateCost,
-        labelDone = s.quests.label })
-      g.favorNeed = math.max(0, g.favor - (s.favor or 0) - g.wp.favor)
+        labelDone = s.quests.label, receipt = receipt or nil })
+      g.favorNeed = math.max(0, g.favor + g.wp.receiptFavor - (s.favor or 0) - g.wp.favor)
       g.fp = Fv().plan(frows, g.favorNeed, { have = have, qty = qty, labelDone = s.quests.label,
         hired = not g.wp.hired and hired or nil })
       -- "You're Hired!" taken for reputation needs its crates bought too: at least that many in the crate plan
@@ -166,6 +171,37 @@ TF.merge = merge
 
 local function place(npc) return npc and ns.sources.npcAt(npc) or nil end
 
+-- why so many crates: Merchant's Favor only comes from crates (writs give reputation), and what the Favor is for
+function TF.favorWhy(g)
+  local rec, parts = 0, {}
+  for _, b in ipairs(g.recipes) do rec = rec + b.t.favor end
+  if rec > 0 then parts[#parts + 1] = ("%s for %d %s"):format(commas(rec), #g.recipes, plural(#g.recipes, "recipe")) end
+  if g.goal then parts[#parts + 1] = ("%s for the %s"):format(commas(g.goal.goal.favor), g.goal.goal.name) end
+  if (g.wp.receiptFavor or 0) > 0 then parts[#parts + 1] = ("%s for receipts"):format(commas(g.wp.receiptFavor)) end
+  local unseen
+  local live = rawget(_G, "EverlookCraftDB") and EverlookCraftDB.favorLive or {}
+  for _, pk in ipairs(g.fp.picks or {}) do
+    local c = pk.c
+    if c and c.tier == 4 and c.crafted and not (live[c.id] and live[c.id].favor) then unseen = c.favor end
+  end
+  return ("Favor only comes from crates; writs give reputation. The Favor: %s. Fewer recipes: Customize selection.%s"):format(
+    #parts > 0 and table.concat(parts, ", ") or "none",
+    unseen and (" %d Favor per Artisan crafted crate is AllTheThings' figure, not yet seen at a hand-in."):format(unseen) or "")
+end
+
+-- the receipts against the writs, per 1,000 reputation
+function TF.receiptWhy(g)
+  local n = g.wp.receipts or 0
+  local R = W().RECEIPT
+  local per = n > 0 and ((g.wp.receiptGold / n) + (g.fp.favor > 0 and g.fp.gold / g.fp.favor or 0) * R.favor) or 0
+  local writs = g.wp.writs > 0 and (g.wp.gold - g.wp.receiptGold) / math.max(1, g.wp.rep - n * R.rep) or nil
+  local line = ("receipts: %s Favor and %d empty crates per 1,000 rep, about %s"):format(commas(1000 / R.rep * R.favor),
+    1000 / R.rep, ns.money(per * 1000 / R.rep, true))
+  if writs then line = line .. ("; writs: about %s per 1,000 rep"):format(ns.money(writs * 1000, true)) end
+  if g.wp.short or (g.wp.writs == 0) then line = line .. "; the auction house has no more writs you can do" end
+  return line .. "."
+end
+
 function TF.steps(s, plan, g)
   local out = {}
   local side = s.side
@@ -224,10 +260,30 @@ function TF.steps(s, plan, g)
   local crates = g.fp.crates
   if crates > 0 then
     local first = not s.quests.label and " The first one gives the Shipping Label." or ""
-    step({ key = "crates", npc = officer, what = "Waylaid Crates",
-      text = ("Fill %d Waylaid %s and hand them in to %s."):format(crates, plural(crates, "Crate"), officerAt),
+    local why = TF.favorWhy(g)
+    step({ key = "crates", npc = officer, what = "Waylaid Crates", why = why,
+      text = ("Fill %d Waylaid %s for %s Favor (crates are its only source), %s, and hand them in to %s."):format(crates,
+        plural(crates, "Crate"), commas(g.fp.favor), ns.money(g.fp.gold, true), officerAt),
       headline = ("Fill %d Waylaid %s and hand them in"):format(crates, plural(crates, "Crate")),
-      body = ("To %s.%s"):format(officerAt, first) })
+      body = ("To %s: %s Merchant's Favor for %s.%s %s"):format(officerAt, commas(g.fp.favor), ns.money(g.fp.gold, true), first, why) })
+  end
+  -- Crate Return: the receipts from the scribe, then the containers to the officer
+  local n = g.wp.receipts or 0
+  if n > 0 then
+    local R = W().RECEIPT
+    local v = R.vendor[side] or R.vendor.a
+    local vAt = ("%s, %s %.1f %.1f"):format(v.name, ns.map.zoneName(v.map) or "zone unknown", v.x, v.y)
+    local pin = function() ns.map.pinAt(v.map, v.x, v.y, v.name, { why = "Buy from", what = "Forged Delivery Receipt", source = "Merchant's Favor plan" }) end
+    step({ key = "receipts", pin = pin, what = "Forged Delivery Receipt",
+      text = ("Buy %d Forged Delivery %s from %s: %s Favor."):format(n, plural(n, "Receipt"), vAt, commas(n * R.favor)),
+      headline = ("Buy %d Forged Delivery %s"):format(n, plural(n, "Receipt")),
+      body = ("From %s, %d Merchant's Favor each, %s in total. That Favor doesn't go to recipes: %s"):format(vAt, R.favor,
+        commas(n * R.favor), TF.receiptWhy(g)) })
+    step({ key = "crateReturn", npc = officer, what = "Crate Return",
+      text = ("Use each receipt on an empty Waylaid Crate and hand the %d %s to %s: +%s rep."):format(n,
+        plural(n, "Notarized Shipping Container"), officerAt, commas(n * R.rep)),
+      headline = ("Hand in %d Notarized Shipping %s"):format(n, plural(n, "Container")),
+      body = ("Use a Forged Delivery Receipt on an empty Waylaid Crate, then hand it to %s: Crate Return, +%d reputation each, any number of times."):format(officerAt, R.rep) })
   end
   quest("special")
   -- 4. each writ at its customer, zone by zone
@@ -284,7 +340,8 @@ function TF.model(s, plan, o)
   if #goals == 0 then
     m.progress = { text = standingLine(s), now = 1, from = 0, to = 1, noMarks = true }
     m.main = { step = "Done", headline = "Nothing left to get",
-      body = "You know every Favor recipe worth buying for your professions and have the pet and the mount." }
+      body = "You know every Favor recipe you want for your professions and have the pet and the mount.",
+      buttons = { { label = "Customize selection", style = "normal", fn = o.onCustomize } } }
     return m, goals
   end
   local byKey = {}
@@ -312,7 +369,9 @@ function TF.model(s, plan, o)
       or ("Cheapest: %s, %s."):format(c.short, ns.money(c.gold, true))
     m.main = { step = "Step 1: pick the goal", headline = "Where do you want to get to?",
       choice = { rows = rows, verdict = verdict },
-      buttons = { { label = "Plan this goal", fn = o.onPlan and function() o.onPlan(pickedKey) end } } }
+      buttons = { { label = "Plan this goal", fn = o.onPlan and function() o.onPlan(pickedKey) end },
+        { label = "Customize selection", style = "normal", fn = o.onCustomize,
+          tip = { "Customize selection", "Every Merchant's Favor recipe for your professions, with its Favor and standing: say which you want. The goals and the plan count only those." } } } }
     return m, goals
   end
   -- step 2 on: the path
@@ -355,9 +414,199 @@ function TF.model(s, plan, o)
 end
 
 ---------------------------------------------------------------------------------------------------------------------
+-- Customize selection: every Favor recipe for this character's professions, want or don't want. The rule sets the
+-- start; the player's picks (EverlookCraftChar.favorPicks) win. Built when the list opens, nothing per frame.
+
+-- s, plan: TradePlan's read and compute. Returns { rows = { { t, name, prof, favor, standing, reason, want, suggested,
+-- known } } (by profession, then standing, Favor and name), want (not learned), favor (their Favor), standing (the
+-- highest they need), changed (picks that differ from the rule) }
+function TF.selection(s, plan)
+  local out = { rows = {}, want = 0, favor = 0, standing = 0, changed = 0 }
+  local picks = s.picks or {}
+  for _, t in ipairs(P().recipes()) do
+    if s.profs[t.skill] then
+      local suggested, _, reason = P().worthIt(t)
+      local want = P().wanted(t, picks)
+      local r = { t = t, name = (P().name(t):gsub("^%a+: ", "")), prof = ns.profName(t.skill), favor = t.favor,
+        standing = t.standing, reason = reason, want = want, suggested = suggested, known = s.known[t.item] or false }
+      out.rows[#out.rows + 1] = r
+      if want ~= suggested then out.changed = out.changed + 1 end
+      if want and not r.known then
+        out.want, out.favor = out.want + 1, out.favor + t.favor
+        out.standing = math.max(out.standing, t.standing)
+      end
+    end
+  end
+  table.sort(out.rows, function(a, b)
+    if a.prof ~= b.prof then return a.prof < b.prof end
+    if a.known ~= b.known then return not a.known end
+    if a.want ~= b.want then return a.want end
+    if a.standing ~= b.standing then return a.standing < b.standing end
+    if a.favor ~= b.favor then return a.favor < b.favor end
+    return a.name < b.name
+  end)
+  return out
+end
+
+-- the summary line over the list
+function TF.selectionLine(sel)
+  if sel.want == 0 then return "No recipe chosen: the goals are the pet and the mount only." end
+  return ("You want %d %s: %s Merchant's Favor in total, needs %s."):format(sel.want, plural(sel.want, "recipe"),
+    commas(sel.favor), P().STANDINGS[sel.standing] or "Neutral")
+end
+
+local function rgbaOr(c) return c[1], c[2], c[3], c[4] or 1 end
+
+local function sound()
+  if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "SFX") end
+end
+
+-- the list's frame over the plan's host (made once)
+local function customFrame(f)
+  local fo = f.focus
+  if fo.custom then return fo.custom end
+  local T = f.T or ns.widgets.theme()
+  local UI = LibStub("EverlookUI-1")
+  local c = CreateFrame("Frame", nil, f)
+  c:SetAllPoints(fo.host)
+  c.eluiTheme = T
+  c.title = UI.Text(c, T.fontTitle + 1, T.text)
+  c.title:SetPoint("TOPLEFT", 18, -12)
+  c.title:SetText("Customize selection")
+  c.line = UI.Text(c, T.font + 1, T.text)
+  c.line:SetPoint("TOPLEFT", 18, -38)
+  c.line:SetPoint("RIGHT", c, "RIGHT", -18, 0)
+  c.line:SetJustifyH("LEFT")
+  c.done = UI.Button(c, "Back to the goals", function()
+    sound()
+    TF.state.customizing, TF.state.picking, TF.state.pending = false, true, nil
+    TF.paint(f)
+  end, 150)
+  c.done:SetPoint("TOPRIGHT", -18, -10)
+  c.done:SetHeight(26)
+  c.reset = UI.Button(c, "Back to suggested", function(self)
+    local n = c.sel and c.sel.changed or 0
+    P().resetPicks()
+    TF.gen = TF.gen + 1
+    sound()
+    self:SetText("Suggested \226\156\147")
+    ns.print(("Customize selection: back to the suggested recipes (%d %s undone)."):format(n, plural(n, "pick")))
+    if C_Timer then C_Timer.After(1.5, function() self:SetText("Back to suggested") end) end
+    TF.paintCustom(f)
+  end, 150)
+  c.reset:SetPoint("RIGHT", c.done, "LEFT", -8, 0)
+  c.reset:SetHeight(26)
+  c.reset:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Back to suggested", 1, 1, 1)
+    GameTooltip:AddLine("Undoes your picks: the recipes worth buying at the level cap again.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  c.reset:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  local head = UI.Text(c, T.fontSmall + 1, T.muted)
+  head:SetPoint("TOPLEFT", 18, -66)
+  head:SetText("Recipe  \194\183  why")
+  c.headR = UI.Text(c, T.fontSmall + 1, T.muted)
+  c.headR:SetPoint("TOPRIGHT", -140, -66)
+  c.headR:SetJustifyH("RIGHT")
+  c.headR:SetText("Standing      Favor")
+  local ROWH = 44
+  c.list = ns.widgets.VList(c, T, ROWH, function(list)
+    local r = ns.widgets.RowCard(list, T)
+    r.name = UI.Text(r, T.font + 1, T.text)
+    r.name:SetPoint("TOPLEFT", 12, -7)
+    r.name:SetJustifyH("LEFT")
+    r.why = UI.Text(r, T.fontSmall + 1, T.muted)
+    r.why:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -4)
+    r.why:SetJustifyH("LEFT")
+    r.favor = UI.Text(r, T.font + 1, T.text)
+    r.favor:SetPoint("RIGHT", r, "RIGHT", -132, 0)
+    r.favor:SetJustifyH("RIGHT")
+    r.standing = UI.Text(r, T.font, T.muted)
+    r.standing:SetPoint("RIGHT", r, "RIGHT", -200, 0)
+    r.standing:SetJustifyH("RIGHT")
+    r.toggle = ns.widgets.Chip(r, "Want", nil, 112)
+    r.toggle:SetPoint("RIGHT", r, "RIGHT", -10, 0)
+    r.toggle:SetHeight(26)
+    r.toggle:SetScript("OnClick", function(self)
+      local it = r.item
+      if not it or it.known then return end
+      P().setPick(it.t.item, not it.want)
+      TF.gen = TF.gen + 1
+      sound()
+      TF.paintCustom(f, true)
+    end)
+    r.toggle:HookScript("OnEnter", function(self)
+      local it = r.item
+      if not it then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(it.known and "Learned" or (it.want and "Want" or "Don't want"), 1, 1, 1)
+      GameTooltip:AddLine(it.known and "You know this recipe." or
+        (it.want and "Click: don't want it. The plan leaves it out." or "Click: want it. The plan buys it."), 0.8, 0.8, 0.8, true)
+      if not it.known then
+        GameTooltip:AddLine(("Suggested: %s (%s)."):format(it.suggested and "want" or "don't want", it.reason), 0.8, 0.8, 0.8, true)
+      end
+      GameTooltip:Show()
+    end)
+    r.toggle:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    return r
+  end, function(r, it)
+    r.name:SetText(it.name)
+    r.name:SetWidth(math.max(120, r:GetWidth() - 340))
+    local why = it.prof .. "  \194\183  " .. it.reason
+    if not it.known and it.want ~= it.suggested then why = why .. "  \194\183  your pick" end
+    r.why:SetText(why)
+    r.why:SetWidth(math.max(120, r:GetWidth() - 340))
+    r.standing:SetText(P().STANDINGS[it.standing] or "")
+    r.favor:SetText(("%d Favor"):format(it.favor))
+    if it.known then
+      r.toggle:SetText("Learned")
+      r.toggle:SetActive(false)
+      r.toggle:Disable()
+    else
+      r.toggle:Enable()
+      r.toggle:SetText(it.want and "Want" or "Don't want")
+      r.toggle:SetActive(it.want)
+    end
+    r.name:SetTextColor(rgbaOr(it.known and T.muted or T.text))
+  end, 4, "No Favor recipes for your professions.")
+  c.list:SetPoint("TOPLEFT", 14, -84)
+  c.list:SetPoint("BOTTOMRIGHT", -14, 26)
+  c.more = UI.Text(c, T.fontSmall + 1, T.muted)
+  c.more:SetPoint("BOTTOM", c, "BOTTOM", 8, 6)
+  c.moreIcon = c:CreateTexture(nil, "ARTWORK")
+  c.moreIcon:SetSize(12, 12)
+  c.moreIcon:SetPoint("RIGHT", c.more, "LEFT", -4, 0)
+  c.moreIcon:SetVertexColor(rgbaOr(T.muted))
+  local render = c.list.Render
+  c.list.Render = function(self)
+    render(self)
+    local below = #self.items - self.offset - self:Visible()
+    if below > 0 then c.more:SetText(("%d more"):format(below)); UI.SetIcon(c.moreIcon, "chevron")
+    elseif self.offset > 0 then c.more:SetText("more above"); UI.SetIcon(c.moreIcon, "chevron-up") end
+    c.more:SetShown(below > 0 or self.offset > 0)
+    c.moreIcon:SetShown(below > 0 or self.offset > 0)
+  end
+  fo.custom = c
+  return c
+end
+
+-- draw the list: keep the scroll place when a toggle changed it
+function TF.paintCustom(f, keep)
+  local c = customFrame(f)
+  local s = P().read()
+  local plan = P().compute(s)
+  local sel = TF.selection(s, plan)
+  c.sel = sel
+  c.line:SetText(TF.selectionLine(sel) .. (sel.changed > 0 and ("  %d of your own %s."):format(sel.changed, plural(sel.changed, "pick")) or ""))
+  c.reset:SetEnabled(sel.changed > 0)
+  c.list:SetItems(sel.rows, keep)
+end
+
+---------------------------------------------------------------------------------------------------------------------
 -- The windows' side: one state for both (the goal is saved; "picking" is the open choice)
 
-TF.state = { picking = false, pending = nil }
+TF.state = { picking = false, pending = nil, customizing = false }
 
 -- the model for the game now, with the clicks wired to redraw(): model, goals, steps
 function TF.live(redraw, onDetails, detailsNote)
@@ -376,6 +625,7 @@ function TF.live(redraw, onDetails, detailsNote)
       if open then st.picking, st.pending = true, nil else st.pending = key end
       redraw()
     end,
+    onCustomize = function() st.customizing = true; redraw() end,
     onPlan = function(key)
       set.tradeGoal, st.picking, st.pending = key, false, nil
       redraw()
@@ -407,12 +657,22 @@ function TF.paint(f)
   if not (fo and f:IsShown()) or busy then return end
   if ns.try(rawget(_G, "InCombatLockdown")) then TF.dirty = TF.dirty or {}; TF.dirty[f] = true return end
   local details = f.focusDetails
+  local custom = TF.state.customizing and not details
   for _, fr in ipairs(fo.hide) do fr:SetShown(details) end
-  fo.host:SetShown(not details)
+  fo.host:SetShown(not details and not custom)
+  if fo.custom then fo.custom:SetShown(custom) end
   fo.back:SetShown(details)
   if f.footer then f.footer:SetShown(details) end
   if f.sub then f.sub:SetShown(details) end -- the plan's first line says the standing
   if details then fo.details() return end
+  if custom then
+    customFrame(f):Show()
+    busy = true
+    local ok, err = pcall(TF.paintCustom, f)
+    busy = false
+    if not ok then ns.print("Customize selection failed: " .. tostring(err)) end
+    return
+  end
   busy = true
   local ok, err = pcall(function()
     local m = TF.live(function() TF.paint(f) end, function() f.focusDetails = true; TF.paint(f) end, fo.note)
