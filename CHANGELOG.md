@@ -1,5 +1,13 @@
 # EverlookDB Crafting
 
+## v0.31.2 (2027-01-02)
+
+- Customize selection is grouped by profession. Each profession the addon reads for this character has a header with its icon, "6 of 14 included", the Favor of what is included, and its own Include tick box. Untick it to leave the whole profession out of the goals, the Favor, the crates, the AH list and the steps. Tick it again to get its suggested recipes back. The box shows a bar when only some of its recipes are included. The chevron on the header hides or shows its recipes.
+- Each recipe has the icon of what it makes (the formula's icon for an enchant). Hover the row or the icon to see the game's item tooltip. Shift-click links it in chat and Ctrl-click tries it on. The Want / Don't want buttons are now an Include tick box. Click anywhere on the row to tick or untick it. A recipe left out is dimmed and stays where it is, so you can tick it back.
+- The list opens shorter. Professions with recipes included open, showing those recipes first. The rest are behind "Show the other 53 recipes". Professions with nothing included stay closed.
+- Under the summary, a second line says what the plan for the included recipes costs: crates, writs and gold in total. It changes with every tick. Back to suggested also undoes the professions you left out. Standing and Favor now sit in their own columns ("Friendly120 Favor" ran together).
+- Potion of Elemental Purging (level 40, skill 280) and Potion of Venomous Blood (level 30, skill 275) now count as worth buying. A potion, elixir or other consumable whose recipe is learned at skill 250 or more now counts whatever its required level. No other Favor recipe changes. Dragonfire Potion (skill 245, level 35) still doesn't count.
+
 ## v0.31.1 (2027-01-01)
 
 - Merchant's Favor recipes worth buying: a bind-on-pickup item now counts only when it is still useful at level 60. That means required level 52 or higher, or a place on a spec's BiS list on everlookdb.com (in a set, or among the 3 best choices for its slot). The level-50 sets (item level 55 belts, sandals and maces) no longer count: 13 of those 20 items are on no BiS list, and the rest rank 4th or lower in their slot. Seven lower pieces count now because they are on a BiS list: Talons of Wrath, Libram of Invocation, Warder's Wristguards, Warder's Sabatons, Warder's Waistguard, Sentinel's Waistguard and Skulker's Leather Waistguard. Tailoring keeps only the two reagent bags. For Tailoring and Alchemy that is 19 recipes and 3,060 Favor, and Honored is enough.
