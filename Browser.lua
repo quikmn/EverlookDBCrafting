@@ -376,12 +376,7 @@ end
 -- select the recipe in your profession window (the game opens it when it can); crafting stays with the game's Create
 function B.showRecipe(r)
   if not r then return end
-  local TS = C_TradeSkillUI
-  local ok = false
-  if TS and TS.OpenRecipe then ok = pcall(TS.OpenRecipe, r.spell) end
-  if not ok and TS and TS.SetRecipeItemNameFilter and ProfessionsFrame and ProfessionsFrame:IsShown() then
-    ok = pcall(TS.SetRecipeItemNameFilter, r.name)
-  end
+  local ok = ns.craftNow.showRecipe(r)   -- by the window's recipe ID; opens the window first when it is closed
   if not ok then ns.print(("open your %s window to craft %s."):format(ns.profName(r.skill), r.name)) end
 end
 

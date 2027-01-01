@@ -279,10 +279,10 @@ end
 
 -- Put items ({ { itemID, count } }) on EverlookDB Auctions' shopping list listName. true and a message, false and
 -- why, or nil, "loading" (it tries again by itself in a moment and says how it went).
-function F.sendList(listName, items, retry)
+function F.sendList(listName, items, retry, info)
   local api = rawget(_G, "EverlookDBAuctionsAPI")
   if not F.auctionsCanShop() then return false, "EverlookDB Auctions (version with shopping lists) isn't installed." end
-  local ok, done, why = pcall(api.addShoppingList, listName, items)
+  local ok, done, why = pcall(api.addShoppingList, listName, items, info)
   if not ok then return false, "EverlookDB Auctions refused the list." end
   if done then return true, ns.shoppingSaid(#items, listName) end
   -- the game hasn't loaded every item's name yet (a crate you've never had): ask for them and try again shortly
@@ -291,7 +291,7 @@ function F.sendList(listName, items, retry)
       if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, it[1]) end
     end
     C_Timer.After(1, function()
-      local ok2, msg = F.sendList(listName, items, (retry or 0) + 1)
+      local ok2, msg = F.sendList(listName, items, (retry or 0) + 1, info)
       if ok2 ~= nil then ns.print(ok2 and msg or ("couldn't make the list: " .. tostring(msg))) end
     end)
     return nil, "loading"
@@ -306,7 +306,9 @@ function F.sendToAuctions(res)
   if not res then return false, "pick a crate first." end
   local items = F.shoppingItems(res)
   if #items == 0 then return false, "nothing to buy at the auction house for this crate." end
-  return F.sendList(F.listName(res), items)
+  local crate = F.listName(res):gsub("^Favor: ", "")
+  return F.sendList(F.listName(res), items, nil, { source = "EverlookDB Crafting \194\183 Merchant's Favor",
+    why = ("Merchant's Favor: %s crate for %s, materials to buy"):format(crate, (UnitName and UnitName("player")) or "you") })
 end
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -479,7 +481,8 @@ F.PLAN_LIST = "Favor: bulk"
 function F.sendPlan(plan)
   if not plan or plan.crates == 0 then return false, "set a Favor goal first (and scan the auction house for prices)." end
   if #plan.buy == 0 then return false, "nothing to buy at the auction house: you have it all, or it comes from a vendor." end
-  return F.sendList(F.PLAN_LIST, plan.buy)
+  return F.sendList(F.PLAN_LIST, plan.buy, nil, { source = "EverlookDB Crafting \194\183 Merchant's Favor",
+    why = ("Merchant's Favor: %d crates for %s, materials to buy"):format(plan.crates, (UnitName and UnitName("player")) or "you") })
 end
 
 ---------------------------------------------------------------------------------------------------------------------

@@ -421,7 +421,8 @@ end
 function W.sendPlan(plan)
   if not plan or plan.writs == 0 then return false, "no plan yet: set a goal (and scan the auction house for prices)." end
   if #plan.buy == 0 then return false, "nothing to buy at the auction house: you have it all, or it comes from a vendor." end
-  return ns.favor.sendList(W.PLAN_LIST, plan.buy)
+  return ns.favor.sendList(W.PLAN_LIST, plan.buy, nil, { source = "EverlookDB Crafting \194\183 Writs",
+    why = ("Writs: %d writs for %s, what to buy"):format(plan.writs, (UnitName and UnitName("player")) or "you") })
 end
 
 ---------------------------------------------------------------------------------------------------------------------

@@ -13,7 +13,8 @@ import sys
 from lupa import lua51
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
-QUARRY = sys.argv[1] if len(sys.argv) > 1 else r"D:\Dev\Quarry"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+QUARRY = ARGS[0] if ARGS else r"D:\Dev\Quarry"
 
 
 def parity():
@@ -46,14 +47,14 @@ def main() -> int:
         runner = lua.execute("return function(...) local f = assert(loadstring(...)); return f end")(f.read())
     failures = runner(ROOT, table)
     # the game integrations (tooltips, guild, trainer and merchant capture, buying), each in a fresh Lua state
-    for name in ("integrations", "craftlist", "favor", "writs", "colors", "skillcards", "queue", "planbutton", "home", "plans", "wayback", "tradeplan"):
+    for name in ("integrations", "craftlist", "favor", "writs", "colors", "skillcards", "queue", "planbutton", "home", "plans", "wayback", "tradeplan", "craftnow", "golden"):
         print(f"-- tests/{name}.lua")
         lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         with open(f"{ROOT}/tests/wowmock.lua", encoding="utf-8") as f:
             lua.execute(f.read())
         with open(f"{ROOT}/tests/{name}.lua", encoding="utf-8") as f:
             run = lua.execute("return function(...) local f = assert(loadstring(...)); return f end")(f.read())
-        failures += run(ROOT)
+        failures += run(ROOT, "--golden" in sys.argv)
     return 1 if failures else 0
 
 

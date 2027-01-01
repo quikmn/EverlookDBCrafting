@@ -183,6 +183,7 @@ function O.learnLine(l)
 end
 
 -- who to go to for a recipe to learn: its pattern's vendors, else the trainers of the rank that teaches it
+function ns.optionsLearnNpcs(l, skill) return O.learnNpcs(l, skill) end
 function O.learnNpcs(l, skill)
   local r = l.r
   if l.how == "vendor" and r.item and r.item ~= 0 then
@@ -223,6 +224,7 @@ local function routeRows(route)
 end
 O.routeRows = routeRows
 
+function ns.planRankText(tr) return O.rowTitle({ kind = "train", tr = tr }, O.selected()) .. (" (from %d)"):format(tr.at or tr.cap or 0) end
 function O.rowTitle(row, skill)
   if row.kind == "train" then
     local rank = ns.DATA.rankNames[row.tr.step] or "the next rank"
@@ -267,7 +269,7 @@ function O.rowDetail(row, skill)
       local r = tl.spell and ns.recipeBySpell(tl.spell)
       parts[#parts + 1] = "craft one: " .. (r and r.name or "its recipe")
     elseif tl.kind == "buy" then
-      parts[#parts + 1] = ns.money(tl.price)
+      parts[#parts + 1] = "buy one for " .. ns.money(tl.price)
     else
       parts[#parts + 1] = "no vendor or recipe for it in the data"
     end
@@ -378,52 +380,27 @@ function O.rowTooltip(row, skill)
 end
 
 -- the shopping list of the selected profession's route, from your skill now (nil: no route)
-function O.currentShop()
+-- the profession of the route the "Current route" line shows: the picked one when it has a route, else the last one
+-- worked out on this character
+function O.currentSkill()
   local skill = O.selected()
-  local route = ns.plans.saved(skill)
-  O.shop = route and ns.plans.shopping(route, ns.plans.skillNow(skill)) or nil
-  return O.shop
+  if skill and ns.plans.saved(skill) then return skill end
+  local last = EverlookCraftChar and EverlookCraftChar.lastSkill
+  if last and ns.plans.saved(last) then return last end
+  return skill
 end
 
--- a shopping list row's second line: what it costs and where to get it
-function O.shopDetail(row)
-  local dot = "  \194\183  "
-  if row.kind == "learn" then return O.learnLine(row.l) end
-  if row.kind == "train" then return O.rowDetail(row, O.selected()) end
-  local e = row.e
-  if e.make then
-    local parts = { ("make it: %s"):format(e.make.name or "its recipe"), "crafted " .. ns.money(e.craftU) .. " each" }
-    if e.buyU then parts[#parts + 1] = ("ready-made %s each (%s)"):format(ns.money(e.buyU), e.buyHow == "vendor" and "vendor" or "auction house") end
-    return table.concat(parts, dot)
-  end
-  local parts = {}
-  if e.how == "vendor" then
-    local _, name, zone = ns.plans.vendorOf(e.id)
-    parts[#parts + 1] = name and ("vendor: %s, %s"):format(name, zone) or "vendor"
-  elseif e.how == "ah" then
-    parts[#parts + 1] = "auction house"
-  else
-    parts[#parts + 1] = "no price: not in the last scan, no vendor sells it (farm it, or scan the auction house)"
-  end
-  if e.price then parts[#parts + 1] = ns.money(e.price) .. " each" end
-  if e.short > 0 then
-    parts[#parts + 1] = e.cost and (ns.money(e.cost) .. " for the " .. e.short .. " to buy") or (e.short .. " to get")
-  else
-    parts[#parts + 1] = "|cff62cf88you have them|r"
-  end
-  if e.buying then parts[#parts + 1] = ("bought ready-made (crafted %s each)"):format(ns.money(e.craftU)) end
-  return table.concat(parts, dot)
-end
-
--- who a shopping list row's Map button looks among
-function O.shopNpcs(row)
-  if row.kind == "learn" then return O.learnNpcs(row.l, O.selected()) end
-  if row.kind == "train" then return O.rowNpcs(row, O.selected()) end
-  local e = row.e
-  if e.how == "vendor" and not e.make and e.short > 0 then
-    local it = ns.DATA.items[e.id]
-    if it and #it[7] > 0 then return it[7] end
-  end
+-- scroll the planner to a group of "What you need"
+function O.jumpTo(key)
+  local sec = app.sections and app.sections.planner
+  local f = O.needs
+  local y = f and f:GroupY(key)
+  if not (sec and sec.scroll and y and f:GetTop() and sec.scroll:GetScrollChild()) then return end
+  local child = sec.scroll:GetScrollChild()
+  local top = child:GetTop() - f:GetTop() + y - 8
+  local max = sec.scroll.GetVerticalScrollRange and sec.scroll:GetVerticalScrollRange() or top
+  sec.scroll:SetVerticalScroll(math.max(0, math.min(top, max)))
+  if sec.scroll.UpdateBar then sec.scroll.UpdateBar() end
 end
 
 local function tilesText(route)
@@ -440,6 +417,58 @@ end
 app:Section("planner", "Skill-up planner", function(stack)
   local T = stack.T
   UI.Header(stack, "Skill-up planner", "The cheapest way to your target at today's prices. Every step is a recipe you know or can learn now for your faction, orange first, then yellow.")
+  -- the route you are on, always here: what it is, when it was worked out and what it was estimated to cost, and
+  -- whether prices have moved since (Plans.priceCheck)
+  local cur = CreateFrame("Frame")
+  cur:SetSize(stack.width, 46)
+  cur.bg = U.Round(cur, 6, "BACKGROUND")
+  cur.bg:SetAllPoints(cur)
+  cur.bg:SetVertexColor(rgba(T.surface))
+  cur.text = UI.Text(cur, T.font, T.text)
+  cur.text:SetPoint("TOPLEFT", 10, -8)
+  cur.text:SetWordWrap(false)
+  cur.sub = UI.Text(cur, T.fontSmall + 1, T.muted)
+  cur.sub:SetPoint("TOPLEFT", cur.text, "BOTTOMLEFT", 0, -4)
+  cur.sub:SetWordWrap(false)
+  cur.recalc = ns.widgets.SmallButton(cur, "Recalculate", function()
+    local skill = O.currentSkill and O.currentSkill()
+    if not skill or ns.plans.busy() then return end
+    local rt = ns.plans.saved(skill)
+    local job, err = ns.plans.calculateAsync(skill, rt and rt.to, nil)
+    if not job then app:Print(err) end
+    O.refreshPlanner()
+  end, 96)
+  cur.recalc:SetPoint("RIGHT", -8, 0)
+  cur.guide = ns.widgets.SmallButton(cur, "Open guide", function()
+    local skill = O.currentSkill and O.currentSkill()
+    if skill and ns.guide then ns.guide.open(skill) end
+  end, 90)
+  cur.guide:SetPoint("RIGHT", cur.recalc, "LEFT", -6, 0)
+  cur.text:SetPoint("RIGHT", cur.guide, "LEFT", -10, 0)
+  cur.sub:SetPoint("RIGHT", cur.guide, "LEFT", -10, 0)
+  function cur:Refresh()
+    local skill = O.currentSkill()
+    local rt = skill and ns.plans.saved(skill)
+    if not rt then
+      self.text:SetText("No route yet.")
+      self.sub:SetText("Pick a profession and a target below, then Calculate.")
+      self.guide:Hide(); self.recalc:Hide()
+      return
+    end
+    self.guide:Show(); self.recalc:Show()
+    if self.recalc.SetUsable then self.recalc:SetUsable(not ns.plans.busy()) end
+    local me = ns.me and ns.me()
+    self.text:SetText(("Current route: %s %d to %d%s"):format(ns.profName(skill), rt.from, rt.to, me and me.name and (" on " .. me.name) or ""))
+    local line = ("Calculated %s, estimate %s in total."):format(date("%d %b %H:%M", rt.at), ns.money(rt.totals and rt.totals.total))
+    local now, _, share = ns.plans.priceCheck(rt)
+    if now and math.abs(share) >= ns.plans.DRIFT then
+      line = line .. ("  |cffffd100Prices changed: now about %s (%s%d%%). Recalculate for today's route.|r"):format(ns.money(now),
+        share > 0 and "+" or "", math.floor(share * 100 + (share > 0 and 0.5 or -0.5)))
+    end
+    self.sub:SetText(line)
+  end
+  stack:Add(cur, 46, 10)
+  O.current = cur
   UI.Dropdown(stack, {
     label = "Profession", desc = "Your professions first. Open a profession window once so the planner knows your recipes.",
     keywords = { "profession", "tailoring", "alchemy", "blacksmithing" },
@@ -487,11 +516,13 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "sellback")
   local row = UI.ButtonRow(stack, {
     { label = "Calculate", width = 150, style = "accent", onClick = function()
+      -- a route is worked out a little per frame (the game never stops); while it runs this button cancels it
+      if ns.plans.busy() then ns.plans.cancel() O.refreshPlanner() return end
       local skill = O.selected()
-      local route, err = ns.plans.calculate(skill, O.targetOf(skill), O.fromOf(skill))
-      if not route then app:Print(err) end
+      local job, err = ns.plans.calculateAsync(skill, O.targetOf(skill), O.fromOf(skill))
+      if not job then app:Print(err) end
       O.refreshPlanner()
-    end, desc = "Work out the cheapest route with today's prices and keep it for this character." },
+    end, desc = "Work out the cheapest route with today's prices and keep it for this character. While it works, the button cancels (the route you had stays)." },
     { label = "Open guide", width = 130, onClick = function() if ns.guide then ns.guide.open(O.selected()) end end,
       desc = "The small checklist window that walks the route as you craft." },
     { label = "Forget route", width = 110, onClick = function()
@@ -506,13 +537,33 @@ app:Section("planner", "Skill-up planner", function(stack)
       keywords = { "undo", "back", "previous", "route" } },
     refresh = function(f)
       local saved = ns.plans.current(O.selected(), O.targetOf(O.selected()))
-      f.buttons[1]:SetText(saved and "Recalculate" or "Calculate")
+      local busy = ns.plans.busy()
+      f.buttons[1]:SetText(busy and "Cancel" or saved and "Recalculate" or "Calculate")
       f.buttons[2]:SetUsable(ns.plans.saved(O.selected()) ~= nil)
-      f.buttons[3]:SetUsable(ns.plans.saved(O.selected()) ~= nil)
-      f.buttons[4]:SetUsable(ns.plans.canUndo(O.selected()))
+      f.buttons[3]:SetUsable(not busy and ns.plans.saved(O.selected()) ~= nil)
+      f.buttons[4]:SetUsable(not busy and ns.plans.canUndo(O.selected()))
     end,
   })
   O.buttons = row
+
+  -- the route being worked out: a bar under the buttons while it runs, nothing otherwise
+  local prog = CreateFrame("Frame")
+  prog:SetSize(stack.width, 1)
+  prog.bar = ns.widgets.Progress(prog, stack.width, T)
+  prog.bar:SetPoint("TOPLEFT", 0, -4)
+  prog.bar:Hide()
+  function prog:Refresh() O.showProgress(ns.plans.job) end
+  stack:Add(prog, 1, 0)
+  O.progress = prog
+  function O.showProgress(job)
+    local on = job ~= nil
+    if on then prog.bar:Set(job) end
+    if prog.bar:IsShown() ~= on then
+      prog.bar:SetShown(on)
+      stack:SetHeightOf(prog, on and 30 or 1)
+      if O.buttons and O.buttons.Refresh then O.buttons:Refresh() end
+    end
+  end
 
   UI.Header(stack, "Route")
   local info = UI.Note(stack, function()
@@ -555,6 +606,39 @@ app:Section("planner", "Skill-up planner", function(stack)
   stack:Add(box, 104, 8)
   O.box = box
 
+  -- what the route needs, by where you get it, one click from its group below: "Need: AH 45g 20s  Vendors 38g ..."
+  local strip = CreateFrame("Frame")
+  strip:SetSize(stack.width, 24)
+  strip.label = UI.Text(strip, T.fontSmall + 1, T.muted)
+  strip.label:SetPoint("LEFT", 0, 0)
+  strip.label:SetText("Need:")
+  strip.chips = {}
+  function strip:Refresh()
+    local route = ns.plans.saved(O.selected())
+    local g = route and ns.plans.needs(route, (ns.plans.skillNow(O.selected()))) or nil
+    local items = ns.needsView.summary(g)
+    local x = 40
+    for i, it in ipairs(items) do
+      local c = self.chips[i]
+      if not c then
+        c = ns.widgets.Chip(self, "", function(b) O.jumpTo(b.key) end, 100)
+        self.chips[i] = c
+      end
+      c.key = it.key
+      c:SetText(("%s  %s"):format(it.label, ns.money(it.amount)))
+      local w = math.max(70, (c.label.GetStringWidth and c.label:GetStringWidth() or 80) + 20)
+      c:SetWidth(w)
+      c:ClearAllPoints()
+      c:SetPoint("LEFT", x, 0)
+      c:Show()
+      x = x + w + 6
+    end
+    for i = #items + 1, #self.chips do self.chips[i]:Hide() end
+    self.label:SetShown(#items > 0)
+  end
+  stack:Add(strip, 24, 8)
+  O.strip = strip
+
   local list = UI.List(stack, {
     rowHeight = 40, max = 80, icon = function(row)
       if row.kind == "train" then return ns.profIcon(O.selected()) end
@@ -585,74 +669,39 @@ app:Section("planner", "Skill-up planner", function(stack)
   })
   O.list = list
 
-  -- the shopping list: everything the rest of the route needs, in one place
-  UI.Header(stack, "Shopping list", "Everything the rest of the route needs: have / need on your characters, what it costs and where to get it. Ticks off as it lands in your bags.")
-  UI.Note(stack, function()
-    local shop = O.currentShop()
-    if not shop then return "Press Calculate first." end
-    local n = 0
-    for _, e in ipairs(shop.items) do if not e.make and e.short > 0 then n = n + 1 end end
-    if n == 0 and #shop.learn == 0 and #shop.train == 0 then return "|cff62cf88You have everything the route still needs.|r" end
-    return ("Still to buy: %d material%s%s, %s%s."):format(n, n == 1 and "" or "s",
-      #shop.learn > 0 and (", " .. #shop.learn .. " recipe" .. (#shop.learn == 1 and "" or "s") .. " to learn") or "",
-      ns.money(shop.total), shop.unpriced > 0 and (" + " .. shop.unpriced .. " without a price") or "")
-  end)
-  UI.ButtonRow(stack, {
-    { label = "Send to auction house", width = 190, onClick = function() if ns.guide then ns.guide.send() end end,
-      desc = "Puts what the route still needs from the auction house on a shopping list in EverlookDB Auctions (else Auctionator), with the amounts.",
-      keywords = { "shopping list", "auctionator", "auctions", "send", "export" } },
-    refresh = function(f)
-      f.buttons[1]:SetUsable(ns.craftList.shoppingTarget() ~= nil and O.shop ~= nil and #ns.plans.auctionItems(O.shop) > 0)
-    end,
+  -- what the rest of the route needs, grouped by where you get it (NeedsView.lua)
+  UI.Header(stack, "What you need", "The rest of the route, by where you get it: each group has its total and its button. Ticks off as things land in your bags.")
+  O.needs = ns.needsView.Build(stack, {
+    route = function() return ns.plans.saved(O.selected()) end,
+    skillNow = function() return (ns.plans.skillNow(O.selected())) end,
+    onChange = function() O.refreshPlanner() end,
+    print = function(msg) app:Print(msg) end,
   })
-  local function shopRows()
-    local shop = O.currentShop()
-    if not shop then return {} end
-    local rows = {}
-    for _, e in ipairs(shop.items) do rows[#rows + 1] = { kind = "item", e = e } end
-    for _, l in ipairs(shop.learn) do rows[#rows + 1] = { kind = "learn", l = l } end
-    for _, t in ipairs(shop.train) do rows[#rows + 1] = { kind = "train", tr = t.tr } end
-    return rows
-  end
-  O.shopRows = shopRows
+
+  -- earlier routes on this character: read-only, one click makes one current again
+  UI.Header(stack, "Earlier routes", "The last routes worked out on this character, with what they were estimated to cost then.")
   UI.List(stack, {
-    rowHeight = 40, max = 120,
-    empty = "Nothing to buy.",
-    items = shopRows,
-    icon = function(row)
-      if row.kind == "item" then return (select(2, ns.itemInfo(row.e.id))) end
-      if row.kind == "learn" then return "scroll" end
-      return "book"
+    rowHeight = 40, max = 10,
+    empty = "None yet: each route you calculate is kept here.",
+    items = function()
+      local out, cur = {}, ns.plans.saved(O.selected())
+      for _, h in ipairs(ns.plans.history()) do if h.route ~= cur then out[#out + 1] = h end end
+      return out
     end,
-    title = function(row)
-      if row.kind == "learn" then return ("Learn %s"):format(row.l.r.name) end
-      if row.kind == "train" then return O.rowTitle(row, O.selected()) end
-      local e = row.e
-      local ok = e.have >= e.need
-      return ("%s%s  %s%d / %d|r"):format(e.make and "Make " or "", (ns.itemInfo(e.id)), ok and "|cff62cf88" or "|cffe8eaef", e.have, e.need)
+    icon = function(h) return ns.profIcon(h.skill) end,
+    title = function(h) return ("%s %d to %d"):format(ns.profName(h.skill), h.from, h.to) end,
+    detail = function(h) return ("Calculated %s. Estimate then: %s in total."):format(date("%d %b %H:%M", h.at), ns.money(h.total)) end,
+    tooltip = function(h)
+      local g = h.groups or {}
+      return { ("%s %d to %d"):format(ns.profName(h.skill), h.from, h.to), ("Calculated %s."):format(date("%d %b %H:%M", h.at)),
+        ("Estimate then: %s in total. Auction house %s, vendors %s, trainers %s, patterns %s."):format(ns.money(h.total),
+          ns.money(g.ah or 0), ns.money(g.vendors or 0), ns.money(g.trainers or 0), ns.money(g.patterns or 0)),
+        "Use again makes it your current route (Undo brings back the one you have now)." }
     end,
-    detail = function(row) return O.shopDetail(row) end,
-    color = function(row) if row.kind ~= "item" then return T.gold end end,
-    tooltip = function(row)
-      if row.kind ~= "item" then return nil end
-      return { (ns.itemInfo(row.e.id)), ns.craftList.whereText(row.e.id) ~= "" and ("You have: " .. ns.craftList.whereText(row.e.id)) or "You have none." }
-    end,
-    buttons = {
-      { label = function(row) return row.kind == "item" and row.e.make and "Buy instead" or "Make instead" end, width = 100,
-        shown = function(row) return row.kind == "item" and ((row.e.make and row.e.buyU ~= nil) or row.e.buying) end,
-        onClick = function(row) if ns.guide then ns.guide.toggleMake(row.e) end; O.refreshPlanner() end },
-      { label = "Buy", width = 56,
-        shown = function(row) return row.kind == "item" and not row.e.make and row.e.short > 0 and ns.merchant.sells(row.e.id) ~= nil end,
-        onClick = function(row)
-          local calls, why = ns.merchant.buyItem(row.e.id, row.e.short)
-          app:Print(calls and ("bought %d %s."):format(row.e.short, (ns.itemInfo(row.e.id))) or ("nothing bought: " .. tostring(why) .. "."))
-        end },
-      { label = "Map", width = 56, shown = function(row) return O.shopNpcs(row) ~= nil end,
-        onClick = function(row)
-          local id = ns.map.nearest(O.shopNpcs(row))
-          if id then ns.map.pin(id) else app:Print("no one for your side in the data.") end
-        end },
-    },
+    buttons = { { label = "Use again", width = 90, onClick = function(h)
+      if ns.plans.useAgain(h) then O.skill = h.skill; app:Print(("back on the %s route %d to %d."):format(ns.profName(h.skill), h.from, h.to)) end
+      O.refreshPlanner()
+    end } },
   })
 
   function O.refreshPlanner()
@@ -665,10 +714,10 @@ app:Section("planner", "Skill-up planner", function(stack)
       box.tiles:Set(3, "TRAINER FEES", c, "Recipe fees and rank training. \"?\" where the fee isn't known.")
       box.tiles:Set(4, "TOTAL", d, "Materials, patterns and fees. Never a guessed price.")
       -- what comes back for sure (vendor prices, goods that sell every day) chose the route; the rest is a maybe
-      local backText = route.back and ("The crafts get back about %s (vendor, or goods that sell)"):format(ns.money(route.back)) or nil
-      local resaleText = route.resale and ("%s at the auction house if all of them sold (not counted)"):format(ns.money(route.resale)) or nil
-      box.resale:SetText(backText and resaleText and (backText .. "; " .. resaleText) or backText and (backText .. ".")
-        or resaleText and ("What the crafts would sell for: " .. resaleText) or "")
+      -- short: what the crafts bring back for sure is in the total; what the auction house might pay is not
+      local backText = route.back and ("Crafts bring back %s in total (counted)"):format(ns.money(route.back)) or nil
+      local resaleText = route.resale and ("AH resale up to %s (not counted)"):format(ns.money(route.resale)) or nil
+      box.resale:SetText(backText and resaleText and (backText .. ";  " .. resaleText) or backText or resaleText or "")
       local rank = ns.plans.skillNow(skill)
       box.bar:Set(rank or route.from, 0, route.to)
     else
@@ -842,7 +891,7 @@ app:Section("guide", "Guide window", function(stack)
     { label = "Open guide", width = 140, style = "accent", onClick = function() if ns.guide then ns.guide.open() end end,
       desc = "Opens the guide of your last route.", keywords = { "show", "checklist" } },
   })
-  UI.Note(stack, "Right-click a step in the guide to mark it done (or not). The guide selects the step's recipe in your profession window; crafting stays with the game's Create button. In the shopping list, click a material you make to buy it ready-made instead (and back); at an open merchant, Buy gets what the route still lacks.")
+  UI.Note(stack, "Right-click a step in the guide to mark it done (or not). The guide selects the step's recipe in your profession window; crafting stays with the game's Create button. Under What you need, Make instead and Buy instead switch a material between crafting it and buying it; at an open merchant, Buy all here gets what the route still lacks from that vendor.")
 end, { icon = "check" })
 
 ---------------------------------------------------------------------------------------------------------------------
@@ -980,6 +1029,15 @@ app:StatusLines(function()
 end)
 
 ns.onRoute = function() if O.refreshPlanner and app:IsShown() then O.refreshPlanner() end end
+-- a route being worked out: the planner's bar moves with it (only the bar: the page is drawn again when it is done)
+local prevProgress = ns.onPlanProgress
+ns.onPlanProgress = function(job, running)
+  if prevProgress then prevProgress(job, running) end
+  if O.showProgress then
+    O.showProgress(running)
+    if not running and app:IsShown() and O.refreshPlanner then O.refreshPlanner() end
+  end
+end
 ns.onSkills = function() if O.refreshPlanner and app:IsShown() then O.refreshPlanner() end end
 
 app:RegisterSlash("EVERLOOKCRAFT") -- /ecraft, also /eprof

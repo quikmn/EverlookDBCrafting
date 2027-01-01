@@ -111,24 +111,8 @@ function Pl.timeCost()
   return function(r) return Pl.castTime(r.spell) * perSec end
 end
 
--- a recipe's cast, timed from its start to its success (your own tradeskill casts only)
-local castStart = {}
-if ns.on then
-  ns.on("UNIT_SPELLCAST_START", function(_, unit, _, spell)
-    if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
-    if ns.recipeBySpell and ns.recipeBySpell(spell) then castStart[spell] = GetTime() end
-  end)
-  ns.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
-    if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
-    local t0 = castStart[spell]
-    if t0 then castStart[spell] = nil; Pl.noteCast(spell, GetTime() - t0) end
-  end)
-  for _, e in ipairs({ "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
-    ns.on(e, function(_, unit, _, spell)
-      if unit == "player" and not (issecretvalue and issecretvalue(spell)) then castStart[spell] = nil end
-    end)
-  end
-end
+-- a recipe's cast is timed from its start to its success by CraftNow.lua's cast tracker (the guide's cast bar reads
+-- the same events), which calls Pl.noteCast
 
 -- the player's pick for a material that can be made: "buy", "craft" or nil (the cheaper way); shared with the
 -- Crafting list
@@ -176,17 +160,10 @@ function Pl.forget(skill)
   return true
 end
 
--- Start over: the recipes you left out ("find me another recipe") count again, the step marks go, and a fresh route
--- is worked out from your skill now with today's prices. Undo in the planner brings the old route back.
-function Pl.startOver(skill)
-  local c = EverlookCraftChar
-  if not c or not skill then return nil, "no profession" end
-  if c.skipped then c.skipped[skill] = nil end
-  return Pl.calculate(skill)
-end
-
--- Calculate a route now and keep it. from defaults to your skill (1 when unknown), to to the default target.
-function Pl.calculate(skill, to, from)
+-- Work out a route (nothing is kept: commit does that). opts (optional): pulse and progress for the planner (a
+-- route worked out a little per frame), fresh = true plans as if no recipe had been left out (Start over).
+local function compute(skill, to, from, opts)
+  opts = opts or {}
   local recipes = ns.recipes(skill)
   if not recipes then return nil, "no data for this profession" end
   local s = ns.settings()
@@ -198,7 +175,15 @@ function Pl.calculate(skill, to, from)
   local P = ns.planner
   local ranks = ns.DATA.ranks[skill]
   -- what one craft reliably gets back (taken off its cost), and what its product is worth at best (for ties)
+  -- back and worth are asked for thousands of times in one plan, and today's prices don't change while it runs: kept
+  local backMemo, worthMemo = {}, {}
+  local backOnce
   local function back(r)
+    local v = backMemo[r]
+    if v == nil then v = backOnce(r); backMemo[r] = v end
+    return v
+  end
+  function backOnce(r)
     if not r.creates or r.creates == 0 then return 0 end
     -- routes count only what a vendor pays for the crafts, unless you plan to sell them on the auction house
     -- ("Count selling crafts on the auction house"): otherwise a dear craft that resells looks free
@@ -211,7 +196,13 @@ function Pl.calculate(skill, to, from)
       for _, m in ipairs(ns.matsOf(r)) do later[m[1]] = math.max(later[m[1]] or 0, r.gray) end
     end
   end
+  local worthOnce
   local function worth(r)
+    local v = worthMemo[r]
+    if v == nil then v = worthOnce(r); worthMemo[r] = v end
+    return v
+  end
+  function worthOnce(r)
     if not r.creates or r.creates == 0 then return 0 end
     local v = ns.prices.worth(r.creates)
     if (later[r.creates] or 0) > r.yellow then v = math.max(v, (ns.prices.unit(r.creates)) or 0) end
@@ -228,7 +219,8 @@ function Pl.calculate(skill, to, from)
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,
     choice = Pl.choice, repOk = s.vendorPatterns ~= false and ns.repOk or nil,
     back = back, worth = worth, timeCost = Pl.timeCost(),
-    banned = EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill] or nil,
+    banned = opts.banned or (EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill]) or nil,
+    pulse = opts.pulse, progress = opts.progress,
   })
   local out = {
     skill = skill, from = from, to = to, key = keyOf(s), at = time(), side = ns.side(), stall = res.stall,
@@ -270,24 +262,202 @@ function Pl.calculate(skill, to, from)
       out.crafted[#out.crafted + 1] = { id = id, n = 0, crafts = 0, spell = st.r.spell }
     end
   end
+  return out
+end
+
+-- Keep a worked-out route: the one it replaces is stashed for Undo, the step marks start again. skipped (optional):
+-- the recipes left out that came with it ({} for none), set at the same time.
+local function commit(skill, out, skipped)
+  if skipped then
+    local sk = EverlookCraftChar.skipped
+    sk[skill] = next(skipped) and skipped or nil
+  end
   stash(skill) -- the route this replaces: Undo brings it back, with its marks
   EverlookCraftChar.routes[skill] = out
   EverlookCraftChar.lastSkill = skill
   -- marks belong to the old route
   EverlookCraftChar.done[skill] = {}
+  Pl.remember(out)
   if ns.onRoute then ns.onRoute(skill) end
   return out
 end
 
+--[[ Route history: the last Pl.HISTORY routes worked out on this character (EverlookCraftChar.history, newest first),
+so an estimate can be looked at again after the shopping started. Read-only; "Use again" makes one the current route.
+entry = { skill, from, to, at, total, groups = { ah, vendors, trainers, patterns } (at the time), route } ]]
+Pl.HISTORY = 10
+function Pl.remember(out)
+  local c = EverlookCraftChar
+  c.history = c.history or {}
+  local g = Pl.needs(out, out.from)
+  table.insert(c.history, 1, { skill = out.skill, from = out.from, to = out.to, at = out.at, total = out.totals and out.totals.total,
+    groups = g.totals, route = out })
+  while #c.history > Pl.HISTORY do table.remove(c.history) end
+end
+
+function Pl.history()
+  return EverlookCraftChar and EverlookCraftChar.history or {}
+end
+
+-- Make an earlier route the current one again (Undo brings back the one it replaces). Returns it, or nil.
+function Pl.useAgain(entry)
+  if not (entry and entry.route and entry.skill) or Pl.job then return nil end
+  stash(entry.skill)
+  EverlookCraftChar.routes[entry.skill] = entry.route
+  EverlookCraftChar.done[entry.skill] = {}
+  EverlookCraftChar.lastSkill = entry.skill
+  if ns.onRoute then ns.onRoute(entry.skill) end
+  return entry.route
+end
+
+-- What the route costs today against the estimate: now (copper), the estimate, and the change as a share (0.1 = 10%
+-- dearer). The materials part moves by how much the route's materials moved (those priced both then and now);
+-- patterns and fees stay as they were.
+Pl.DRIFT = 0.10
+function Pl.priceCheck(route)
+  if not (route and route.totals and route.raw) then return nil end
+  local was, now = 0, 0
+  for _, x in ipairs(route.raw) do
+    local p = ns.prices.unit(x.id)
+    if x.price and p then
+      local need = x.n
+      was, now = was + need * x.price, now + need * p
+    end
+  end
+  if was <= 0 then return nil end
+  local est = route.totals.total
+  -- the materials part of the estimate, moved by how much the same materials moved
+  local nowTotal = est + (route.totals.mats or 0) * (now / was - 1)
+  return nowTotal, est, est > 0 and (nowTotal - est) / est or 0
+end
+
+-- Calculate a route now and keep it, all at once. from defaults to your skill (1 when unknown), to to the default
+-- target. In the game the planner page, Start over and "not this one" use Pl.calculateAsync instead.
+function Pl.calculate(skill, to, from)
+  local out, err = compute(skill, to, from)
+  if not out then return nil, err end
+  return commit(skill, out)
+end
+
+--[[ A route worked out a little per frame, so the game never stops. One at a time (Pl.job). The work runs in a
+coroutine; a frame driver resumes it for Pl.BUDGET_MS of each frame (debugprofilestop), and it yields inside the
+planner's loops (once per skill point it walks) when the frame's time is up, or after Pl.MAX_PULSES points at most.
+Nothing changes until it is done: the route, the left-out recipes and the marks are set at once at the end (commit).
+Cancel throws the work away; the old route stays.
+job = { skill, from, to, progress = { frac (0..1), s (the skill point being looked at) }, resumes, pulses } ]]
+Pl.BUDGET_MS = 6
+Pl.MAX_PULSES = 4000
+Pl.job = nil
+local clock = function() return debugprofilestop and debugprofilestop() or (GetTime and GetTime() * 1000) or 0 end
+local driver
+
+local function notify(job)
+  if ns.onPlanProgress then ns.onPlanProgress(job, Pl.job) end
+end
+
+local function finish(job, out, err)
+  if Pl.job == job then Pl.job = nil end
+  if driver and not Pl.job then driver:Hide() end
+  local route
+  if out and not job.cancelled then route = commit(job.skill, out, job.skipped) end
+  notify(job)
+  if job.onDone then job.onDone(route, (not out) and err or nil, job) end
+end
+
+-- Resume the job for up to budget milliseconds (Pl.BUDGET_MS). Returns true while it still has work.
+function Pl.step(budget)
+  local job = Pl.job
+  if not job then return false end
+  job.deadline = clock() + (budget or Pl.BUDGET_MS)
+  job.count = 0
+  job.resumes = job.resumes + 1
+  local ok, out, err = coroutine.resume(job.co)
+  if not ok then
+    finish(job, nil, tostring(out))
+    if ns.print then ns.print("couldn't work out the route: " .. tostring(out)) end
+    return false
+  end
+  if coroutine.status(job.co) == "dead" then finish(job, out, err) return false end
+  notify(job)
+  return true
+end
+
+-- Run the job to its end now (tests, and a /reload-safe fallback). Returns the route or nil, why.
+function Pl.wait()
+  local job = Pl.job
+  if not job then return nil, "nothing to wait for" end
+  local route, why
+  local was = job.onDone
+  job.onDone = function(r, e, j) route, why = r, e; if was then was(r, e, j) end end
+  while Pl.job == job do Pl.step(1e9) end
+  return route, why
+end
+
+function Pl.cancel()
+  local job = Pl.job
+  if not job then return false end
+  job.cancelled = true
+  Pl.job = nil
+  if driver then driver:Hide() end
+  notify(job)
+  if job.onDone then job.onDone(nil, "cancelled", job) end
+  return true
+end
+
+function Pl.busy() return Pl.job ~= nil end
+
+-- Start working out a route (see above). opts: banned / skipped (the left-out recipes to plan with and keep),
+-- onDone(route, err, job). Returns the job, or nil and why (one is running already, no data, a target below the
+-- start: those are known at once).
+function Pl.calculateAsync(skill, to, from, opts)
+  opts = opts or {}
+  if Pl.job then return nil, "a route is being worked out already" end
+  if not ns.recipes(skill) then return nil, "no data for this profession" end
+  local rank = Pl.skillNow(skill)
+  from = math.max(1, from or rank or 1)
+  to = math.min(300, to or Pl.defaultTarget(skill))
+  if to <= from then return nil, "the target must be above the starting skill (" .. from .. ")" end
+  local job = { skill = skill, from = from, to = to, progress = { frac = 0, s = from }, resumes = 0, pulses = 0,
+    maxRun = 0, run = 0, skipped = opts.skipped, onDone = opts.onDone }
+  local function pulse()
+    job.pulses, job.count = job.pulses + 1, job.count + 1
+    if job.count >= Pl.MAX_PULSES or clock() >= job.deadline then
+      if job.count > job.maxRun then job.maxRun = job.count end
+      coroutine.yield()
+    end
+  end
+  job.co = coroutine.create(function()
+    return compute(skill, to, from, { pulse = pulse, progress = job.progress, banned = opts.banned })
+  end)
+  Pl.job = job
+  if CreateFrame then
+    driver = driver or CreateFrame("Frame")
+    driver:SetScript("OnUpdate", function() Pl.step() end)
+    driver:Show()
+  end
+  notify(job)
+  return job
+end
+
+-- Start over: the recipes you left out ("find me another recipe") count again, the step marks go, and a fresh route
+-- is worked out from your skill now with today's prices (a little per frame). Undo in the planner brings the old route
+-- back. Returns the job, or nil and why.
+function Pl.startOver(skill, onDone)
+  local c = EverlookCraftChar
+  if not c or not skill then return nil, "no profession" end
+  return Pl.calculateAsync(skill, nil, nil, { banned = {}, skipped = {}, onDone = onDone })
+end
+
 -- "Not this one": leave a recipe out of this character's routes (on = false brings it back), then plan again from
--- the skill you have now to the same target. Returns the new route, or nil and why.
-function Pl.skip(skill, spell, on)
-  local sk = EverlookCraftChar.skipped
-  sk[skill] = sk[skill] or {}
-  sk[skill][spell] = on ~= false or nil
-  if not next(sk[skill]) then sk[skill] = nil end
+-- the skill you have now to the same target, a little per frame; the recipe is left out once the new route is in.
+-- Returns the job, or nil and why.
+function Pl.skip(skill, spell, on, onDone)
+  local now = EverlookCraftChar.skipped[skill] or {}
+  local set = {}
+  for k, v in pairs(now) do set[k] = v end
+  set[spell] = on ~= false or nil
   local old = Pl.saved(skill)
-  return Pl.calculate(skill, old and old.to or nil)
+  return Pl.calculateAsync(skill, old and old.to or nil, nil, { banned = set, skipped = set, onDone = onDone })
 end
 
 -- the recipes left out of this profession's routes: { spell, ... }
@@ -521,6 +691,147 @@ function Pl.shopping(route, s)
     end
   end
   return out
+end
+
+--[[ What the rest of a route needs, grouped by where you get it (the planner's "What you need"):
+  ah      = { items, total, unpriced }       auction house, and what has no price at all (a scan may find it)
+  vendors = { list = { { npc, name, zone, items, total } }, total }   one entry per vendor (the nearest that sells it)
+  make    = { items }                        what you make yourself (bolts ...)
+  learn   = { trainer = { names, list, total, unknown }, patterns = { list, total, unknown }, ranks = { list, total, unknown },
+              teacher = { list }, total, count }
+  have    = { items }                        what you already have all of
+  totals  = { ah, vendors, trainers (recipes and ranks), patterns }, total: the same as Pl.shopping's total
+Items are Pl.shopping's entries. ]]
+function Pl.needs(route, s, shop)
+  shop = shop or Pl.shopping(route, s)
+  local g = {
+    ah = { items = {}, total = 0, unpriced = 0 }, vendors = { list = {}, total = 0 }, make = { items = {} },
+    learn = { trainer = { names = {}, list = {}, total = 0, unknown = 0 }, patterns = { list = {}, total = 0, unknown = 0 },
+      ranks = { list = {}, total = 0, unknown = 0 }, teacher = { list = {} }, total = 0, count = 0 },
+    have = { items = {} },
+  }
+  local byVendor = {}
+  for _, e in ipairs(shop.items) do
+    if e.make then
+      g.make.items[#g.make.items + 1] = e
+    elseif e.short <= 0 then
+      g.have.items[#g.have.items + 1] = e
+    elseif e.how == "vendor" then
+      local npc, name, zone = Pl.vendorOf(e.id)
+      local key = npc or 0
+      local v = byVendor[key]
+      if not v then
+        v = { npc = npc, name = name or "A vendor", zone = zone, items = {}, total = 0 }
+        byVendor[key] = v
+        g.vendors.list[#g.vendors.list + 1] = v
+      end
+      v.items[#v.items + 1] = e
+      v.total = v.total + (e.cost or 0)
+      g.vendors.total = g.vendors.total + (e.cost or 0)
+    else
+      g.ah.items[#g.ah.items + 1] = e
+      if e.cost then g.ah.total = g.ah.total + e.cost else g.ah.unpriced = g.ah.unpriced + 1 end
+    end
+  end
+  table.sort(g.vendors.list, function(a, b) return a.total > b.total end)
+  -- the dearest first (what has no price last): what moves the total is on top
+  table.sort(g.ah.items, function(a, b)
+    if (a.cost ~= nil) ~= (b.cost ~= nil) then return a.cost ~= nil end
+    if a.cost and b.cost and a.cost ~= b.cost then return a.cost > b.cost end
+    return (ns.itemInfo(a.id) or "") < (ns.itemInfo(b.id) or "")
+  end)
+  local L = g.learn
+  for _, l in ipairs(shop.learn) do
+    L.count = L.count + 1
+    local bucket = l.how == "trainer" and L.trainer or l.how == "teacher" and L.teacher or L.patterns
+    bucket.list[#bucket.list + 1] = l
+    if l.how == "trainer" then L.trainer.names[#L.trainer.names + 1] = l.r.name end
+    if l.how ~= "teacher" then
+      if l.price then bucket.total = bucket.total + l.price else bucket.unknown = bucket.unknown + 1 end
+    end
+  end
+  for _, t in ipairs(shop.train) do
+    L.ranks.list[#L.ranks.list + 1] = t
+    if t.fee then L.ranks.total = L.ranks.total + t.fee else L.ranks.unknown = L.ranks.unknown + 1 end
+  end
+  L.total = L.trainer.total + L.patterns.total + L.ranks.total
+  g.totals = { ah = g.ah.total, vendors = g.vendors.total, trainers = L.trainer.total + L.ranks.total, patterns = L.patterns.total }
+  g.total = g.totals.ah + g.totals.vendors + g.totals.trainers + g.totals.patterns
+  g.shop = shop
+  return g
+end
+
+--[[ Make or buy, for an item that can be either (a shopping entry with e.make and a price, or one bought that you
+could make: e.buying). The same two lines everywhere (planner, guide, tooltips), buy first:
+  { buy = { label = "Buy 258 from the AH", total, each }, make = { label = "Make 258 yourself", total, each, of = "3 Wool Cloth" },
+    chosen = "buy" | "make", verdict = "Making saves 4g 46s in total" | "Buying chosen: ..." }
+n: how many (default: what is still short, else what the route needs). nil when it isn't a choice. ]]
+function Pl.makeBuy(e, route, n)
+  if not e then return nil end
+  local r = e.make or e.makeR
+  local buyU, craftU = e.make and e.buyU or e.price, e.craftU
+  if not r or not buyU then return nil end
+  n = n or (e.short and e.short > 0 and e.short) or e.need or 1
+  local how = (e.make and e.buyHow or e.how) == "vendor" and "a vendor" or "the AH"
+  local out = { chosen = e.make and "make" or "buy", n = n }
+  out.buy = { label = ("Buy %d from %s"):format(n, how), each = buyU, total = buyU * n }
+  local of = {}
+  for _, m in ipairs(ns.matsOf(r)) do of[#of + 1] = ("%d %s"):format(m[2], (ns.itemInfo(m[1])) or ("item " .. m[1])) end
+  local per = (r.yield or 1) > 1 and (" (makes %d)"):format(r.yield) or ""
+  out.make = { label = ("Make %d yourself"):format(n), each = craftU, total = craftU and craftU * n or nil, of = table.concat(of, ", ") .. per }
+  local save = craftU and (buyU - craftU) * n or nil
+  local pick = Pl.choice(e.id)
+  local crafts = math.ceil(n / (r.yield or 1) - 1e-6)
+  if out.chosen == "buy" then
+    if not save then out.verdict = "Buying chosen: a material to make it has no price"
+    elseif save <= 0 then out.verdict = ("Buying saves %s in total"):format(ns.money(-save))
+    else
+      local skill = route and Pl.skillNow(route.skill)
+      local tc = Pl.timeCost()
+      local secs = crafts * Pl.castTime(r.spell)
+      local why
+      if pick == "buy" then why = "your pick (Make instead switches)"
+      elseif skill and r.learn and r.learn > skill then why = ("you can't make it yet, learned at %d"):format(r.learn)
+      elseif tc and tc(r) * crafts >= save then why = ("saves %s of crafting at your time value"):format(Pl.timeText(secs))
+      else why = ("making saves only %s for %d crafts (%s)"):format(ns.money(save), crafts, Pl.timeText(secs)) end
+      out.verdict = ("Making would save %s; buying chosen: %s"):format(ns.money(save), why)
+    end
+  else
+    if not save then out.verdict = "Making chosen: a material has no price"
+    elseif save >= 0 then out.verdict = ("Making saves %s in total"):format(ns.money(save))
+    else
+      local why = pick == "craft" and "your pick (Buy instead switches)" or "the crafts give skill points on the way"
+      out.verdict = ("Buying would save %s; making chosen: %s"):format(ns.money(-save), why)
+    end
+  end
+  return out
+end
+
+-- Add what the route still needs from the auction house to EverlookDB Auctions' shopping list (else Auctionator's),
+-- named "<Profession> skill-up", with what the plan counted on: per item { count, each, at } and for the list
+-- { total, at, source, openCmd, char, reason }, so the list says where it came from and what it was meant to cost.
+-- report(ok, msg) is called with the outcome. Returns what L.sendList returns.
+Pl.SOURCE = "EverlookDB Crafting \194\183 Skill-up planner"
+function Pl.sendNeeds(route, report)
+  if not route then return false, "no route" end
+  local g = Pl.needs(route, (Pl.skillNow(route.skill)))
+  local items = {}
+  for _, e in ipairs(g.ah.items) do
+    items[#items + 1] = { e.id, e.short, planned = { count = e.short, each = e.price, at = route.at } }
+  end
+  local me = ns.me and ns.me() or {}
+  local plan = {
+    total = g.ah.total, at = route.at, sentAt = time(), source = Pl.SOURCE, openCmd = "/ecraft plan",
+    char = me.name and (me.name .. (me.realm and ("-" .. me.realm) or "")) or nil,
+    reason = ("%s %d to %d"):format(ns.profName(route.skill), route.from, route.to),
+  }
+  local name = ns.profName(route.skill) .. " skill-up"
+  local function said(ok, msg)
+    if report then report(ok, ok and ns.shoppingSaid(#items, name, msg) or ("couldn't send the list: " .. tostring(msg))) end
+  end
+  local ok, msg = ns.craftList.sendList(name, items, said, nil, plan)
+  if ok ~= nil then said(ok, msg) end
+  return ok, msg, items, plan
 end
 
 -- the shopping list's items for the auction house: { { id, n } } (what you still have to buy there, plus what has no

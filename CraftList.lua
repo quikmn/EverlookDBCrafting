@@ -674,13 +674,16 @@ end
 -- Send { { itemID, count } } as the shopping list `name` to EverlookDB Auctions, else Auctionator. true and where,
 -- false and why (in words), or nil, "loading" while the game loads item names: then it tries again (up to 5 s) and
 -- calls report(ok, where or why) once at the end.
-function L.sendList(name, items, report, retry)
+-- plan (optional): where the list came from, for EverlookDB Auctions to show next to it (its newer versions read it;
+-- older ones ignore the extra argument and the items' planned fields): { total, at, source, openCmd, char, reason }.
+-- Items may carry planned = { count, each, at }: what the plan counted on for each.
+function L.sendList(name, items, report, retry, plan)
   local target = L.shoppingTarget()
   if not target then return false, "EverlookDB Auctions (version with shopping lists) isn't installed, nor Auctionator." end
   if #items == 0 then return false, "nothing to buy at the auction house: you have it all, or only vendor goods are missing." end
   local ok, res, why
   if target == "EverlookDB Auctions" then
-    ok, res, why = pcall(EverlookDBAuctionsAPI.addShoppingList, name, items)
+    ok, res, why = pcall(EverlookDBAuctionsAPI.addShoppingList, name, items, plan)
     if not ok then return false, "EverlookDB Auctions refused the list." end
   else
     ok, res, why = true, toAuctionator(name, items)
@@ -693,7 +696,7 @@ function L.sendList(name, items, report, retry)
       if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, it[1]) end
     end
     C_Timer.After(1, function()
-      local ok2, msg = L.sendList(name, items, report, (retry or 0) + 1)
+      local ok2, msg = L.sendList(name, items, report, (retry or 0) + 1, plan)
       if ok2 ~= nil and report then report(ok2, msg) end
     end)
     return nil, "loading"
@@ -707,7 +710,8 @@ function L.sendToAuctions()
   local items = L.shoppingItems()
   local ok, why = L.sendList(L.listName(), items, function(ok2, msg)
     ns.print(ok2 and L.sentText(#items, msg) or ("couldn't send the list: " .. tostring(msg)))
-  end)
+  end, nil, { source = "EverlookDB Crafting \194\183 Crafting queue",
+    why = ("Crafting plan \"%s\" for %s: materials to buy"):format(L.planName(), (UnitName and UnitName("player")) or "you") })
   if ok then return true, why end
   return ok, why
 end

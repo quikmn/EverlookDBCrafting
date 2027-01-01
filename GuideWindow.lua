@@ -6,7 +6,9 @@
 -- ticks green when it is done; right-click a step to mark it done or not. "Add to shopping list" puts the auction
 -- house part on a shopping list there. "Queue next steps" puts the current step and the two after it in the crafting
 -- queue (as many crafts as each still takes), so Craft next in the profession window walks the route.
--- Crafting stays with the game: "Show recipe" selects the step's recipe in your profession window.
+-- The step card crafts: "Craft 9" (what the step still takes, capped by the materials in your bags) and "Craft 1",
+-- opening the profession window with the same click when it is closed; the book selects the step's recipe in that
+-- window. While crafting, a cast bar under the step line (CraftNow.lua follows the casts).
 local _, ns = ...
 
 local UI = LibStub("EverlookUI-1")
@@ -1033,7 +1035,8 @@ function G.send()
     if ok then ns.print(ns.shoppingSaid(#items, name, msg))
     else ns.print("couldn't send the list: " .. tostring(msg)) end
   end
-  local ok, msg = ns.craftList.sendList(name, items, said)
+  local ok, msg = ns.craftList.sendList(name, items, said, nil, { source = "EverlookDB Crafting \194\183 Skill-up guide",
+    why = ("%s skill-up %d to %d on %s: materials to buy"):format(ns.profName(rt.skill), ns.plans.skillNow(rt.skill) or rt.from or 0, rt.to or 0, (UnitName and UnitName("player")) or "you") })
   if ok == nil then ns.print("loading item names, one moment...") else said(ok, msg) end
 end
 
@@ -1107,6 +1110,218 @@ local function smallButton(parent, label, onClick, width)
   return b
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- The card's craft buttons and cast bar (CraftNow.lua does the crafting and follows the cast)
+
+local CAST_H = 26   -- the cast row's height in the card, while it shows
+
+-- a button that can't act now: dimmed but still hoverable, so its tooltip says why
+local function setBlocked(b, on)
+  b.blocked = on and true or nil
+  b:SetAlpha(on and 0.45 or 1)
+  b:EnableMouse(true)
+end
+
+-- the bottom row (step line and buttons) sits above the cast row while that shows
+function G.placeCard(card, casting)
+  local extra = casting and CAST_H or 0
+  card.go:ClearAllPoints()
+  card.go:SetPoint("BOTTOMRIGHT", -8, 8 + extra)
+  card.one:ClearAllPoints()
+  card.one:SetPoint("RIGHT", card.go, "LEFT", -6, 0)
+  card.show:ClearAllPoints()
+  card.show:SetPoint("RIGHT", card.one:IsShown() and card.one or card.go, "LEFT", -4, 0)
+  card.left:ClearAllPoints()
+  card.left:SetPoint("LEFT", card, "BOTTOMLEFT", 10, 19 + extra)
+  card.left:SetPoint("RIGHT", card.show, "LEFT", -8, 0)
+  card:SetHeight(92 + extra)
+end
+
+function G.makeCastRow(card)
+  local c = CreateFrame("Frame", nil, card)
+  c:SetPoint("BOTTOMLEFT", 10, 8)
+  c:SetPoint("RIGHT", -10, 0)
+  c:SetHeight(20)
+  c.icon = c:CreateTexture(nil, "ARTWORK")
+  c.icon:SetSize(14, 14)
+  c.icon:SetPoint("TOPLEFT", 0, 0)
+  c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  c.name = text(c, T.fontSmall + 1, T.text)
+  c.name:SetPoint("LEFT", c.icon, "RIGHT", 6, 0)
+  c.time = text(c, T.fontSmall + 1, T.muted, "RIGHT")
+  c.time:SetPoint("RIGHT", c, "TOPRIGHT", 0, -7)
+  c.name:SetPoint("RIGHT", c.time, "LEFT", -8, 0)
+  c.track = U.Round(c, 1.5, "BACKGROUND")
+  c.track:SetPoint("BOTTOMLEFT", 0, 0)
+  c.track:SetPoint("RIGHT", 0, 0)
+  c.track:SetHeight(3)
+  c.track:SetVertexColor(rgba(T.surface))
+  c.fill = U.Round(c, 1.5, "ARTWORK")
+  c.fill:SetPoint("BOTTOMLEFT", 0, 0)
+  c.fill:SetHeight(3)
+  c.fill:SetWidth(1)
+  c.fill:SetVertexColor(rgba(T.accentFill or T.accent))
+  c:Hide()
+  -- per-frame work only while a craft casts: the bar moves, the seconds count down (text 10 times a second)
+  c.tick = function(self, elapsed)
+    self.acc = (self.acc or 0) + (elapsed or 0)
+    G.paintCast(self.acc >= 0.1)
+    if self.acc >= 0.1 then self.acc = 0 end
+  end
+  return c
+end
+
+local function secs(s)
+  if not s then return "?" end
+  if s < 60 then return ("%d s"):format(math.ceil(s - 1e-6)) end
+  return ns.plans.timeText(s)
+end
+
+-- the cast row from CraftNow's view; texts too when `full`
+function G.paintCast(full)
+  local f = G.frame
+  local c = f and f.card and f.card.cast
+  if not c then return end
+  local v = ns.craftNow and ns.craftNow.view()
+  if not v then
+    c:Hide()
+    c:SetScript("OnUpdate", nil)
+    return
+  end
+  local w = math.max(1, (c:GetWidth() or 0))
+  c.fill:SetWidth(math.max(1, w * (v.frac or 0)))
+  if v.failed then c.fill:SetVertexColor(rgba(T.danger or T.muted))
+  elseif v.over then c.fill:SetVertexColor(rgba(T.ok or T.accent))
+  else c.fill:SetVertexColor(rgba(T.accentFill or T.accent)) end
+  if full ~= false then
+    c.icon:SetTexture(ns.recipeIcon(v.r))
+    local name = v.r and v.r.name or "?"
+    local count = v.total and ("%d of %d"):format(v.n, v.total) or (v.n > 0 and ("#%d"):format(v.n) or "")
+    local tm
+    if v.failed then
+      tm = ("|cffff6060Interrupted|r: %d made"):format(v.done)
+    elseif v.over then
+      tm = ("|cff6fd16f%d made|r"):format(v.done)
+    elseif v.casting then
+      tm = v.batchLeft and v.total and v.total > v.n
+        and ("%s left on this one, %s for all %d"):format(secs(v.left), secs(v.batchLeft), v.total)
+        or ("%s left"):format(secs(v.left))
+    else
+      tm = "next one starting"
+    end
+    c.time:SetText(tm)
+    local room = w - 14 - 6 - 8 - textWidth(c.time)
+    if textWidth(c.time) > w * 0.62 and v.batchLeft then
+      c.time:SetText(("%s left, all %d: %s"):format(secs(v.left), v.total, secs(v.batchLeft)))
+      room = w - 14 - 6 - 8 - textWidth(c.time)
+    end
+    fitText(c.name, room, { name .. "  " .. count, count ~= "" and count or name })
+  end
+  c:Show()
+  if v.casting then
+    if not c:GetScript("OnUpdate") then c.acc = 0; c:SetScript("OnUpdate", c.tick) end
+  else
+    c:SetScript("OnUpdate", nil)
+  end
+end
+
+-- the current step's recipe and how many crafts it still takes
+local function stepRecipe()
+  local _, st, rt, skillNow = G.currentStep()
+  if not st then return nil end
+  local rec = ns.plans.recipe(rt.skill, st.spell)
+  local n = ns.plans.craftsLeft(rt, st, skillNow)
+  return rec, math.max(1, n or 1), st
+end
+
+function G.craft(n)
+  local rec = stepRecipe()
+  if not rec then return false end
+  local how = ns.craftNow.craft(rec, n)
+  if not how then
+    local st = ns.craftNow.state(rec, n)
+    ns.print(st.usable and ("couldn't start %s here: open your %s window and press Create."):format(rec.name, ns.profName(rec.skill))
+      or ("%s: %s"):format(rec.name, st.why or st.text))
+  end
+  G.paintCraft()
+  return how
+end
+
+-- the buttons' labels and states for the current step
+function G.paintCraft()
+  local f = G.frame
+  local card = f and f.card
+  if not card then return end
+  local rec, n = stepRecipe()
+  if G.curPacked == false then
+    G.craftState = nil
+    card.go:SetText("Fill shopping list")
+    setBlocked(card.go, false)
+    card.one:Hide()
+  elseif rec then
+    local st = ns.craftNow.state(rec, n)
+    G.craftState, G.craftWant = st, n
+    card.go:SetText(st.text)
+    setBlocked(card.go, not st.usable)
+    -- Craft 1 beside Craft n, when n is more than one and crafting can start
+    local one = st.n > 1 and (st.usable or st.key == "combat" or st.key == "casting")
+    card.one:SetShown(one)
+    setBlocked(card.one, not st.usable)
+  end
+  local w = math.ceil(textWidth(card.go.label)) + 24
+  if math.abs((card.go:GetWidth() or 0) - math.max(76, w)) >= 1 then card.go:SetWidth(math.max(76, w)) end
+  local casting = ns.craftNow.view() ~= nil
+  G.placeCard(card, casting)
+end
+
+function G.goTip()
+  if G.curPacked == false then return "Fill shopping list" end
+  local st = G.craftState
+  if not st then return nil end
+  return st.key == "missing" and "Missing materials" or st.text
+end
+
+function G.goBody()
+  if G.curPacked == false then return "The trip you are on isn't packed yet: puts what it still needs on your shopping list." end
+  local st = G.craftState
+  if not st then return nil end
+  local rec = stepRecipe()
+  local name = rec and rec.name or "it"
+  if st.key == "ready" then
+    local s = ("Crafts %d %s now (%s in total)."):format(st.n, name, ns.plans.timeText(st.n * ns.plans.castTime(rec.spell)))
+    if st.opens then s = s .. " Opens your " .. ns.profName(rec.skill) .. " window first." end
+    if st.why then s = s .. "\n" .. st.why end
+    return s
+  end
+  return st.why
+end
+
+function G.oneBody()
+  local st = G.craftState
+  local rec = stepRecipe()
+  if not (st and rec) then return nil end
+  if st.usable then return ("Crafts one %s (%s)."):format(rec.name, secs(ns.plans.castTime(rec.spell))) end
+  return st.why
+end
+
+-- a cast started, ended or changed: the cast row and buttons; the whole guide when the row comes or goes
+function G.onCast()
+  local f = G.frame
+  if not (f and f:IsShown()) then return end
+  local shown = ns.craftNow.view() ~= nil
+  if shown ~= ((f.card:GetHeight() or 92) > 92) then
+    G.render()
+  else
+    G.paintCraft()
+    G.paintCast()
+  end
+end
+local prevCast = ns.onCast
+ns.onCast = function() if prevCast then prevCast() end G.onCast() end
+for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+  ns.on(e, function() if G.frame and G.frame:IsShown() then G.paintCraft() end end)
+end
+
 -- the tooltip of a shopping or bags row: the item, where you have it, its price and where to buy it, the choice
 local function itemTooltip(self, row)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -1134,10 +1349,22 @@ local function itemTooltip(self, row)
   end
   if settings().noOwn then GameTooltip:AddLine("\"Buy everything for the route\" is on: only your bags count.", 0.7, 0.7, 0.7, true) end
   local e = row.e or {}
+  -- make or buy: the same two lines and verdict as the planner's What you need (Plans.makeBuy)
+  local function makeBuyLines()
+    local mb = ns.plans.makeBuy(e, route())
+    if not mb then return false end
+    GameTooltip:AddDoubleLine(mb.buy.label, ("%s  (%s each)"):format(ns.money(mb.buy.total), ns.money(mb.buy.each)), 0.8, 0.8, 0.8, 1, 1, 1)
+    GameTooltip:AddDoubleLine(mb.make.label, ("%s  (%s each)"):format(ns.money(mb.make.total), ns.money(mb.make.each)), 0.8, 0.8, 0.8, 1, 1, 1)
+    GameTooltip:AddLine("One craft: " .. mb.make.of, 0.55, 0.58, 0.64, true)
+    local good = mb.verdict:find("^Making saves") or mb.verdict:find("^Buying saves")
+    GameTooltip:AddLine(mb.verdict, good and 0.4 or 0.8, good and 0.81 or 0.8, good and 0.53 or 0.8, true)
+    return true
+  end
   if e.make then
-    GameTooltip:AddLine(("Make it: %s. Crafted %s each%s."):format(e.make.name or "its recipe", ns.money(e.craftU),
-      e.buyU and (", ready-made " .. ns.money(e.buyU)) or ""), 0.8, 0.8, 0.8, true)
-    if e.buyU then GameTooltip:AddLine("Click: buy it ready-made instead.", 0.55, 0.58, 0.64, true) end
+    if not makeBuyLines() then
+      GameTooltip:AddLine(("Make %d yourself: %s each."):format(e.short or e.need or 0, ns.money(e.craftU)), 0.8, 0.8, 0.8, true)
+    end
+    if e.buyU then GameTooltip:AddLine("Click: buy it instead.", 0.55, 0.58, 0.64, true) end
   else
     local p, how, src = ns.prices.unit(row.id)
     GameTooltip:AddLine(p and ("%s each (%s)"):format(ns.money(p), how == "vendor" and "vendor" or src)
@@ -1147,11 +1374,10 @@ local function itemTooltip(self, row)
       if vname then GameTooltip:AddLine(("Nearest vendor: %s, %s"):format(vname, zone), 0.8, 0.8, 0.8) end
     end
     if e.buying then
-      local save = G.saving(e)
       local mk = G.makeInstead(e)
-      if mk then GameTooltip:AddLine(mk.line, save and 0.4 or 0.8, save and 0.81 or 0.8, save and 0.53 or 0.8, true) end
-      GameTooltip:AddLine(save and ("Click: make it yourself instead, %s each, saves %s. More crafting and more items to carry."):format(ns.money(e.craftU), ns.money(save))
-        or ("Click: make it yourself instead (crafted %s each)."):format(ns.money(e.craftU)), 0.55, 0.58, 0.64, true)
+      makeBuyLines()
+      if mk then GameTooltip:AddLine(("Making them takes %s."):format(mk.mats), 0.55, 0.58, 0.64, true) end
+      GameTooltip:AddLine("Click: make it yourself instead (more crafting and more items to carry).", 0.55, 0.58, 0.64, true)
     end
   end
   GameTooltip:Show()
@@ -1168,8 +1394,8 @@ function G.makeInstead(e)
   local mats = table.concat(parts, ", ")
   local cost = math.floor(e.craftU * crafts * (r.yield or 1) + 0.5)
   local save = G.saving(e)
-  local line = save and ("Or make them: %s, %s for %d (saves %s)."):format(mats, ns.money(cost), e.short, ns.money(save))
-    or ("Buying is cheaper: making them takes %s, %s for %d."):format(mats, ns.money(cost), e.short)
+  local line = save and ("Make %d yourself: %s for %d (%s), making saves %s in total."):format(e.short, ns.money(cost), e.short, mats, ns.money(save))
+    or ("Buying is cheaper: making %d takes %s, %s for %d."):format(e.short, mats, ns.money(cost), e.short)
   return { mats = mats, cost = cost, save = save, line = line }
 end
 
@@ -1539,9 +1765,9 @@ local function paintRow(r, row, rt, skillNow)
       local w = "  |cff8d94a3" .. where .. "|r"
       local mk = not ok and G.makeInstead(e)
       fitText(r.name, nameRoom(r), {
-        mk and save and (label .. w .. ("  |cff62cf88or make: %s (saves %s)|r"):format(mk.mats, ns.money(save))) or nil,
+        mk and save and (label .. w .. ("  |cff62cf88making saves %s in total|r"):format(ns.money(save))) or nil,
         mk and not save and (label .. w .. "  |cff8d94a3buying is cheaper|r") or nil,
-        label .. w .. (save and ("  |cff62cf88make it: save %s|r"):format(ns.money(save)) or ""),
+        label .. w .. (save and ("  |cff62cf88make: saves %s|r"):format(ns.money(save)) or ""),
         save and (label .. w .. "  |cff62cf88make|r") or nil,
         save and (label .. "  |cff62cf88make|r") or nil,
         label .. w,
@@ -1700,17 +1926,31 @@ local function makeFrame()
   f.card.info:SetPoint("RIGHT", -10, 0)
   f.card.bar = ns.widgets.SkillBar(f.card, W - 2 * PAD - 20, T, 6, true)
   f.card.bar:SetPoint("TOPLEFT", 10, -48)
-  -- the trip you are on isn't packed: fill the shopping list first; packed: show the step's recipe
-  f.card.go = UI.Button(f.card, "Show recipe", function()
+  -- the step's buttons, right to left: the primary (Craft n, else what stops it: "Missing 3 Bolt of Silk Cloth"; the
+  -- trip you are on isn't packed: Fill shopping list), Craft 1, and the book: show the recipe in the game's window.
+  -- A button that can't act now stays hoverable, dimmed, and its tooltip says why
+  f.card.go = UI.Button(f.card, "Craft", function(self)
     if G.curPacked == false then G.send() return end
-    local _, st = G.currentStep(); if st then G.select(st) end
-  end, 120, "accent")
+    if self.blocked then return end
+    G.craft(G.craftWant or 1)
+  end, 90, "accent")
   f.card.go:SetHeight(22)
-  f.card.go:SetPoint("BOTTOMRIGHT", -8, 8)
-  UI.Tooltip(f.card.go, "Show recipe", "Selects this step's recipe in your profession window (opens it when the game allows). Then press the game's Create.")
+  UI.Tooltip(f.card.go, function() return G.goTip() end, function() return G.goBody() end)
+  f.card.one = UI.Button(f.card, "Craft 1", function(self)
+    if self.blocked then return end
+    G.craft(1)
+  end, 58)
+  f.card.one:SetHeight(22)
+  U.SetFont(f.card.one.label, T.fontSmall + 1)
+  UI.Tooltip(f.card.one, "Craft 1", function() return G.oneBody() end)
+  f.card.show = UI.IconButton(f.card, "book", "Show recipe", function()
+    local _, st = G.currentStep(); if st then G.select(st) end
+  end, 22, "R")
+  f.card.show.tipBody = "Selects this step's recipe in your profession window, and opens the window when it is closed."
   f.card.left = text(f.card, T.font, T.text)
-  f.card.left:SetPoint("LEFT", f.card, "BOTTOMLEFT", 10, 19)
-  f.card.left:SetPoint("RIGHT", f.card.go, "LEFT", -8, 0)
+  -- while crafting: the cast under the step line (recipe icon, "3 of 9", this craft's time left, the batch's)
+  f.card.cast = G.makeCastRow(f.card)
+  G.placeCard(f.card, false)
 
   f.list = CreateFrame("Frame", nil, f)
   f.list:SetPoint("TOPLEFT", PAD, -182)
@@ -1766,9 +2006,10 @@ local function makeFrame()
     b.armed = nil
     b:SetText("Start over")
     local skill = skillOf()
-    local route, err = ns.plans.startOver(skill)
-    if route then ns.print("a fresh route from your skill now; the old one is gone (Undo in the planner brings it back).")
-    else ns.print(err or "couldn't work out a new route") end
+    local job, err = ns.plans.startOver(skill, function(route)
+      if route then ns.print("a fresh route from your skill now; the old one is gone (Undo in the planner brings it back).") end
+    end)
+    if not job then ns.print(err or "couldn't work out a new route") end
     G.render()
   end, 84)
   f.reset:SetHeight(20)
@@ -1813,13 +2054,10 @@ function G.select(st)
   local rec = ns.plans.recipe(rt.skill, st.spell)
   local name = rec and rec.name or ("spell " .. st.spell)
   local left = ns.plans.craftsLeft(rt, st, ns.plans.skillNow(rt.skill))
-  local ok = false
-  local TS = C_TradeSkillUI
-  if TS and TS.OpenRecipe then ok = pcall(TS.OpenRecipe, st.spell) end
-  if not ok and TS and TS.SetRecipeItemNameFilter and ProfessionsFrame and ProfessionsFrame:IsShown() then
-    ok = pcall(TS.SetRecipeItemNameFilter, name)
-  end
-  ns.print(("craft %d x %s%s."):format(left, name, ok and "" or (" in your " .. ns.profName(rt.skill) .. " window")))
+  -- by its recipe ID (the window's own, for a faction twin); the window opens first when it is closed
+  local ok = rec and ns.craftNow.showRecipe(rec)
+  if not ok then ns.print(("craft %d x %s in your %s window."):format(left, name, ns.profName(rt.skill))) end
+  return ok
 end
 
 function G.render()
@@ -1856,7 +2094,6 @@ function G.render()
 
   G.curPacked = nil
   local rows = G.rows(rt, skillNow)
-  f.card.go:SetText(G.curPacked == false and "Fill shopping list" or "Show recipe")
   -- the current step
   local card = f.card
   if cst then
@@ -1883,20 +2120,27 @@ function G.render()
     card.bar:Set(s, cst.from, cst.to)
     local n, n90 = ns.plans.craftsLeft(rt, cst, skillNow)
     local made = G.made(rt, cst)
-    -- one line left of Show recipe: the long wording while it fits, then shorter ones (never under the button)
-    local pre = made > 0 and ("|cffffffffMade %d|r  \194\183  "):format(made) or ""
+    -- the step line, left of the buttons: the long wording while it fits, then shorter ones (never under a button).
+    -- Each figure says what it counts: made so far, crafts left in this step, the time they take in total
+    local pre = made > 0 and ("|cffffffffMade %d|r, "):format(made) or ""
     local safe = n90 > n and settings().buffer
+    local total = ns.plans.timeText(n * ns.plans.castTime(cst.spell))
     -- the prep isn't done: that comes first
     local prepLeft = G.prep and G.prep.left or 0
-    if prepLeft > 0 then pre = ("|cffffb040Prep first: %d thing%s to gather|r  \194\183  "):format(prepLeft, prepLeft == 1 and "" or "s") .. pre end
-    fitText(card.left, (card:GetWidth() or 0) - 10 - 8 - (card.go:GetWidth() or 0) - 8, {
-      pre .. (safe and ("~%d crafts left, buy for %d to be safe"):format(n, n90) or ("~%d crafts left"):format(n)) .. ("  \194\183  %s left in this step"):format(ns.plans.timeText(n * ns.plans.castTime(cst.spell))),
-      pre .. ("~%d crafts, %s left"):format(n, ns.plans.timeText(n * ns.plans.castTime(cst.spell))),
-      safe and (pre .. ("~%d crafts left, buy %d"):format(n, n90)) or nil,
-      safe and (pre .. ("~%d left, buy %d"):format(n, n90)) or nil,
+    if prepLeft > 0 then pre = ("|cffffb040Prep first: %d thing%s to gather|r, "):format(prepLeft, prepLeft == 1 and "" or "s") .. pre end
+    G.paintCraft()
+    local buttons = (card.go:GetWidth() or 0) + 4 + (card.show:GetWidth() or 0) + (card.one:IsShown() and (card.one:GetWidth() or 0) + 6 or 0)
+    fitText(card.left, (card:GetWidth() or 0) - 10 - 8 - buttons - 8, {
+      safe and (pre .. ("~%d crafts left (%s in total), buy for %d to be safe"):format(n, total, n90)) or nil,
+      pre .. ("~%d crafts left (%s in total)"):format(n, total),
+      pre .. ("~%d crafts left (%s)"):format(n, total),
+      pre .. ("~%d crafts left"):format(n),
       pre .. ("~%d left"):format(n),
+      prepLeft > 0 and ("|cffffb040Prep: %d to gather|r, ~%d crafts left"):format(prepLeft, n) or nil,
+      prepLeft > 0 and ("|cffffb040Prep: %d to gather|r, ~%d left"):format(prepLeft, n) or nil,
       prepLeft > 0 and ("|cffffb040Prep first: %d to gather|r"):format(prepLeft) or nil,
     })
+    G.paintCast()
   else
     card:Hide()
   end
@@ -1906,7 +2150,7 @@ function G.render()
   local maxOff = #rows - max
   if maxOff > 0 then maxOff = maxOff + 1 end
   G.offset = math.max(0, math.min(G.offset, maxOff))
-  local top = cst and -182 or -80
+  local top = cst and -(182 + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80
   f.list:ClearAllPoints()
   f.list:SetPoint("TOPLEFT", PAD, top)
   f.list:SetPoint("RIGHT", -PAD, 0)

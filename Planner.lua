@@ -110,42 +110,67 @@ function P.colorAt(r, s)
 end
 
 -- The recipe for skill point s (the site's pickAt): recipe, colour, chance; nil when nothing gives a point.
+-- Scratch lists for pickAt (it runs hundreds of thousands of times in one plan: no tables made per call). Per
+-- colour: recipes, chances and scores in the order of `usable`.
+local scratch = {}
+for _, color in ipairs(COLORS) do scratch[color] = { r = {}, c = {}, score = {}, n = 0 } end
+local abs = math.abs
+
 function P.pickAt(usable, s, costOf, worthOf, prev)
-  local by = { orange = {}, yellow = {}, green = {} }
-  local low = { orange = INF, yellow = INF, green = INF }
-  for _, r in ipairs(usable) do
-    local c = P.chance(r, s)
-    if c > 0 then
-      local score, color = costOf(r) / c, P.colorAt(r, s)
-      if score < INF then
-        local l = by[color]
-        l[#l + 1] = { r = r, c = c, score = score }
-        if score < low[color] then low[color] = score end
+  local O, Y, G = scratch.orange, scratch.yellow, scratch.green
+  O.n, Y.n, G.n = 0, 0, 0
+  local lowO, lowY, lowG = INF, INF, INF
+  for i = 1, #usable do
+    local r = usable[i]
+    -- P.chance and P.colorAt, inline
+    if s >= r.learn and s < r.gray then
+      local c, l
+      if s < r.yellow then c, l = 1, O
+      else
+        c = (r.gray - s) / (r.gray - r.yellow)
+        if c > 1 then c = 1 elseif c < 0 then c = 0 end
+        l = s < r.green and Y or G
+      end
+      if c > 0 then
+        local score = costOf(r) / c
+        if score < INF then
+          local n = l.n + 1
+          l.n, l.r[n], l.c[n], l.score[n] = n, r, c, score
+          if l == O then if score < lowO then lowO = score end
+          elseif l == Y then if score < lowY then lowY = score end
+          elseif score < lowG then lowG = score end
+        end
       end
     end
   end
-  for _, color in ipairs(COLORS) do
-    local cands, best = by[color], low[color]
+  for k = 1, 3 do
+    local color = COLORS[k]
+    local l = scratch[color]
+    local best = k == 1 and lowO or k == 2 and lowY or lowG
     -- orange comes first, but not at any price
-    local skip = #cands == 0 or (color == "orange" and #by.yellow > 0 and best > low.yellow * P.ORANGE_WORTH + EPS)
+    local skip = l.n == 0 or (k == 1 and Y.n > 0 and best > lowY * P.ORANGE_WORTH + EPS)
     if not skip then
+      local R, C, S = l.r, l.c, l.score
       if prev then
-        for _, x in ipairs(cands) do
-          if x.r == prev and x.score <= best * (1 + P.STICK) + EPS then return prev, color, x.c end
+        for i = 1, l.n do
+          if R[i] == prev and S[i] <= best * (1 + P.STICK) + EPS then return prev, color, C[i] end
         end
       end
-      local pick
-      for _, x in ipairs(cands) do
-        if x.score <= best * (1 + P.NEAR) + EPS then
-          x.left = x.score - math.max(0, worthOf and worthOf(x.r) or 0) / x.c
-          if not pick or x.left < pick.left - EPS
-            or (math.abs(x.left - pick.left) <= EPS and (x.score < pick.score - EPS
-              or (math.abs(x.score - pick.score) <= EPS and x.r.yellow > pick.r.yellow))) then
-            pick = x
+      local pr, pc, ps, pl
+      local near = best * (1 + P.NEAR) + EPS
+      for i = 1, l.n do
+        local score = S[i]
+        if score <= near then
+          local r, c = R[i], C[i]
+          local left = score - math.max(0, worthOf and worthOf(r) or 0) / c
+          if not pr or left < pl - EPS
+            or (abs(left - pl) <= EPS and (score < ps - EPS
+              or (abs(score - ps) <= EPS and r.yellow > pr.yellow))) then
+            pr, pc, ps, pl = r, c, score, left
           end
         end
       end
-      return pick.r, color, pick.c
+      return pr, color, pc
     end
   end
   return nil
@@ -155,24 +180,62 @@ end
 -- colour it has ({ orange, yellow, green }).
 -- need ({ [recipe] = crafts }, optional): crafts the route makes anyway (P.demand). Until they are used up they cost
 -- nothing, so they win wherever they give a point; a step of them has st.sunk (those crafts) and st.need.
-function P.guide(usable, costOf, from, to, worthOf, need)
+-- The recipes that give a point at each skill from..to-1, in the order of `usable` (a recipe outside learn..gray
+-- never does, so pickAt over these picks exactly what it picks over all of them). Kept per usable list: the
+-- rounds of P.guideWithNeeds walk the same one.
+local activeCache = setmetatable({}, { __mode = "k" })
+local function activeLists(usable, from, to)
+  local c = activeCache[usable]
+  if c and c.from <= from and c.to >= to then return c.lists end
+  local lists = {}
+  for s = from, to - 1 do lists[s] = {} end
+  for _, r in ipairs(usable) do
+    for s = math.max(from, r.learn), math.min(to - 1, r.gray - 1) do
+      local l = lists[s]
+      l[#l + 1] = r
+    end
+  end
+  activeCache[usable] = { from = from, to = to, lists = lists }
+  return lists
+end
+
+-- Progress and yielding, for a plan worked out a little per frame (Plans.lua). Set for one P.plan run
+-- (P.plan's o.pulse and o.progress): pulse() is called once per skill point the planner walks and may yield;
+-- progress.frac goes from 0 to 1 and progress.s is the skill point being looked at.
+local run = nil
+local function mark(frac, s)
+  if not run then return end
+  local p = run.progress
+  if p then
+    if frac > p.frac then p.frac = frac end
+    if s then p.s = s end
+  end
+  if run.pulse then run.pulse() end
+end
+
+function P.guide(usable, costOf, from, to, worthOf, need, lo, hi)
   local points, prev, stall = {}, nil, nil
   local count = { orange = 0, yellow = 0, green = 0 }
   local owed = {}
   if need then for r, n in pairs(need) do owed[r] = n end end
   local pickCost = need and function(r) if (owed[r] or 0) > EPS then return 0 end return costOf(r) end or costOf
+  local active = activeLists(usable, from, to)
+  lo, hi = lo or 0, hi or 0
+  local span = to - from
   for s = from, to - 1 do
+    if run then mark(lo + (hi - lo) * (s - from) / span, s) end
+    local here = active[s]
     -- an owed craft that is orange or yellow here comes before anything paid for (a free filler included: the owed
     -- one's points are lost once it turns gray); green ones only by rule 1, below
     local best, color, c
     if need then
       local mine = {}
-      for _, r in ipairs(usable) do
+      for _, r in ipairs(here) do
         if (owed[r] or 0) > EPS and P.chance(r, s) > 0 and P.colorAt(r, s) ~= "green" then mine[#mine + 1] = r end
       end
       if #mine > 0 then best, color, c = P.pickAt(mine, s, costOf, worthOf, prev) end
     end
-    if not best then best, color, c = P.pickAt(usable, s, pickCost, worthOf, prev) end
+    if not best then best, color, c = P.pickAt(here, s, pickCost, worthOf, prev) end
     local early = false
     if not best then
       for _, r in ipairs(usable) do
@@ -253,15 +316,39 @@ local function sameNeed(a, b)
 end
 
 -- P.guide with the crafts it owes: made, their demand worked out, made again until the demand stays the same
-function P.guideWithNeeds(usable, costOf, from, to, worthOf, cost, matsOf, owned)
+-- a demand as a string, to see one come round again (the rounds can swing between two demands)
+local function needKey(need)
+  local parts = {}
+  for r, n in pairs(need) do parts[#parts + 1] = tostring(r.spell) .. "=" .. ("%.17g"):format(n) end
+  table.sort(parts)
+  return table.concat(parts, ",")
+end
+
+function P.guideWithNeeds(usable, costOf, from, to, worthOf, cost, matsOf, owned, lo, hi)
+  lo, hi = lo or 0, hi or 0
   local need = {}
-  local steps, stall, count = P.guide(usable, costOf, from, to, worthOf)
+  -- the first pass gets half the span, each round after it half of what is left
+  local mid = lo + (hi - lo) / 2
+  local steps, stall, count = P.guide(usable, costOf, from, to, worthOf, nil, lo, mid)
+  local seen = {}
   for _ = 1, P.NEED_ROUNDS do
     local next = P.demand(steps, cost, matsOf, owned)
     if sameNeed(next, need) then break end
     need = next
-    steps, stall, count = P.guide(usable, costOf, from, to, worthOf, need)
+    -- P.guide gives the same answer for the same demand: a demand seen before is not walked again
+    local key = needKey(need)
+    local done = seen[key]
+    local a = mid
+    mid = mid + (hi - mid) / 2
+    if done then
+      steps, stall, count = done[1], done[2], done[3]
+      mark(mid)
+    else
+      steps, stall, count = P.guide(usable, costOf, from, to, worthOf, need, a, mid)
+      seen[key] = { steps, stall, count }
+    end
   end
+  mark(hi)
   return steps, stall, count, need
 end
 
@@ -327,7 +414,9 @@ P.learnable = learnable
 
 -- One route: the pool, its steps (never a recipe in `excluded`; those still count as ways to make a material), and
 -- its cost in gold (materials per craft, less what the crafts reliably get back, plus one-time costs).
-local function route(recipes, o, excluded, base)
+-- The pool of a plan (what you can learn), what each material costs and each recipe per craft: the same for every
+-- route tried with the same choices (only `excluded` differs between them), so worked out once per key.
+local function prepare(recipes, o, base)
   local pool, tierOf, once, onceUnknown = {}, {}, {}, {}
   for _, r in ipairs(recipes) do
     local t, cost, unknown = learnable(r, o)
@@ -350,15 +439,31 @@ local function route(recipes, o, excluded, base)
   end
   -- o.timeCost(r): what one craft's cast time is worth ("value my time"), copper; it breaks close choices and is
   -- never in the totals
+  local memo = {}
   local function costOf(r)
-    local fac = P.tierFactor(tierOf[r])
-    return net[r] * fac + (fac - 1) * 0.01 + (o.timeCost and o.timeCost(r) or 0)
+    local v = memo[r]
+    if v == nil then
+      local fac = P.tierFactor(tierOf[r])
+      v = net[r] * fac + (fac - 1) * 0.01 + (o.timeCost and o.timeCost(r) or 0)
+      memo[r] = v
+    end
+    return v
   end
+  local backOf = {}
+  if o.back then for _, r in ipairs(pool) do backOf[r] = o.back(r) end end
+  return { pool = pool, once = once, onceUnknown = onceUnknown, matsOf = matsOf, cost = cost, rcost = rcost, est = est,
+    net = net, costOf = costOf, backOf = backOf }
+end
+
+local function route(recipes, o, excluded, base, prep, lo, hi)
+  prep = prep or prepare(recipes, o, base)
+  local pool, once, onceUnknown, matsOf, cost = prep.pool, prep.once, prep.onceUnknown, prep.matsOf, prep.cost
+  local rcost, est, net, costOf = prep.rcost, prep.est, prep.net, prep.costOf
   local usable = {}
   for _, r in ipairs(pool) do
     if not excluded[r] and (r.skip == nil or r.skip == "") and costOf(r) < INF then usable[#usable + 1] = r end
   end
-  local steps, stall, points, need = P.guideWithNeeds(usable, costOf, o.from, o.to, o.worth, cost, matsOf, o.owned)
+  local steps, stall, points, need = P.guideWithNeeds(usable, costOf, o.from, o.to, o.worth, cost, matsOf, o.owned, lo, hi)
   local total, gross, seen = 0, 0, {}
   for _, st in ipairs(steps) do
     st.each, st.est = rcost[st.r], est[st.r]
@@ -516,7 +621,19 @@ returns { steps, stall, trainings, tools = { { key, name, at, kind = make|buy|ge
   shop = { raw = { { id, n, price } }, crafted = { { id, n, crafts, via } } },
   totals = { mats, matsUnpriced, patterns, patternsUnknown, fees, feesUnknown, total }, estimated }
 ]]
-local function planOnce(recipes, o)
+-- memo (one P.plan run): routes already worked out, by the choices they were made with, the materials counted as
+-- free and the recipes left out. The same route is asked for again and again: by every round of the one-time-cost
+-- search, and by the plan made without auction house patterns.
+local function excludedKey(excluded)
+  local parts = {}
+  for r in pairs(excluded) do parts[#parts + 1] = r.spell end
+  table.sort(parts)
+  return table.concat(parts, ",")
+end
+
+local function planOnce(recipes, o, memo, lo, hi)
+  memo = memo or { routes = {}, preps = {} }
+  lo, hi = lo or 0, hi or 0
   local matsOf = o.matsOf or function(r) return r.mats end
   o.matsOf = matsOf
   local function makeBase(free)
@@ -528,17 +645,37 @@ local function planOnce(recipes, o)
       return { e = est, gold = est, est = true }
     end
   end
+  local function freeKey(free)
+    if not free then return "" end
+    local parts = {}
+    for id in pairs(free) do parts[#parts + 1] = id end
+    table.sort(parts)
+    return table.concat(parts, ",")
+  end
   -- recipes the player left out ("not this one"): never a step, still a way to make a material
   local banned = {}
   if o.banned then
     for _, r in ipairs(recipes) do if o.banned[r.spell] then banned[r] = true end end
   end
   local reach = function(r) return r.stall or o.to end
-  local function bestWith(base, o)
+  local function bestWith(base, fkey, o, lo, hi)
+    local pkey = (o.ahPatterns and "ah" or "-") .. "|" .. fkey
+    local prep = memo.preps[pkey]
+    if not prep then prep = prepare(recipes, o, base); memo.preps[pkey] = prep end
+    local function routeOf(excluded, a, b)
+      local key = pkey .. "|" .. excludedKey(excluded)
+      local res = memo.routes[key]
+      if res then mark(b) return res end
+      res = route(recipes, o, excluded, base, prep, a, b)
+      memo.routes[key] = res
+      return res
+    end
     local excluded = {}
     for r in pairs(banned) do excluded[r] = true end
-    local res = route(recipes, o, excluded, base)
-    if o.oneTime == false then return res end
+    -- progress: the first route a fifth of the span, each round of the search half of what is left
+    local at = lo + (hi - lo) / 5
+    local res = routeOf(excluded, lo, at)
+    if o.oneTime == false then mark(hi) return res end
     for _ = 1, 12 do
       local tried, improved = {}, false
       local cands = {}
@@ -546,9 +683,12 @@ local function planOnce(recipes, o)
         if (st.once or 0) > 0 and not tried[st.r] then tried[st.r] = true; cands[#cands + 1] = st end
       end
       table.sort(cands, function(x, y) return x.once > y.once end)
+      local roundEnd = at + (hi - at) / 2
+      local each = (roundEnd - at) / math.max(1, #cands)
       for _, st in ipairs(cands) do
         excluded[st.r] = true
-        local alt = route(recipes, o, excluded, base)
+        local alt = routeOf(excluded, at, at + each)
+        at = at + each
         -- never at the price of more yellow or green points (reliable skill-ups come before gold), unless the
         -- recipe alone costs more than ORANGE_WORTH times all the materials of the route (not at any price)
         local asReliable = alt.points.green <= res.points.green
@@ -560,22 +700,28 @@ local function planOnce(recipes, o)
         if not banned[st.r] then excluded[st.r] = nil end
       end
       if not improved then break end
+      at = roundEnd
     end
+    mark(hi)
     return res
   end
   -- Patterns from the auction house are an extra choice: switching them on must never make the route dearer. Plan
   -- without them too and keep the cheaper one, as long as it gets as far.
   local withoutAH = setmetatable({ ahPatterns = false }, { __index = o })
-  local function best(base)
-    local res = bestWith(base, o)
-    if o.ahPatterns and o.oneTime ~= false then
-      local alt = bestWith(base, withoutAH)
+  local function best(base, fkey, a, b)
+    local two = o.ahPatterns and o.oneTime ~= false
+    local m = two and (a + b) / 2 or b
+    local res = bestWith(base, fkey, o, a, m)
+    if two then
+      local alt = bestWith(base, fkey, withoutAH, m, b)
       if reach(alt) >= reach(res) and alt.total < res.total then res = alt end
     end
     return res
   end
   local count = function(st) return o.buffer and st.n90 or st.n end
-  local res = best(makeBase(nil))
+  -- progress: the plan with no materials free gets most of the span, the second pass (what you own) the rest
+  local first = o.owned and lo + (hi - lo) * 0.7 or hi
+  local res = best(makeBase(nil), freeKey(nil), lo, first)
   P.spreadBuffer(res.steps)
   -- second pass: materials you already have enough of cost nothing
   if o.owned then
@@ -586,8 +732,9 @@ local function planOnce(recipes, o)
         if (o.owned[x.id] or 0) >= x.n then free[x.id], any = true, true end
       end
     end
-    if any then res = best(makeBase(free)); P.spreadBuffer(res.steps) end
+    if any then res = best(makeBase(free), freeKey(free), first, hi); P.spreadBuffer(res.steps) end
   end
+  mark(hi)
   local raw, crafted = P.shopping(res, matsOf, count, o.owned)
   -- the tools: one craft's materials, or the tool itself, join the shopping list
   local tools = P.toolSteps(res.steps, recipes, o, res.cost)
@@ -645,10 +792,24 @@ end
 -- "Patterns from the auction house" is one more choice: it must never show a bigger total. With it on, the plan is
 -- also made without it, and the one with the smaller total (what you pay: materials, patterns, fees) wins, as long as
 -- it gets as far and leaves no more materials or patterns unpriced.
+-- o.pulse() (optional) is called once per skill point the planner walks, and may yield (a plan worked out a little
+-- per frame); o.progress (optional table) gets frac (0 to 1) and s (the skill point being looked at).
 function P.plan(recipes, o)
-  local res = planOnce(recipes, o)
-  if o.ahPatterns and o.oneTime ~= false then
-    local alt = planOnce(recipes, setmetatable({ ahPatterns = false }, { __index = o }))
+  local outer = run
+  run = (o.pulse or o.progress) and { pulse = o.pulse, progress = o.progress } or nil
+  if o.progress then o.progress.frac = o.progress.frac or 0 end
+  -- no pcall here: a coroutine can't yield through one in Lua 5.1 (a failed run leaves `run` set; the next plan sets its own)
+  local res = P.planRun(recipes, o)
+  run = outer
+  return res
+end
+
+function P.planRun(recipes, o)
+  local memo = { routes = {}, preps = {} }
+  local two = o.ahPatterns and o.oneTime ~= false
+  local res = planOnce(recipes, o, memo, 0, two and 0.75 or 1)
+  if two then
+    local alt = planOnce(recipes, setmetatable({ ahPatterns = false }, { __index = o }), memo, 0.75, 1)
     -- an unknown trainer fee is common and small; an unpriced material or pattern could hide a big cost
     local unknown = function(p) return p.totals.matsUnpriced + p.totals.patternsUnknown end
     if (alt.stall or o.to) >= (res.stall or o.to) and unknown(alt) <= unknown(res) and alt.totals.total < res.totals.total then

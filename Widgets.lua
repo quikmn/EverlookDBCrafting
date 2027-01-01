@@ -100,6 +100,48 @@ function W.SkillBar(parent, width, T, height, bare)
   return f
 end
 
+-- A route being worked out (Plans.calculateAsync): "Working out the route... 168 to 194" over a thin bar that
+-- fills as it goes, the percentage on the right. f:Set(job) shows a job's progress; the skill named is how far
+-- through the range the work is (from + the share done of the points to the target).
+function W.routeProgressText(job)
+  local p = job and job.progress
+  if not p then return "" end
+  local at = math.floor(job.from + (job.to - job.from) * math.min(1, p.frac or 0) + 0.5)
+  return ("Working out the route... %d to %d"):format(job.from, math.max(job.from, at))
+end
+
+function W.Progress(parent, width, T, barH)
+  barH = barH or 4
+  local f = CreateFrame("Frame", nil, parent)
+  f:SetSize(width, 14 + 4 + barH)
+  f.label = UI.Text(f, T.fontSmall + 1, T.text)
+  f.label:SetPoint("TOPLEFT", 0, 0)
+  f.label:SetWordWrap(false)
+  f.pct = UI.Text(f, T.fontSmall + 1, T.muted)
+  f.pct:SetPoint("TOPRIGHT", 0, 0)
+  f.pct:SetJustifyH("RIGHT")
+  f.label:SetPoint("RIGHT", f.pct, "LEFT", -8, 0)
+  f.track = U.Round(f, barH / 2, "BACKGROUND")
+  f.track:SetPoint("BOTTOMLEFT", 0, 0)
+  f.track:SetPoint("BOTTOMRIGHT", 0, 0)
+  f.track:SetHeight(barH)
+  f.track:SetVertexColor(rgba(T.surfaceHi or T.surface))
+  f.fill = U.Round(f, barH / 2, "ARTWORK")
+  f.fill:SetPoint("BOTTOMLEFT", 0, 0)
+  f.fill:SetHeight(barH)
+  f.fill:SetWidth(1)
+  f.fill:SetVertexColor(rgba(T.accentFill or T.accent))
+  function f:Set(job)
+    local frac = math.max(0, math.min(1, job and job.progress and job.progress.frac or 0))
+    self.label:SetText(W.routeProgressText(job))
+    self.pct:SetText(("%d%%"):format(math.floor(frac * 100)))
+    local w = self:GetWidth()
+    self.fill:SetWidth(math.max(1, w * frac))
+    self.fill:SetShown(frac > 0)
+  end
+  return f
+end
+
 -- the colour of a recipe at a skill, as a text colour code
 function W.colorCode(name)
   local c = ns.COLORS[name] or ns.COLORS.gray
