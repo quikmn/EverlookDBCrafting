@@ -1420,7 +1420,8 @@ step("trips written out: a Bring row per item, ticked when in your bags, 1 / 2 w
   eq(plainText(trips[1].head.right), ("Not packed: %d missing"):format(missing), "nothing in the bags")
   -- one item partly in the bags: "1 / n"
   local b = t1.bring[1]
-  for _, x in ipairs(t1.bring) do if x.n >= 2 then b = x break end end
+  -- (not vendor goods: those are bought on the way, counted in gold)
+  for _, x in ipairs(t1.bring) do local _, how = ns.prices.unit(x.id); if x.n >= 2 and how ~= "vendor" then b = x break end end
   check(b.n >= 2, "an item brought twice at least")
   me.bags[b.id] = 1
   local partial
@@ -1800,6 +1801,17 @@ step("packed counts the mailbox and the vendor: all in the mailbox is ready with
     check(G.bringStatus(r).full == "ready for pickup in your mailbox", "status: " .. G.bringStatus(r).full)
   end
   check(t1.steps > 0 and not t1.stall, "ready: the steps open, no stall line")
+  -- on screen: the count agrees with the tick: bags + mailbox, in blue ("24 / 24", never "0 / 24")
+  local function shown()
+    ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200; G.render()
+    local out = {}
+    for i, v in ipairs(G.view) do
+      if v.kind == "item" and v.mode == "bring" and not out[v.id] then out[v.id] = EverlookCraftGuide.rows[i].right:GetText() or "" end
+    end
+    return out
+  end
+  local rights = shown()
+  for id, n in pairs(others) do eq(rights[id], ("|cff5aa9ff%d / %d|r"):format(n, n), "mailbox count " .. id) end
   -- mixed: part in the bags, the rest in the mailbox
   local anyId = next(others)
   me.bags[anyId] = 1
@@ -1823,6 +1835,8 @@ step("packed counts the mailbox and the vendor: all in the mailbox is ready with
     end
   end
   check(not t2.stall, "no stall with the gold for the vendor")
+  rights = shown()
+  for id, n in pairs(vendorIds) do eq(rights[id], ("|cfff5c657\226\128\148 / %d|r"):format(n), "vendor count " .. id) end
   eq(ns.trips.stall(t2.head.trip, function(id) return me.bags[id] or 0 end, ns.matsOf, ns.planner.chance,
     { gold = MOCK.money, spend = t2.head.trip.spend.list }), nil, "T.stall buys the vendor goods at the start")
   -- 3. no gold: the vendor rows are missing, and the trip stops at the first step that needs one

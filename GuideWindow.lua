@@ -1586,7 +1586,11 @@ local function itemTooltip(self, row)
   if st then
     -- the same words as the row, in full: "150 ready in your bags, 81 ready for pickup in your mailbox"
     GameTooltip:AddLine(st.full:sub(1, 1):upper() .. st.full:sub(2) .. ".", 0.4, 0.81, 0.53, true)
-    if (row.inMail or 0) > 0 then GameTooltip:AddLine("In your mailbox: take it before you go.", 0.353, 0.663, 1, true) end
+    if (row.inMail or 0) > 0 then
+      GameTooltip:AddLine(("|cffe8eaef%d in your bags|r + |cff5aa9ff%d in your mailbox|r = %d / %d"):format(math.min(row.have, row.need), row.inMail,
+        math.min(row.need, row.have + row.inMail), row.need), 1, 1, 1, true)
+      GameTooltip:AddLine("In your mailbox: take it before you go.", 0.353, 0.663, 1, true)
+    end
     if (row.onVendor or 0) > 0 then GameTooltip:AddLine("Bought on the way: the gold you carry pays for it.", 0.961, 0.776, 0.341, true) end
   end
   if h.bank > 0 or #h.byChar > 0 or (h.mail or 0) > 0 then
@@ -2000,7 +2004,10 @@ local function paintRow(r, row, rt, skillNow)
       if st and not ok then
         r.tick:SetShown(true)
         r.tick:SetVertexColor(rgba((row.inMail or 0) > 0 and MAILBLUE or T.gold))
-        r.right:SetText(("%s%d / %d|r"):format((row.inMail or 0) > 0 and "|cff5aa9ff" or "|cfff5c657", math.min(row.have, row.need), row.need))
+        -- the count agrees with the status: vendor goods "— / 30" (gold: bought on the way, the status says so), else
+        -- bags + mailbox "24 / 24" (blue)
+        if (row.onVendor or 0) > 0 then r.right:SetText(("|cfff5c657%s / %d|r"):format(row.have > 0 and tostring(math.min(row.have, row.need)) or "\226\128\148", row.need))
+        else r.right:SetText(("|cff5aa9ff%d / %d|r"):format(math.min(row.need, row.have + (row.inMail or 0)), row.need)) end
       end
       if st and not (row.mix and ok) then
         -- a vendor row carries its Buy button (at an open merchant) or the map to the vendor
