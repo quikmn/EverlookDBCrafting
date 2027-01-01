@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.24.0 (2027-01-01)
 
 - Skill-up routes: the bolts (and other materials) later steps need are now steps of their own, made as soon as you can learn them and while they still give points: orange first, then yellow ("112-115 Bolt of Silk Cloth, you need them for later"). Their points count, so fewer paid-for crafts fill the route; before, they were only a "Make" row and their skill-ups were lost once they turned gray. The Make row keeps only what is made after that. Start over to get the new route.
 - Skill-up guide: the route comes in trips, one load of your bags each. The current trip in full: what to bring (from your bags, bank, mailbox and alts, the rest to buy, with Buy at an open vendor for the whole trip), what to make first (bolts take a quarter of the room), what to learn and from whom (one trainer for the trip: "Georgio Bolero, Stormwind City"; now, or at the skill it can first be learned), the steps, and what to sell or bank after. Later trips are one line each. The trips follow your free bag slots (2 kept spare; special bags like herb pouches don't count) and update when your bags change or you press Refresh. The whole route's shopping list is folded at the bottom.
