@@ -382,7 +382,10 @@ function S.planExtra(r, o)
     if m == 0 then return 0 end
     local per10 = math.max(0, tonumber(o.goldPer10) or 1) * 10000
     local extra = math.floor(m / 10 * per10 + 0.5)
-    if o.avoid and m >= S.FAR then extra = extra + S.AVOID end
+    -- far: a long way, or anywhere that isn't a town (the data's towns: Odd Child stands in Moonbrook at the Deadmines'
+    -- entrance, a short line on the map but no town, no flight point, hostile on the way)
+    local town = D().towns and D().towns[r.special]
+    if o.avoid and (m >= S.FAR or not town) then extra = extra + S.AVOID end
     return extra
   end
   if not (r.item and r.item ~= 0) or r.trained then return 0 end

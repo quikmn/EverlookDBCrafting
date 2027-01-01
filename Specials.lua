@@ -4,15 +4,14 @@
 -- as a trip from your city ("Avoid patterns that need a long trip" steers clear of it, like a far pattern).
 local _, ns = ...
 
--- npc -> { name, side ("a" | "h" | "both"), map (uiMapID), x, y, zone, near (a landmark), skill, spells = { [spell] = fee },
---   learn = { [spell] = skill the trainer window asked for } }
+-- npc -> { name, side ("a" | "h" | "both"), map (uiMapID), x, y, zone, near (a landmark), skill, spells = { [spell] = fee } }
+-- The learn skill is the data's (the site's estimate unless a trainer window confirmed it): the Learn row says so.
 ns.SPECIAL_TRAINERS = {
   [249713] = {
     name = "Odd Child", side = "a", map = 1436, x = 42.5, y = 71.5, zone = "Westfall",
     near = "in Moonbrook, by the house that leads down to the Deadmines",
     skill = 171,
     spells = { [1244645] = 100, [1244646] = 500, [1244647] = 1500, [1244648] = 5000, [1231583] = 10000, [4508] = 10 },
-    learn = { [1244646] = 110 },
   },
 }
 
@@ -44,8 +43,10 @@ end
 
 -- the recipe tables: taught by the trainer (its fee; the skill its window asked for), for its side
 function ns.patchSpecials(rs, skill)
+  -- a trainer for the other faction is not yours (Horde learn Discolored Healing Potion from Apothecary Renferrel)
+  local mine = ns.faction and ns.faction()
   for id, t in pairs(ns.SPECIAL_TRAINERS) do
-    if t.skill == skill then
+    if t.skill == skill and (t.side == "both" or not mine or t.side == mine) then
       for spell, fee in pairs(t.spells) do
         local r = rs.bySpell[spell]
         if r then
@@ -53,7 +54,6 @@ function ns.patchSpecials(rs, skill)
           -- only that trainer teaches it (a pattern that drops too stays a pattern; the trainer is another way)
           if not (r.item and r.item ~= 0) then
             r.trained, r.fee = true, r.fee or fee
-            if t.learn[spell] then r.learn, r.learnKnown = t.learn[spell], true end
             for _, side in ipairs(t.side == "both" and { "a", "h" } or { t.side }) do
               if r.tier and (r.tier[side] or 9) > 0 then r.tier[side] = 0 end
             end

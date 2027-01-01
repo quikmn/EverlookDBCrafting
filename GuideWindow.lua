@@ -2975,8 +2975,16 @@ function paintRow0(r, row, rt, skillNow)
     -- a lone trainer's recipe: who, where, the landmark, in orange (a trip of its own)
     if l.special and not row.done then
       local sp = ns.SPECIAL_TRAINERS[l.special]
-      fitText(r.name, nameRoom(r), { ("Learn %s at %s (%s)"):format(l.r.name, ns.specialWhere(l.special), sp.near),
-        ("Learn %s at %s"):format(l.r.name, ns.specialWhere(l.special)), ("Learn %s at %s"):format(l.r.name, sp.name) })
+      -- the skill it needs: an estimate unless a trainer window confirmed it, and what AllTheThings says when it differs
+      local rec = l.r
+      local need = rec.learnKnown and ("needs %d"):format(rec.learn)
+        or rec.attLearn and ("needs ~%d (estimated; AllTheThings says %d)"):format(rec.learn, rec.attLearn)
+        or ("needs ~%d (estimated)"):format(rec.learn)
+      local needShort = rec.learnKnown and ("needs %d"):format(rec.learn) or ("needs ~%d, estimated"):format(rec.learn)
+      fitText(r.name, nameRoom(r), { ("Learn %s at %s (%s), %s"):format(rec.name, ns.specialWhere(l.special), sp.near, need),
+        ("Learn %s at %s, %s"):format(rec.name, ns.specialWhere(l.special), need),
+        ("Learn %s at %s, %s"):format(rec.name, ns.specialWhere(l.special), needShort),
+        ("Learn %s at %s"):format(rec.name, ns.specialWhere(l.special)), ("Learn %s at %s"):format(rec.name, sp.name) })
       r.name:SetTextColor(1, 0.69, 0.25)
       r.tick:SetShown(false)
       return

@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## v0.28.6 (2027-01-01)
+
+- Data from everlookdb.com of today, with the trainer windows players recorded: the Discolored healing potions (Lesser to Major) are trainer recipes with their fees, taught by Odd Child in Moonbrook (Alliance) and Apothecary Renferrel in The Sepulcher (Horde).
+- Horde are never sent to Odd Child.
+- A lone trainer that stands in no town (Odd Child, at the Deadmines' entrance) counts as a far trip: with "Avoid patterns that need a long trip" on (the default), routes use its recipes only when nothing else works.
+- The Learn row for such a trainer gives the skill it needs and says when that is an estimate: "needs ~115 (estimated; AllTheThings says 135)".
+
 ## v0.28.5 (2027-01-01)
 
 - Skill-up guide: while a Craft N run casts, the step card has two bars, each with its own line. On top, the whole run: "19 of 22 · ~10 s left" with a thin gold bar that fills a step per craft and moves smoothly between. Under it, this craft: "2 s left on this one" with its own bar that starts over for each craft.

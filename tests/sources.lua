@@ -464,11 +464,19 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
   local ALCH, DISC = 171, 1244646
   local r = ns.plans.recipe(ALCH, DISC)
   check(r and r.special == 249713, "Discolored Healing Potion is Odd Child's")
-  eq(r.learn, 110, "learn 110, as its trainer window asked")
+  eq(r.learn, 115, "learn: the data's estimate, 115"); check(not r.learnKnown, "an estimate, said so"); eq(r.attLearn, 135, "AllTheThings says 135")
   eq(r.tier.a, 0, "Alliance can learn it")
   eq(r.fee, 500, "5s")
   eq(ns.specialWhere(249713), "Odd Child, Westfall 42.5 71.5", "where")
   eq(ns.DATA.npcs[249713][1], "Odd Child", "pinnable")
+  -- Horde never get sent to Odd Child (they learn it from Apothecary Renferrel in The Sepulcher)
+  local keepF = ns.faction
+  ns.faction = function() return "h" end
+  local fake = { bySpell = { [DISC] = { spell = DISC, tier = { a = 0, h = 0 } } } }
+  ns.patchSpecials(fake, ALCH)
+  ns.faction = keepF
+  eq(fake.bySpell[DISC].special, nil, "Horde: not Odd Child's")
+  eq(ns.DATA.towns[249713], nil, "Odd Child is in no town: a far trip")
   -- Healing Potion (1244433) is First Aid's, never Alchemy's
   check(ns.plans.recipe(129, 1244433) and not ns.plans.recipe(ALCH, 1244433), "Healing Potion is First Aid")
   -- the trip there from Stormwind: counted; with "avoid", only when nothing else works
@@ -477,7 +485,7 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
   check(extra >= ns.sources.AVOID, "avoided: " .. tostring(extra))
   local extra2 = ns.sources.planExtra(r, { side = "a", home = home, goldPer10 = 1, avoid = false })
   check(extra2 > 0 and extra2 < ns.sources.AVOID, "counted as a trip: " .. tostring(extra2))
-  MOCK.skills = { { "Professions", true }, { "Alchemy", false, 110, 150 } }
+  MOCK.skills = { { "Professions", true }, { "Alchemy", false, 115, 150 } }
   ns.scan.updateSkills()
   local function uses(rt, spells)
     for _, st in ipairs(rt.steps) do if spells[st.spell] then return st.spell end end
@@ -497,8 +505,8 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
   S.neverSpells, S.avoidFarPatterns = nil, true
   -- kept (forced): the Learn row names Odd Child, the landmark, in orange, with Map
   local G = ns.guide
-  rt = { skill = ALCH, side = "a", from = 110, to = 135, tools = {}, trainings = {}, key = ns.plans.keyOf(S), at = time(),
-    steps = { { spell = DISC, from = 110, to = 135, n = 30, n90 = 30 } } }
+  rt = { skill = ALCH, side = "a", from = 115, to = 135, tools = {}, trainings = {}, key = ns.plans.keyOf(S), at = time(),
+    steps = { { spell = DISC, from = 115, to = 135, n = 30, n90 = 30 } } }
   EverlookCraftChar.routes[ALCH], EverlookCraftChar.done[ALCH] = rt, {}
   G.tripsOpen = true
   G.open(ALCH); G.offset = 0; S.guideRows = 60; G.render()
@@ -511,6 +519,7 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
     end
   end
   check(said and said:find("Learn Discolored Healing Potion at Odd Child, Westfall 42.5 71.5", 1, true), tostring(said))
+  check(said:find("~115", 1, true) and said:find("estimated", 1, true), "the learn skill, marked estimated: " .. said)
   eq(mapTo, 249713, "Map pins Odd Child")
   -- the step menu: Never suggest this recipe, ...or any other from Odd Child
   local items
