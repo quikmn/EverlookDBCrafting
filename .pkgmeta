@@ -3,6 +3,7 @@ package-as: EverlookDBCrafting
 ignore:
   - README.md
   - tests
+  - tools
   - docs
   - .github
   - screenshots

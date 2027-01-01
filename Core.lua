@@ -93,6 +93,7 @@ ns.DEFAULTS = {
     noAlts = false,          -- don't count materials on your other characters
     cheapFetch = true,       -- buy instead of fetching from another character when all it would send is cheap
     cheapFetchGold = 1,      -- "cheap": below this many gold at what buying it costs
+    timeGold = 1,            -- value my time: gold per 10 minutes of crafting (0: off), to choose between close recipes
     noOwn = false,           -- buy everything for a route: what you already have isn't planned in (tools still count)
     buffer = true,           -- shop for the 90% safety buffer, not the expected number of crafts
     useAuctions = true,      -- prices from EverlookDB Auctions' scans
@@ -181,6 +182,9 @@ function ns.me()
   local _, class = try(UnitClass, "player")
   c.class = plain(class) or c.class
   c.level = plain(try(UnitLevel, "player")) or c.level
+  -- gold, for the trips' costs on another character of yours (the shared inventory has it too)
+  local money = plain(try(GetMoney))
+  if type(money) == "number" then c.money, c.moneyAt = money, time() end
   return c
 end
 

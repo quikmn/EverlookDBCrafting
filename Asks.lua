@@ -7,7 +7,9 @@
 -- needed); you press Send. What Isa sends to Why is noted (sent), and Why counts it as in its mailbox until it lands.
 --
 -- EverlookCraftDB.asks[fromGuid] = { from = name, realm, skill, at (when the list last changed),
---   chars = { [altName] = { items = { [id] = n }, sent = { [id] = n }, base = { [id] = n }, other = true|nil } } }
+--   chars = { [altName] = { items = { [id] = n }, sent = { [id] = n }, base = { [id] = n }, other = true|nil,
+--     money (gold asked for the trips, copper), sentMoney, back = { [id] = skill } (items you leave with the alt
+--     because your bags are too small: mailed back when the route reaches that skill) } } }
 -- base (Why's side): what Why had of the item when it first saw it sent; the sent part counts until Why has that much
 -- more. Not with EverlookDB Inventory, which counts mail on its way itself.
 --
@@ -48,9 +50,14 @@ function A.publish(skill, groups)
   local all = db()
   local want = {}
   for _, g in ipairs(groups or {}) do
-    local items
-    for _, x in ipairs(g.items or {}) do items = items or {}; items[x.id] = (items[x.id] or 0) + x.n end
-    if items then want[short(g.name)] = { items = items, other = g.other and true or nil } end
+    local k = short(g.name)
+    local w = want[k] or { items = {}, other = g.other and true or nil }
+    local any = false
+    for _, x in ipairs(g.items or {}) do w.items[x.id] = (w.items[x.id] or 0) + x.n; any = true end
+    -- gold for the trips, and what you leave with the alt to have it mailed back (back: item -> the skill it's for)
+    if (g.money or 0) > 0 then w.money = (w.money or 0) + g.money; any = true end
+    for id, at in pairs(g.back or {}) do w.back = w.back or {}; w.back[id] = at end
+    if any then want[k] = w end
   end
   local cur = all[guid]
   if not cur and not next(want) then return end
@@ -62,12 +69,13 @@ function A.publish(skill, groups)
     if not c then c = { items = {}, sent = {} }; cur.chars[alt] = c; changed = true end
     for id, n in pairs(w.items) do if c.items[id] ~= n then changed = true end end
     for id in pairs(c.items) do if not w.items[id] then changed = true end end
-    c.items, c.other = w.items, w.other
+    if c.money ~= w.money then changed = true end
+    c.items, c.other, c.money, c.back = w.items, w.other, w.money, w.back
   end
   for alt, c in pairs(cur.chars) do
     if not want[alt] then
-      if next(c.items or {}) then changed = true end
-      c.items = {}
+      if next(c.items or {}) or c.money then changed = true end
+      c.items, c.money, c.back = {}, nil, nil
       if not (c.sent and next(c.sent)) then cur.chars[alt] = nil end
     end
   end
@@ -107,13 +115,19 @@ function A.forMe()
   local out = {}
   for g, e in pairs(db()) do
     local c = g ~= guid and e.chars and e.chars[name]
-    if c and next(c.items or {}) then
+    if c and (next(c.items or {}) or (c.money or 0) > 0) then
       local x = { guid = g, from = e.from or "?", at = e.at, skill = e.skill, items = {}, left = 0 }
       for id, n in pairs(c.items) do
         local sent = c.sent and c.sent[id] or 0
         local left = math.max(0, n - sent)
-        x.items[#x.items + 1] = { id = id, n = n, sent = sent, left = left }
+        x.items[#x.items + 1] = { id = id, n = n, sent = sent, left = left, back = c.back and c.back[id] or nil }
         if left > 0 then x.left = x.left + 1 end
+      end
+      -- gold asked: { money, moneySent, moneyLeft }
+      if (c.money or 0) > 0 then
+        x.money, x.moneySent = c.money, c.sentMoney or 0
+        x.moneyLeft = math.max(0, x.money - x.moneySent)
+        if x.moneyLeft > 0 then x.left = x.left + 1 end
       end
       table.sort(x.items, function(p, q) if p.n ~= q.n then return p.n > q.n end return p.id < q.id end)
       out[#out + 1] = x
@@ -125,7 +139,7 @@ end
 
 -- Mail sent: what of it an ask of this character wanted from the recipient is noted as sent. to: the recipient as
 -- typed. items: { [id] = n }. -> true when it counted for an ask
-function A.noteSent(to, items)
+function A.noteSent(to, items, money)
   local me = ns.me and ns.me()
   if not me or not to then return false end
   local who, name = short(to):lower(), short(me.name)
@@ -134,6 +148,7 @@ function A.noteSent(to, items)
     local c = e.chars and e.chars[name]
     if c and short(e.from):lower() == who then
       c.sent = c.sent or {}
+      if (money or 0) > 0 and (c.money or 0) > 0 then c.sentMoney = (c.sentMoney or 0) + money; any = true end
       for id, n in pairs(items) do
         if c.items and c.items[id] then
           c.sent[id] = (c.sent[id] or 0) + n
@@ -183,6 +198,11 @@ function A.fill(ask)
   local function freeSlot()
     for i = 1, MAX_ATTACH do if not used[i] then used[i] = true return i end end
   end
+  -- the gold asked, in the money field
+  if (ask.moneyLeft or 0) > 0 and SendMailMoney and MoneyInputFrame_SetCopper then
+    pcall(MoneyInputFrame_SetCopper, SendMailMoney, ask.moneyLeft)
+    attached.money = ask.moneyLeft
+  end
   local want, set = {}, {}
   for _, it in ipairs(ask.items) do if it.left > 0 then want[it.id], set[it.id] = it.left, true end end
   local slots = bagSlots(set)
@@ -228,6 +248,7 @@ A.clock = clock
 -- "17 Bolt of Mageweave, 8 Blue Dye" (at most three, then "+N more"): what is still to send
 function A.summary(ask)
   local parts, n = {}, 0
+  if (ask.moneyLeft or 0) > 0 then n = 1; parts[1] = ns.money(ask.moneyLeft, true) end
   for _, it in ipairs(ask.items) do
     if it.left > 0 then
       n = n + 1
@@ -373,6 +394,18 @@ function A.render()
     local me = ns.me and ns.me()
     f.titleBar:SetTitle(("Send to %s"):format(short(ask.from)))
     local bank = false
+    if (ask.money or 0) > 0 then
+      -- gold for the trips: trainers, recipes, vendor goods
+      n = n + 1
+      local r = row(f, n)
+      r.icon:SetTexture(133784)
+      local done = ask.moneyLeft <= 0
+      r.tick:SetShown(done)
+      r.tick:SetVertexColor(rgba(T.ok))
+      r.name:SetText(("%s  |cff8d94a3%s|r"):format(ns.money(ask.money), done and "sent" or "gold for the trips"))
+      r.right:SetText(done and "|cff62cf88sent|r" or "")
+      r:Show()
+    end
     for _, it in ipairs(ask.items) do
       n = n + 1
       local r = row(f, n)
@@ -383,6 +416,8 @@ function A.render()
       if not done and h.bags < it.left and h.bank > 0 then bank = true end
       r.tick:SetShown(done)
       r.tick:SetVertexColor(rgba(T.ok))
+      -- left with this character for a while (bags too small): mailed back when the route gets there
+      if it.back then where = ("mail back at %d"):format(it.back) .. (where ~= "none here" and (", " .. where) or "") end
       r.name:SetText(("%d x |cff%s%s|r  |cff8d94a3%s|r"):format(it.n, ns.qualityColor(q), name, done and "sent" or where))
       r.right:SetText(done and "|cff62cf88sent|r" or it.sent > 0 and ("%d / %d"):format(it.sent, it.n) or "")
       r:Show()
@@ -440,11 +475,12 @@ function A.onSendMail(to)
     end
     if type(id) == "number" then items[id] = (items[id] or 0) + (tonumber(count) or 1) end
   end
-  sending = next(items) and { to = to, items = items } or nil
+  local money = GetSendMailMoney and tonumber(GetSendMailMoney()) or 0
+  sending = (next(items) or money > 0) and { to = to, items = items, money = money } or nil
 end
 if hooksecurefunc and type(SendMail) == "function" then hooksecurefunc("SendMail", function(to) A.onSendMail(to) end) end
 ns.on("MAIL_SEND_SUCCESS", function()
-  if sending then A.noteSent(sending.to, sending.items) end
+  if sending then A.noteSent(sending.to, sending.items, sending.money) end
   sending = nil
 end)
 ns.on("MAIL_FAILED", function() sending = nil end)

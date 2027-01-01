@@ -114,7 +114,9 @@ local function trainersFor(skill, learn)
   for step, rk in pairs(ranks) do
     if rk[2] <= learn and #rk[5] > 0 and (not best or step > best) then best = step end
   end
-  return best and ranks[best][5] or (ranks[1] and #ranks[1][5] > 0 and ranks[1][5]) or nil
+  -- only those who serve you at that skill: an Artisan trainer turns you away below 200
+  if best then return ns.trips.serving(ranks, ranks[best][5], learn) end
+  return (ranks[1] and #ranks[1][5] > 0 and ranks[1][5]) or nil
 end
 
 local function usableIds(ids, side)

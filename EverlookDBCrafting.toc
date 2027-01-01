@@ -16,6 +16,7 @@ Libs\EverlookUI\EverlookTooltip.lua
 Realm.lua
 Core.lua
 Data.lua
+CastTimes.lua
 Planner.lua
 Scan.lua
 Stock.lua
@@ -23,6 +24,7 @@ Prices.lua
 Plans.lua
 Trips.lua
 Map.lua
+Disenchant.lua
 CraftList.lua
 Favor.lua
 Writs.lua

@@ -348,9 +348,11 @@ local function route(recipes, o, excluded, base)
     rcost[r], est[r] = e, isEst
     net[r] = math.max(0, e - (o.back and o.back(r) or 0))
   end
+  -- o.timeCost(r): what one craft's cast time is worth ("value my time"), copper; it breaks close choices and is
+  -- never in the totals
   local function costOf(r)
     local fac = P.tierFactor(tierOf[r])
-    return net[r] * fac + (fac - 1) * 0.01
+    return net[r] * fac + (fac - 1) * 0.01 + (o.timeCost and o.timeCost(r) or 0)
   end
   local usable = {}
   for _, r in ipairs(pool) do

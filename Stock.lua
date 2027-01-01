@@ -195,6 +195,44 @@ function St.have(id)
   return res
 end
 
+-- Gold on your characters that can mail you: { { name, money, me, other, account } }, the most first. EverlookDB
+-- Inventory's (your other WoW account too), else EverlookDB Auctions' inventory, else this addon's own record (the
+-- gold each character had when last played here).
+function St.gold()
+  local out = {}
+  local inv = rawget(_G, "EverlookInventoryAPI")
+  local list
+  if type(inv) == "table" and type(inv.gold) == "function" then
+    local _, l = try(inv.gold, true)
+    list = type(l) == "table" and l or nil
+  end
+  if not list then
+    local api = rawget(_G, "EverlookDBAuctionsAPI")
+    local ai = api and (tonumber(api.version) or 0) >= 7 and api.inventory
+    if type(ai) == "table" and type(ai.gold) == "function" then
+      local _, l = try(ai.gold)
+      list = type(l) == "table" and l or nil
+    end
+  end
+  if list then
+    for _, e in ipairs(list) do
+      if type(e) == "table" and (e.me or e.here ~= false) then
+        out[#out + 1] = { name = e.name or "?", money = tonumber(e.money) or 0, me = e.me and true or nil,
+          other = e.other and true or nil, account = e.account }
+      end
+    end
+  else
+    local guid, realms = ns.guid(), ns.mailRealms()
+    for g, c in pairs(EverlookCraftDB and EverlookCraftDB.chars or {}) do
+      if type(c) == "table" and c.money and (g == guid or ns.canMail(c, realms)) then
+        out[#out + 1] = { name = c.name or "?", money = c.money, me = g == guid or nil }
+      end
+    end
+  end
+  table.sort(out, function(x, y) return x.money > y.money end)
+  return out
+end
+
 -- a character of St.have's byChar as a name: "Isa (other account)" for one on your other WoW account
 function St.who(c)
   if type(c) ~= "table" then return "?" end

@@ -1,12 +1,15 @@
 -- Trips: the rest of a route cut into legs you can do in one go, so you don't run mailbox, vendor, trainer and back
 -- for every step. Each trip says what to bring (from your bags, bank, mail and alts, the rest to buy), what to learn
--- and from whom, what to craft, and what to sell or bank after. A trip is one load: it ends where it has to:
---   * the bags: what it carries (materials, and the products you keep) must fit your free slots, less SPARE. What
---     the route makes along the way (bolts) shrinks it: 4 Silk Cloth are 1 bolt; a product no later step uses is sold
---     after its step;
+-- and from whom, what to craft, and what to sell or bank after. A trip ends only at the trainer:
+--   * the bags never cut a trip. Its slots are what it carries at the fullest point (materials, and the products a
+--     later step uses; what the route makes along the way shrinks it: 4 Silk Cloth are 1 bolt) plus the room kept
+--     for what a step makes and the trip clears out after it (sold, or mailed to an enchanter). More than your free
+--     slots less SPARE: trip.over, and the guide says how to make room;
 --   * the trainer: every recipe and rank of a trip comes from one trainer, so a trip ends before a step whose recipe
---     or rank that trainer doesn't teach (Artisan only in Dustwallow Marsh for the Alliance). A rank's trainers
---     teach the recipes from its skill up (DATA.ranks), so Georgio Bolero in Stormwind teaches Expert and all below.
+--     or rank that trainer doesn't teach (Artisan only in Dustwallow Marsh for the Alliance), or who doesn't serve
+--     you yet: a trainer serves from the learn skill of the highest rank it trains (T.trainerMin: Timothy
+--     Worthington, Artisan, from 200; Georgio Bolero, Expert, from 125). So a route from 152 learns its 160 and 190
+--     recipes from Georgio Bolero in Stormwind, and the trip to Timothy starts at 200.
 -- Within a trip you go back to that same trainer when a recipe can first be learned (learn "at 115"): a walk across
 -- town, not a run to the bank. Everything learnable at the trip's start is learned at once ("now").
 -- Pure Lua: everything from the game comes in through ctx, so the tests run it offline.
@@ -18,7 +21,8 @@ ns.trips = T
 
 T.SPARE = 2        -- bag slots a trip leaves free (loot, the mail you pick up)
 T.DEFAULT_FREE = 64 -- free slots when the game can't tell: four 16-slot bags
-T.MIN_ROOM = 16     -- bags fuller than this: trips are planned for this much room, and the guide asks you to make it
+T.MIN_ROOM = 16     -- bags fuller than this: the guide asks you to make room
+T.OUT_CAP = 12      -- free slots a trip keeps at most for what it makes before a clear-out (one mail holds 12)
 local EPS = 1e-9
 
 -- the bag slots a set of items takes: { [id] = n } -> slots
@@ -53,6 +57,26 @@ local function rankFor(ranks, learn)
 end
 T.rankFor = rankFor
 
+-- The skill a trainer serves you from: the learn skill of the highest rank it trains. An Artisan trainer (Timothy
+-- Worthington) turns away anyone below Artisan's 200 ("come back when you have learned more of the essentials"), an
+-- Expert one (Georgio Bolero) anyone below 125; classic-db's trainer gossip says the same (skill conditions 200 and
+-- 125 on their menus). It does not teach the ranks below to everyone.
+function T.trainerMin(ranks, id)
+  local min = 1
+  for _, rk in pairs(ranks or {}) do
+    for _, x in ipairs(rk[5] or {}) do if x == id and (rk[2] or 1) > min then min = rk[2] end end
+  end
+  return min
+end
+
+-- the trainers of `list` who serve you at skill `at` (all of them when none would: better a trainer than none)
+function T.serving(ranks, list, at)
+  local out = {}
+  for _, id in ipairs(list or {}) do if T.trainerMin(ranks, id) <= (at or 0) then out[#out + 1] = id end end
+  if #out == 0 then return list end
+  return out
+end
+
 --[[ T.build(rt, ctx) -> trips
 ctx = {
   skillNow           your skill (nil: not learned yet)
@@ -77,14 +101,17 @@ a trip = { n, from, to, steps = { { i, st, r, n, from, to, part, parts } }, brin
   makeLater = { { id, n, crafts, r, before (the step that needs it), at (the skill it can be made at), learn (true: not
   known yet, learn it first) } } (made on the trip: the recipe isn't known or the skill too low at its start),
   patterns = { r }, ranks = { tr }, trainer (npc id), trainers = { ids }, sell = { { id, n } }, keep = { { id, n } },
-  slots (the most it carries), why = "bags" | "trainer" | nil (the end of the route) }
-  learn, patterns and ranks entries have .at: the skill to learn them at (the trip's start: now)
+  slots (the most it carries: matSlots + outRoom), matSlots (materials and kept products at the fullest point),
+  outRoom (free slots kept for what a step makes before it is cleared out), outs = { { i, id, n, slots, every (clear
+  out every so many crafts; nil: after the step) } }, room (your free slots less SPARE), over (slots short; nil: it
+  fits), why = "trainer" | nil (the end of the route) }
+  learn, patterns and ranks entries have .at: the skill to learn them at (the trip's start: now), and .i: the step
+  that needs them
 ]]
 function T.build(rt, ctx)
   local trips = {}
   if not rt or not rt.steps then return trips end
-  local stack, chance = ctx.stack, ctx.chance
-  local room = math.max(T.MIN_ROOM, (ctx.free or T.DEFAULT_FREE) - T.SPARE)
+  local stack = ctx.stack
   -- the steps still ahead, as chunks: { i, st, r, n, from, to }
   local ahead = {}
   for i, st in ipairs(rt.steps) do
@@ -175,12 +202,15 @@ function T.build(rt, ctx)
       end
       if c.r.creates and c.r.creates ~= 0 then made[c.r.creates] = (made[c.r.creates] or 0) + c.n * (c.r.yield or 1) end
     end
-    -- the bags through the trip: what is carried, less what each step uses, plus what it makes; a product no later
-    -- step uses is sold after its step, one a later step uses is kept
+    -- the bags through the trip: what is carried, less what each step uses, plus what it makes. A product a later
+    -- step uses is kept (it counts as material); one no later step uses is cleared out after its step (sold, or
+    -- mailed to an enchanter): the trip keeps free room for the largest such batch, at most OUT_CAP slots (a bigger
+    -- batch is cleared every so many crafts, next to a vendor or at a mailbox)
     local inv = {}
     for id, n in pairs(carry) do inv[id] = n end
     local peak = slots(inv, stack)
-    local sell, keep = {}, {}
+    local sell, keep, outs = {}, {}, {}
+    local outPeak = 0
     for k, c in ipairs(chunks) do
       -- what is made on the way before this step: its material becomes the product (the peak is checked before)
       for _, m in pairs(later) do
@@ -191,21 +221,29 @@ function T.build(rt, ctx)
       end
       for _, m in ipairs(ctx.matsOf(c.r)) do inv[m[1]] = math.max(0, (inv[m[1]] or 0) - c.n * m[2]) end
       local id = c.r.creates
-      if id and id ~= 0 then inv[id] = (inv[id] or 0) + c.n * (c.r.yield or 1) end
-      peak = math.max(peak, slots(inv, stack))
+      local usedLater = false
       if id and id ~= 0 then
-        local usedLater = ctx.laterUse and ctx.laterUse(id, c.i)
+        usedLater = ctx.laterUse and ctx.laterUse(id, c.i) or false
         for j = k + 1, #chunks do
           for _, m in ipairs(ctx.matsOf(chunks[j].r)) do if m[1] == id then usedLater = true end end
         end
-        if not usedLater then
-          local n = inv[id]
-          inv[id] = 0
-          local x
-          for _, y in ipairs(sell) do if y.id == id then x = y end end
-          if x then x.n = x.n + n else sell[#sell + 1] = { id = id, n = n } end
-        end
+        if usedLater then inv[id] = (inv[id] or 0) + c.n * (c.r.yield or 1) end
       end
+      peak = math.max(peak, slots(inv, stack))
+      if id and id ~= 0 and not usedLater then
+        local n = c.n * (c.r.yield or 1)
+        local sl = slots({ [id] = n }, stack)
+        outPeak = math.max(outPeak, sl)
+        outs[#outs + 1] = { i = c.i, id = id, n = n, slots = sl, yield = c.r.yield or 1, stack = stack(id) }
+        local x
+        for _, y in ipairs(sell) do if y.id == id then x = y end end
+        if x then x.n = x.n + n else sell[#sell + 1] = { id = id, n = n } end
+      end
+    end
+    local outRoom = math.min(outPeak, T.OUT_CAP)
+    for _, o in ipairs(outs) do
+      -- more than the room kept for it: cleared every so many crafts
+      if o.slots > outRoom and outRoom > 0 then o.every = math.max(1, math.floor(outRoom * o.stack / o.yield + 1e-6)) end
     end
     -- what is left that a later trip uses: bank it (or keep it, if it fits)
     for id, n in pairs(inv) do
@@ -217,15 +255,20 @@ function T.build(rt, ctx)
     table.sort(makeList, function(x, y) return x.id < y.id end)
     for _, m in pairs(later) do laterList[#laterList + 1] = m end
     table.sort(laterList, function(x, y) return x.id < y.id end)
-    return peak, raw, makeList, sell, keep, laterList
+    return peak + outRoom, raw, makeList, sell, keep, laterList, { mat = peak, out = outRoom, outs = outs }
   end
 
   local trip
   local function close(why)
     if not trip or #trip.steps == 0 then return end
     trip.why = why
-    local peak, raw, make, sell, keep, later = load(trip.steps)
+    local peak, raw, make, sell, keep, later, at = load(trip.steps)
     trip.slots, trip.make, trip.sell, trip.keep, trip.makeLater = peak, make, sell, keep, later
+    trip.matSlots, trip.outRoom, trip.outs = at.mat, at.out, at.outs
+    -- more than the bags hold: still one trip (one trainer, one place); the guide warns and says how to make room
+    local has = (ctx.free or T.DEFAULT_FREE) - T.SPARE
+    trip.room = has
+    trip.over = peak > has and (peak - has) or nil
     -- bring: from your bags, the bank, the mail, your alts, the rest bought; counted off for the next trips
     trip.bring = {}
     local ids = {}
@@ -292,54 +335,33 @@ function T.build(rt, ctx)
       for _, id in ipairs(allowed) do if set[id] then keep2[#keep2 + 1] = id end end
       allowed = keep2
     end
+    -- only the trainers who serve you at the skill you learn it at: at 152 not the Artisan trainer, who serves from 200
     if teach and ctx.ranks then
       local k2 = rankFor(ctx.ranks, r.learn)
-      if k2 then only(ctx.ranks[k2][5]) end
+      if k2 then only(T.serving(ctx.ranks, ctx.ranks[k2][5], math.max(trip.from, r.learn))) end
     end
-    if rank and ctx.ranks and ctx.ranks[rank.step] and #(ctx.ranks[rank.step][5] or {}) > 0 then only(ctx.ranks[rank.step][5]) end
+    if rank and ctx.ranks and ctx.ranks[rank.step] and #(ctx.ranks[rank.step][5] or {}) > 0 then
+      only(T.serving(ctx.ranks, ctx.ranks[rank.step][5], math.max(trip.from, rank.at or rank.cap or 0)))
+    end
+    -- a trip ends only where its trainer can't teach the next step: never for the bags (the guide warns when they
+    -- are too small and says how to make room)
     local cut
     if #trip.steps > 0 and allowed and #allowed == 0 then cut = "trainer" end
     local chunk = { i = c.i, st = c.st, r = r, n = c.n, from = c.from, to = c.to }
-    if not cut then
-      local cand = { unpack(trip.steps) }
-      cand[#cand + 1] = chunk
-      if load(cand) > room then
-        if #trip.steps > 0 then
-          cut = "bags"
-        else
-          -- one step alone is more than the bags hold: as many crafts as fit, the rest in the next trip
-          local lo, hi = 1, c.n
-          while lo < hi do
-            local mid = math.floor((lo + hi + 1) / 2)
-            chunk.n = mid
-            if load({ chunk }) <= room then lo = mid else hi = mid - 1 end
-          end
-          local s2, used = reach(r, c.from, lo, c.to, chance)
-          if s2 <= c.from then s2, used = c.from + 1, lo end
-          if s2 >= c.to then chunk.n, chunk.to = c.n, c.to
-          else chunk.n, chunk.to = math.max(1, math.ceil(used - 1e-6)), s2 end
-        end
-      end
-    end
     if cut then
       close(cut)
     else
       trip.allowed = allowed
       -- learned as soon as it can be: now, at the trip's start, or when the skill reaches it
-      if teach then learned[r.spell] = true; trip.learn[#trip.learn + 1] = { r = r, at = math.max(trip.from, r.learn) } end
-      if pattern then learned[r.spell] = true; trip.patterns[#trip.patterns + 1] = { r = r, at = math.max(trip.from, r.learn) } end
-      if rank then ranked[rank] = true; trip.ranks[#trip.ranks + 1] = { tr = rank, at = math.max(trip.from, rank.at) } end
+      -- i: the step that needs it (what it costs is paid before that step)
+      if teach then learned[r.spell] = true; trip.learn[#trip.learn + 1] = { r = r, at = math.max(trip.from, r.learn), i = c.i } end
+      if pattern then learned[r.spell] = true; trip.patterns[#trip.patterns + 1] = { r = r, at = math.max(trip.from, r.learn), i = c.i } end
+      if rank then ranked[rank] = true; trip.ranks[#trip.ranks + 1] = { tr = rank, at = math.max(trip.from, rank.at), i = c.i } end
       partsOf[c.i] = (partsOf[c.i] or 0) + 1
       chunk.part = partsOf[c.i]
       trip.steps[#trip.steps + 1] = chunk
       trip.to = chunk.to
-      if chunk.to < c.to then
-        -- the rest of a split step starts the next trip: the bags are full
-        c.from, c.n = chunk.to, math.max(1, c.n - chunk.n)
-        close("bags")
-      else
-        k = k + 1
-      end
+      k = k + 1
     end
   end
   close(nil)
@@ -391,10 +413,95 @@ function T.prep(trips, skillNow, how)
   return { mail = alts, buy = buy, make = make, left = #alts + #buy + #make }
 end
 
+-- What a trip costs on the way: the vendor materials it buys, the ranks and trainer recipes it learns, the patterns it
+-- buys. p = { how(id) ("vendor" | "ah" | nil), vendor(id) (price each), recipeFee(r), pattern(r) }.
+-- -> { list = { { kind = "vendor" | "rank" | "learn" | "pattern", cost (nil: unknown), i (the step that needs it),
+--   at, id, n, tr, r } }, total, unpriced }, vendor goods first, then in skill order
+function T.spend(t, p)
+  local out = { list = {}, total = 0, unpriced = 0 }
+  local function add(e)
+    if e.cost then out.total = out.total + e.cost else out.unpriced = out.unpriced + 1 end
+    out.list[#out.list + 1] = e
+  end
+  for _, b in ipairs(t.bring or {}) do
+    if (b.buy or 0) > 0 and p.how(b.id) == "vendor" then
+      local u = p.vendor(b.id)
+      add({ kind = "vendor", id = b.id, n = b.buy, cost = u and math.floor(u * b.buy + 0.5), at = t.from, first = true })
+    end
+  end
+  for _, x in ipairs(t.ranks or {}) do add({ kind = "rank", tr = x.tr, i = x.i, at = x.at, cost = x.tr.fee }) end
+  for _, x in ipairs(t.learn or {}) do add({ kind = "learn", r = x.r, i = x.i, at = x.at, cost = p.recipeFee(x.r) }) end
+  for _, x in ipairs(t.patterns or {}) do add({ kind = "pattern", r = x.r, i = x.i, at = x.at, cost = p.pattern(x.r) }) end
+  table.sort(out.list, function(x, y)
+    if (x.first or false) ~= (y.first or false) then return x.first or false end
+    return (x.at or 0) < (y.at or 0)
+  end)
+  return out
+end
+
+-- Sell it or disenchant it: what a product the trip clears out after its step should go to. v = { vendor (what a
+-- vendor pays, each), ah (the auction price less the cut, each), de (disenchanting one is worth, nil: can't), skill
+-- (the enchanting skill it takes) }; enchanters = { { name, skill, me } }, your characters that can disenchant.
+-- Disenchanted only when one of them has the skill and it beats the better of vendor and AH by DE_RATIO and DE_MIN
+-- (postage off for an alt). -> { how = "sell" | "de", where ("vendor" | "ah"), who (the enchanter), value, vendor,
+-- ah, de, skill }
+T.DE_RATIO, T.DE_MIN, T.POSTAGE = 1.2, 100, 30
+function T.outlet(v, enchanters)
+  local where, best = "vendor", v.vendor or 0
+  if v.ah and v.ah > best then where, best = "ah", v.ah end
+  local out = { how = "sell", where = where, value = best, vendor = v.vendor, ah = v.ah, de = v.de, skill = v.skill }
+  if not (v.de and v.skill) then return out end
+  local who
+  for _, e in ipairs(enchanters or {}) do
+    if (e.skill or 0) >= v.skill then
+      if not who or (e.me and not who.me) or ((e.me or false) == (who.me or false) and e.skill > who.skill) then who = e end
+    end
+  end
+  if not who then return out end
+  local net = v.de - (who.me and 0 or T.POSTAGE)
+  if net >= best * T.DE_RATIO and net - best >= T.DE_MIN then out.how, out.who, out.value = "de", who, net end
+  return out
+end
+
+-- Bags too small for a trip: what it carries that it first needs later in the trip, to leave with an alt and have
+-- mailed back, the latest first, until `over` slots are freed. Not what the first step needs, nor the material of
+-- what is made before you go (that is carried as the product). -> { { id, n, slots, at (the skill it is first needed
+-- at), i (that step) } }, freed
+function T.carryLater(t, matsOf, stack, over)
+  local first = {}
+  for k, c in ipairs(t.steps or {}) do
+    local function see(id) if not first[id] then first[id] = { k = k, at = c.from, i = c.i } end end
+    for _, m in ipairs(t.makeLater or {}) do
+      if m.before == c.i then for _, mm in ipairs(matsOf(m.r)) do see(mm[1]) end end
+    end
+    for _, m in ipairs(matsOf(c.r)) do see(m[1]) end
+  end
+  local madeFrom = {}
+  for _, m in ipairs(t.make or {}) do for _, mm in ipairs(matsOf(m.r)) do madeFrom[mm[1]] = true end end
+  local cand = {}
+  for _, b in ipairs(t.bring or {}) do
+    local f = first[b.id]
+    if f and f.k > 1 and not madeFrom[b.id] then
+      cand[#cand + 1] = { id = b.id, n = b.n, slots = math.ceil(b.n / stack(b.id) - 1e-6), at = f.at, i = f.i }
+    end
+  end
+  table.sort(cand, function(x, y) if x.at ~= y.at then return x.at > y.at end return x.slots > y.slots end)
+  local out, freed = {}, 0
+  for _, x in ipairs(cand) do
+    if freed >= (over or 0) then break end
+    out[#out + 1] = x
+    freed = freed + x.slots
+  end
+  return out, freed
+end
+
 -- Where a trip stops with only what is in your bags now: the intermediates made first (as far as the bags go), then
 -- the steps in order, each as far as its materials last (what earlier steps make counts). bags(id) -> n.
--- -> nil when it goes all the way, else { at (the skill you'd reach), id (the material that runs out), short }
-function T.stall(t, bags, matsOf, chance)
+-- pay = { gold (copper you carry), spend (T.spend's list) }: a step also stops when you can't pay for the rank or
+-- recipe it needs (vendor goods count as their materials).
+-- -> nil when it goes all the way, else { at (the skill you'd reach), id (the material that runs out), short } or
+-- { at, money = true, short (copper), what (the spend entry) }
+function T.stall(t, bags, matsOf, chance, pay)
   local inv = {}
   local function has(id) if inv[id] == nil then inv[id] = bags(id) or 0 end return inv[id] end
   local function craft(r, n)
@@ -406,7 +513,16 @@ function T.stall(t, bags, matsOf, chance)
     return can
   end
   for _, m in ipairs(t.make or {}) do craft(m.r, m.crafts) end
+  local gold = pay and pay.gold
   for _, c in ipairs(t.steps or {}) do
+    if gold then
+      for _, e in ipairs(pay.spend or {}) do
+        if e.i == c.i and e.kind ~= "vendor" and e.cost then
+          gold = gold - e.cost
+          if gold < 0 then return { at = c.from, money = true, short = -gold, what = e, step = c } end
+        end
+      end
+    end
     for _, m in ipairs(t.makeLater or {}) do
       if m.before == c.i then craft(m.r, m.crafts) end
     end

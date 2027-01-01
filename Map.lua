@@ -60,6 +60,36 @@ function M.nearest(ids, side)
   return best, bestRank == 0 and bestD or nil, ns.DATA.zones[n[3]] and ns.DATA.zones[n[3]][1] or "?"
 end
 
+-- the usable NPC of `ids` nearest to NPC `near`, in its zone (a vendor in the trainer's city): id, or nil
+function M.nearestTo(ids, near, side)
+  side = side or ns.side()
+  local at = npc(near)
+  if not at or not at[3] or at[3] == 0 then return nil end
+  local best, bestD
+  for _, id in ipairs(ids or {}) do
+    local n = npc(id)
+    if n and id ~= near and M.usable(n[2], side) and n[6] ~= 1 and n[3] == at[3] then
+      local d = (n[4] - at[4]) ^ 2 + (n[5] - at[5]) ^ 2
+      if not best or d < bestD then best, bestD = id, d end
+    end
+  end
+  return best
+end
+
+-- vendors who buy anything: the trade goods vendors (thread, dye, vials, flux, salt) of the data
+local TRADE = { 2320, 2321, 4291, 8343, 14341, 2324, 2604, 6260, 3371, 3372, 2880, 2678 }
+local tradeVendors
+function M.tradeVendors()
+  if tradeVendors then return tradeVendors end
+  local seen, out = {}, {}
+  for _, id in ipairs(TRADE) do
+    local it = ns.DATA and ns.DATA.items[id]
+    for _, v in ipairs(it and it[7] or {}) do if not seen[v] then seen[v] = true; out[#out + 1] = v end end
+  end
+  tradeVendors = out
+  return out
+end
+
 function M.zoneName(map)
   local z = ns.DATA.zones[map]
   return z and z[1] or ("map " .. tostring(map))

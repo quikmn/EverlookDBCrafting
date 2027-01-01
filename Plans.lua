@@ -71,6 +71,65 @@ function ns.repOk(r)
   return type(standing) == "number" and standing - 1 >= rep[2]
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- Crafting time: a recipe's cast in seconds. Your own casts, measured (EverlookCraftDB.castTimes[spell] = { s, n }: the
+-- average of the last casts), else the client's base time (CastTimes.lua). WoW Forever's casts are long: Long Silken
+-- Cloak takes 36.5 s, ten of them six minutes.
+
+function Pl.castTime(spell)
+  local m = EverlookCraftDB and EverlookCraftDB.castTimes and EverlookCraftDB.castTimes[spell]
+  if m and m.s then return m.s, "measured" end
+  local C = ns.CAST
+  return (C and (C.by[spell] or C.DEFAULT)) or 3, "data"
+end
+
+-- one cast measured: kept as a running average over the last 10
+function Pl.noteCast(spell, secs)
+  if not (EverlookCraftDB and spell and secs and secs > 0.2 and secs < 600) then return end
+  EverlookCraftDB.castTimes = EverlookCraftDB.castTimes or {}
+  local m = EverlookCraftDB.castTimes[spell] or { s = secs, n = 0 }
+  local k = math.min(m.n, 9)
+  m.s = math.floor(((m.s * k + secs) / (k + 1)) * 10 + 0.5) / 10
+  m.n = m.n + 1
+  EverlookCraftDB.castTimes[spell] = m
+end
+
+-- "~6 min", "~1 h 20 min", "~40 s"
+function Pl.timeText(secs)
+  if not secs then return "?" end
+  if secs < 60 then return ("~%d s"):format(math.max(1, math.floor(secs + 0.5))) end
+  local min = math.floor(secs / 60 + 0.5)
+  if min < 60 then return ("~%d min"):format(min) end
+  return ("~%d h %d min"):format(math.floor(min / 60), min % 60)
+end
+
+-- what one craft's time is worth with "value my time" (copper), nil when it is off
+function Pl.timeCost()
+  local g = tonumber(ns.settings().timeGold) or 0
+  if g <= 0 then return nil end
+  local perSec = g * 10000 / 600
+  return function(r) return Pl.castTime(r.spell) * perSec end
+end
+
+-- a recipe's cast, timed from its start to its success (your own tradeskill casts only)
+local castStart = {}
+if ns.on then
+  ns.on("UNIT_SPELLCAST_START", function(_, unit, _, spell)
+    if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
+    if ns.recipeBySpell and ns.recipeBySpell(spell) then castStart[spell] = GetTime() end
+  end)
+  ns.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
+    if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
+    local t0 = castStart[spell]
+    if t0 then castStart[spell] = nil; Pl.noteCast(spell, GetTime() - t0) end
+  end)
+  for _, e in ipairs({ "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED" }) do
+    ns.on(e, function(_, unit, _, spell)
+      if unit == "player" and not (issecretvalue and issecretvalue(spell)) then castStart[spell] = nil end
+    end)
+  end
+end
+
 -- the player's pick for a material that can be made: "buy", "craft" or nil (the cheaper way); shared with the
 -- Crafting list
 function Pl.choice(id)
@@ -168,7 +227,7 @@ function Pl.calculate(skill, to, from)
     ranks = ranks, maxSkill = (from == (rank or from)) and max or nil,
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,
     choice = Pl.choice, repOk = s.vendorPatterns ~= false and ns.repOk or nil,
-    back = back, worth = worth,
+    back = back, worth = worth, timeCost = Pl.timeCost(),
     banned = EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill] or nil,
   })
   local out = {

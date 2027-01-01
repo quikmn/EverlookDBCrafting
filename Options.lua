@@ -56,6 +56,10 @@ app:Setting({ key = "cheapfetch.gold", type = "number", label = "Cheap: less tha
   keywords = { "alts", "cheap", "fetch", "gold", "amount" }, default = ns.DEFAULTS.settings.cheapFetchGold,
   get = function() return S().cheapFetchGold end, set = function(v) S().cheapFetchGold = math.floor(v * 100 + 0.5) / 100 end,
   after = routeChanged })
+app:Setting({ key = "timegold", type = "number", label = "Value my time (gold per 10 min of crafting)", min = 0, max = 10, step = 0.25,
+  fmt = "%.2fg", desc = "Crafting takes long on WoW Forever (a 36 s cast is six minutes for ten). When two recipes cost about the same, the route takes the faster one: each craft's time counts at this much gold per 10 minutes. It only breaks close choices and is never in the costs shown. 0: off. Applies to the next route you calculate.",
+  keywords = { "time", "cast", "minutes", "faster", "value" }, default = ns.DEFAULTS.settings.timeGold,
+  get = function() return S().timeGold end, set = function(v) S().timeGold = math.floor(v * 100 + 0.5) / 100 end })
 setting("noown", "noOwn", "Buy everything for the route",
   "What you already have isn't planned in: every material is on the shopping list, and only your bags count as bought. Tools you have still count.",
   { "own", "bags", "bank", "stock", "buy all", "fresh" }, routeChanged)
@@ -193,7 +197,10 @@ function O.learnNpcs(l, skill)
     for step, rk in pairs(ranks or {}) do
       if (rk[2] or 1) <= (r.learn or 1) and #rk[5] > 0 and (not best or step > best) then best = step end
     end
-    return best and ranks[best][5] or nil
+    if not best then return nil end
+    -- only trainers who serve you when you learn it (an Artisan trainer not below 200)
+    local now = ns.plans and ns.plans.skillNow(skill) or 0
+    return ns.trips.serving(ranks, ranks[best][5], math.max(now or 0, r.learn or 1))
   end
 end
 
@@ -290,7 +297,7 @@ function O.rowNpcs(row, skill)
   if row.kind == "train" then
     local rk = ns.DATA.ranks[skill] and ns.DATA.ranks[skill][row.tr.step]
     if not rk then return nil end
-    if #rk[5] > 0 then return rk[5] end
+    if #rk[5] > 0 then return ns.trips.serving(ns.DATA.ranks[skill], rk[5], row.tr.at or rk[2]) end
     if #rk[7] > 0 then return rk[7] end
     return nil
   elseif row.kind == "tool" then
