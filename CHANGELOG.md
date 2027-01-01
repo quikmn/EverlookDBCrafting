@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.26.0 (2027-01-01)
 
 - Skill-up guide: crafting time. Each step says how long its crafts take ("craft ~10x · ~6 min"), each trip heading says its total ("Trip 1 of 3, 112-135 ~48 min"), and the top card says "~6 min left in this step". The times come from your own casts, measured as you craft (an average of the last ten for each recipe), else from the game's base cast time, which can be longer than in game: Long Silken Cloak is 45 s in the data and 36.5 s on the cast bar.
 - New setting "Value my time", 1g per 10 minutes of crafting to start. When two recipes cost about the same, the route takes the faster one. A big gold difference still wins, and the time is never in the costs shown. 0 turns it off. It applies to the next route you calculate.
