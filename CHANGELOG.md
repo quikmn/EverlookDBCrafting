@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.27.0 (2027-01-01)
 
 - Skill-up guide: craft from the step card. "Craft 9" crafts what the step still takes, capped by the materials in your bags, and "Craft 1" crafts one. With the profession window closed, the same click opens it and the craft starts once its recipes are in. When the bags lack a craft's worth, the button says what is short ("Missing 3 Bolt of Silk Cloth"). In combat, while a craft casts, or for a recipe you don't know, the button is dimmed and its tooltip says why. The book icon shows the recipe in the game's window.
 - Skill-up guide: a cast bar in the step card while you craft: the recipe, "3 of 9", the time left on this craft and for the whole batch. It also says "9 made" or "Interrupted" for a moment when the batch ends. It only updates every frame while a craft casts. The same casts keep measuring each recipe's crafting time.
