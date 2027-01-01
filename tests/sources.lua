@@ -279,6 +279,14 @@ step("a pattern you can buy on the AH (not bind on pickup): the options side by 
   check(any.pick == "vendor" and any.anyway, "go to the vendor anyway")
   -- binds on pickup: never a check
   eq(S.cost(r, with({ bop = true })).pick, "vendor", "binds on pickup")
+  -- under "Buy patterns on the AH when under" (10g): the AH by default even when the trip is a little cheaper (the
+  -- Rage Potion case: 80s on the AH, 51s + a trip); the verdict still says what the trip would save; unticked: vendor
+  local cheap = S.cost(r, with({ ah = { price = 40000, qty = 1, age = 600 }, ahUnder = 100000 }))
+  check(cheap.pick == "ah" and cheap.cheapAH, "under 10g: the AH")
+  eq(plainText(S.optionLines(cheap).verdict), "Buy it on the AH: 1g 35s more than the vendor with the trip, and no trip", "says what it costs")
+  eq(S.cost(r, with({ ah = { price = 40000, qty = 1, age = 600 }, ahUnder = 100000, useAH = false })).pick, "vendor", "unticked: the vendor")
+  eq(S.cost(r, with({ ah = { price = 18000, qty = 1, age = 600 }, useAH = false })).pick, "vendor", "unticked wins over the cheaper AH too")
+  eq(S.cost(r, with({ ah = { price = 150000, qty = 1, age = 600 }, ahUnder = 100000 })).pick, "vendor", "15g: not cheap, the trip")
   -- route choice: the cheapest of the three, less the vendor's price
   eq(S.planExtra({ item = 0 }, base), 0, "no pattern")
 end)
@@ -327,6 +335,28 @@ step("the AH check is a must: no AH price keeps Prep and the trip open until you
   rows = ns.guide.rows(kept, 140)
   check(find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end).have == 1, "in your bags")
   me.bags[AZURE_PATTERN] = nil
+  -- bought on the AH, in the mailbox (EverlookDB Inventory counts the purchase as mail on its way): owned, no vendor
+  -- stop, the Learn row says to take it from the mailbox
+  EverlookInventoryAPI = { version = 6, count = function(id)
+      local n = id == AZURE_PATTERN and 1 or 0
+      return { chars = { { me = true, here = true, name = "Me", bags = (me.bags[id] or 0), bank = 0, reagents = 0, mail = 0, incoming = n, ah = 0 } } }
+    end, owned = function() return {} end, bagsOf = function() return {} end, chars = function() return {} end, onChange = function() end }
+  rows = ns.guide.rows(kept, 140)
+  local pb = find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end)
+  check(pb.inMail == 1 and pb.covered, "the pattern: in your mailbox")
+  check(find(rows, function(r) return r.kind == "pat" end).done, "Prep: got it")
+  check(not find(rows, function(r) return r.dest and r.text:find("Thalanaar", 1, true) end), "no vendor stop")
+  local keepTO, keepOS, keepRows = ns.guide.tripsOpen, ns.guide.openSteps, ns.settings().guideRows
+  ns.guide.tripsOpen, ns.guide.openSteps = true, true
+  ns.guide.open(TAILORING); ns.settings().guideRows = 80; ns.guide.render()
+  local learnText
+  for i, v in ipairs(ns.guide.view) do
+    if v.kind == "learn" and v.l.pat then learnText = EverlookCraftGuide.rows[i].name:GetText() end
+  end
+  check(learnText and learnText:find("from the pattern in your mailbox", 1, true), "Learn row: " .. tostring(learnText))
+  ns.settings().guideRows, ns.guide.tripsOpen, ns.guide.openSteps = keepRows, keepTO, keepOS
+  EverlookInventoryAPI = nil
+  ns.guide.rows(kept, 140)
   EverlookDBAuctionsAPI.price = old
   ns.BINDS[AZURE_PATTERN] = 1
 end)

@@ -69,6 +69,11 @@ app:Setting({ key = "timegold", type = "number", label = "Value my time (gold pe
 setting("avoidfar", "avoidFarPatterns", "Avoid patterns that need a long trip",
   "A pattern that only its vendor sells (it binds on pickup, or the auction house has none), with that vendor about 10 minutes or more from your city: the route uses another recipe whenever one works. When no other recipe works, the route keeps it and the guide says so at the top. Applies to the next route you calculate.",
   { "pattern", "trip", "travel", "far", "bind", "vendor" }, routeChanged)
+app:Setting({ key = "patternahunder", type = "number", label = "Buy patterns on the AH when under (gold)", min = 0, max = 50, step = 1,
+  fmt = "%dg", desc = "A pattern the auction house has for less than this is bought there and goes on your AH list, not fetched from its vendor on a trip, even when the trip looks a little cheaper. Untick Buy on the AH in the pattern's Prep row to get it from the vendor. 0: off (the cheaper of the two, with your time counted).",
+  keywords = { "pattern", "recipe", "auction", "cheap", "vendor", "trip" }, default = ns.DEFAULTS.settings.patternAHUnder,
+  get = function() return S().patternAHUnder end, set = function(v) S().patternAHUnder = math.floor(v + 0.5) end,
+  after = routeChanged })
 app:Setting({ key = "summongold", type = "number", label = "Warlock summon costs about (gold)", min = 0, max = 20, step = 0.5,
   fmt = "%.1fg", desc = "What a warlock summon to a far pattern vendor costs. The guide compares it with the trip there (valued with Value my time) and the auction house.",
   keywords = { "summon", "warlock", "travel", "pattern" }, default = ns.DEFAULTS.settings.summonGold,

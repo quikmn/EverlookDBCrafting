@@ -97,6 +97,7 @@ ns.DEFAULTS = {
     fetchCheap = false,      -- also take cheap vendor goods from a character you log on to anyway
     timeGold = 1,            -- value my time: gold per 10 minutes of crafting (0: off), to choose between close recipes
     avoidFarPatterns = true, -- never a pattern only its vendor sells (binds on pickup, or none on the AH) 10 min or more away, unless nothing else works
+    patternAHUnder = 10,     -- a pattern on the AH for less than this (gold) is bought there, not on a trip to its vendor
     summonGold = 3,          -- what a warlock summon to a pattern's vendor costs, about (gold)
     noOwn = false,           -- buy everything for a route: what you already have isn't planned in (tools still count)
     buffer = true,           -- shop for the 90% safety buffer, not the expected number of crafts

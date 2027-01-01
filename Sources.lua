@@ -358,7 +358,14 @@ function S.cost(r, o)
   elseif searched then c.ahState = "none"
   else c.ahState = "unknown" end
   c.searched = searched
-  if c.ahState == "fresh" then
+  -- a cheap pattern on the AH (under o.ahUnder, copper): bought there by default, no trip (o.useAH: the player's tick,
+  -- true the AH, false its vendor)
+  c.cheapAH = c.ah ~= nil and best ~= nil and bm ~= 0 and (o.ahUnder or 0) > 0 and c.ah.price <= o.ahUnder or nil
+  if c.ah and best and o.useAH ~= nil and c.ahState ~= "bop" then
+    c.pick, c.chosen = o.useAH and "ah" or "vendor", true
+  elseif c.cheapAH then
+    c.pick = "ah"
+  elseif c.ahState == "fresh" then
     c.pick = (not best or c.ah.price <= c.vendorBest) and "ah" or "vendor"
   elseif not best then
     c.pick = (c.ahState == "bop" or c.ahState == "none") and "none" or "check"
@@ -395,10 +402,11 @@ function S.planExtra(r, o)
     local p, qty, age = ns.prices.ahListing(r.item)
     if p then ah = { price = p, qty = qty, age = age } end
   end
-  local c = S.cost(r, { side = o.side, home = o.home, goldPer10 = o.goldPer10, summon = o.summon, ah = ah, bop = bop })
+  local under = o.ahUnder or math.floor((tonumber((ns.settings and ns.settings() or {}).patternAHUnder) or 10) * 10000 + 0.5)
+  local c = S.cost(r, { side = o.side, home = o.home, goldPer10 = o.goldPer10, summon = o.summon, ah = ah, bop = bop, ahUnder = under })
   if not c.vendor then return 0, c end
   local best = c.vendorBest
-  if ah and ah.price < best then best = ah.price end
+  if ah and (ah.price < best or c.cheapAH) then best = ah.price end
   local extra = best - (c.vprice or 0)
   if o.avoid and c.far and not ah then extra = extra + S.AVOID end
   return extra, c
@@ -459,12 +467,14 @@ function S.optionLines(c)
   if c.pick == "ah" then
     if not c.vendor then out.verdict = "Buy it on the AH: no vendor sells it to you"
     elseif c.ah.price <= (c.vprice or 0) then out.verdict = "Buy it on the AH: cheaper than the vendor, and no trip"
+    elseif c.ah.price > c.vendorBest then out.verdict = ("Buy it on the AH: %s more than the vendor with the trip, and no trip"):format(money(c.ah.price - c.vendorBest))
     elseif saveMin then out.verdict = ("Buy it on the AH: saves the %s trip for %s more"):format(mins(c), money(c.ah.price - (c.vprice or 0)))
     else out.verdict = "Buy it on the AH" end
   elseif c.pick == "vendor" then
     local how = c.vendorHow == "summon" and "with a warlock summon" or c.vendorHow == "town" and "in your city" or ("a %s trip"):format(mins(c))
     if c.ahState == "bop" then out.verdict, out.warn = ("Only from the vendor (binds on pickup): %s"):format(how), c.far or nil
-    elseif c.ahState == "fresh" then out.verdict = ("Buy it from the vendor: saves %s even with the trip"):format(money(c.ah.price - c.vendorBest))
+    elseif c.ahState == "fresh" and c.ah.price > c.vendorBest then out.verdict = ("Buy it from the vendor: saves %s even with the trip"):format(money(c.ah.price - c.vendorBest))
+    elseif c.ah then out.verdict = ("From the vendor, your pick: %s (the AH has it for %s)"):format(how, money(c.ah.price))
     elseif c.ahState == "none" then out.verdict = ("From the vendor: none on the AH, %s"):format(how)
     elseif c.anyway then out.verdict = ("From the vendor, your pick: %s"):format(how)
     else out.verdict = ("Buy it from the vendor %s"):format(how) end

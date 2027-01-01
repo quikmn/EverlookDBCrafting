@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## v0.28.11 (2027-01-01)
+
+- The AH list and the guide's Prep now count the same. An alt's items that aren't worth fetching (Fetch from alts only when it saves at least ...) are bought instead, and the list sent from the planner now buys them too. Before, the planner's list took them off (9 Mageroyal on another account: the list said 35, the guide 44).
+- When Prep buys something an alt has because fetching it isn't worth it, a line says so under the AH part: "9 Mageroyal on Why aren't worth fetching: buy 9 more (2s 25c)", with Add 9 to the list. Sending again updates the same list.
+- Patterns the AH has for less than 10g are bought there by default, even when the trip to their vendor looks a little cheaper. The verdict says what the trip would save. Each pattern's Prep verdict has a Buy on the AH tick: untick it to get the pattern from its vendor; it is remembered. New setting: Buy patterns on the AH when under (gold), 10 by default, 0 turns it off.
+- A pattern in your mailbox (or bank) counts as yours: no vendor stop, and its Learn row says "Learn Rage Potion from the pattern in your mailbox (take it first)". A pattern bought on the AH counts once EverlookDB Inventory has it as mail on its way.
+
 ## v0.28.10 (2027-01-01)
 
 - Planner: the Total, Materials, Patterns and Trainers tiles are 12 px taller. There is room above the label and below the value, and the value sits in the middle of the space under the label. What is below the tiles moves down with them.

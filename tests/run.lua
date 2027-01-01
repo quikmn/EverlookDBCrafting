@@ -1609,6 +1609,26 @@ step("fetch from alts only when it's worth it: the big items, what rides along, 
   check(got.Bob and (got.Bob[B.id] or 0) > 0, "Bob's 10g items are fetched")
   check((got.Bob[C.id] or 0) > 0, "Bob's cheap AH item rides along")
   eq(got.Bob[A.id], nil, "Bob's cheap vendor good is still bought")
+  -- one source of truth: the planner's AH list counts exactly what Prep buys (Cid's 1 C isn't worth fetching: it is
+  -- bought, so the list doesn't take it off), even when the guide hasn't been drawn since (St.skip cleared)
+  local reason
+  for _, r in ipairs(G.rows(rt, 120)) do if r.addList and r.text:find("on Cid", 1, true) then reason = r end end
+  check(reason and reason.addList == "Add 1 to the list" and reason.text:find("aren't worth fetching", 1, true), reason and reason.text or "no reason line")
+  local prepC = 0
+  for _, x in ipairs(G.prep.buy) do if x.id == C.id then prepC = x.n end end
+  St.skip = nil
+  local listC = 0
+  for _, e in ipairs(ns.plans.needs(rt, 120).ah.items) do if e.id == C.id then listC = e.short end end
+  check(prepC > 0, "Prep buys some C")
+  eq(listC, prepC, "the AH list buys what Prep buys")
+  local sent
+  local keepSend = ns.craftList.sendList
+  ns.craftList.sendList = function(_, items) sent = items return true, "ok", "x" end
+  ns.plans.sendNeeds(rt)
+  ns.craftList.sendList = keepSend
+  local sentC = 0
+  for _, it in ipairs(sent or {}) do if it[1] == C.id then sentC = it[2] end end
+  eq(sentC, prepC, "and so does what is sent")
   local trips = G.trips(rt, 120)
   local bob
   for _, x in ipairs(trips.fetchPlan) do if x.c.name == "Bob" then bob = x end end

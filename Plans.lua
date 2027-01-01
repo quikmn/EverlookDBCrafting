@@ -786,6 +786,10 @@ end
   totals  = { ah, vendors, trainers (recipes and ranks), patterns }, total: the same as Pl.shopping's total
 Items are Pl.shopping's entries. ]]
 function Pl.needs(route, s, shop)
+  -- one source of truth with the guide's Prep: which alts' items are fetched and which are bought instead ("Not worth
+  -- fetching") is the guide's fetch plan (St.skip); worked out here too, so the planner's list and the AH list never
+  -- count an alt's stock the guide buys instead (9 Mageroyal on an alt, not worth logging on for: 44 on the list, not 35)
+  if not shop then Pl.fetchPlanFor(route, s) end
   shop = shop or Pl.shopping(route, s)
   local g = {
     ah = { items = {}, total = 0, unpriced = 0 }, vendors = { list = {}, total = 0 }, make = { items = {} },
@@ -895,6 +899,13 @@ end
 -- { total, at, source, openCmd, char, reason }, so the list says where it came from and what it was meant to cost.
 -- report(ok, msg) is called with the outcome. Returns what L.sendList returns.
 Pl.SOURCE = "EverlookDB Crafting \194\183 Skill-up planner"
+-- St.skip for a route, as the guide's Prep decides it (GuideWindow's G.trips sets it)
+function Pl.fetchPlanFor(route, s)
+  if not (route and route.steps and ns.guide and ns.guide.trips) then return end
+  local ok, err = pcall(ns.guide.trips, route, s or Pl.skillNow(route.skill))
+  if not ok and ns.debug then ns.debug("fetch plan: " .. tostring(err)) end
+end
+
 function Pl.sendNeeds(route, report, seen)
   if not route then return false, "no route" end
   local g = Pl.needs(route, (Pl.skillNow(route.skill)))

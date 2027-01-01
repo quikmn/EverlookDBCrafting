@@ -247,7 +247,8 @@ function G.patternCost(r)
   local now = time()
   G.home = G.home or S.home(ns.side())
   c = S.cost(r, { side = ns.side(), home = G.home, goldPer10 = tonumber(settings().timeGold), summon = S.summonCost(), ah = ah, bop = bop,
-    searched = picks.searched and math.max(0, now - picks.searched) or nil, anyway = picks.anyway })
+    searched = picks.searched and math.max(0, now - picks.searched) or nil, anyway = picks.anyway, useAH = picks.ah,
+    ahUnder = math.floor((tonumber(settings().patternAHUnder) or 10) * 10000 + 0.5) })
   local h = ns.stock.have(item)
   c.bags, c.bank, c.mail = h.bags or 0, h.bank or 0, h.mail or 0
   c.owned = c.bags + c.bank + c.mail > 0
@@ -268,7 +269,9 @@ function G.patternPick(item, key, on)
   EverlookCraftChar.patterns = EverlookCraftChar.patterns or {}
   local p = EverlookCraftChar.patterns[item] or {}
   EverlookCraftChar.patterns[item] = p
-  if key == "anyway" then p.anyway = on or nil else p.searched = on and time() or nil end
+  if key == "anyway" then p.anyway = on or nil
+  elseif key == "ah" then p.ah = on
+  else p.searched = on and time() or nil end
   G.pcMemo = nil
   G.render()
 end
@@ -652,6 +655,21 @@ function G.rows(rt, skillNow)
       -- have / need as the Bring rows count them (what the trips bring in all, and what of it you have on your
       -- characters), then what to do about the rest: "192 / 231, buy 39 (2g 35s for 39)"
       buyRows(nowBuy, trip1Need)
+      -- an item a character has that isn't worth fetching: why the AH part is bigger than the AH list may say (sent
+      -- before this fix, or before the fetch plan changed); one click puts the right count on the list
+      for _, e in ipairs(nw) do
+        if e.it.why ~= "vendor" then
+          local buyN
+          for _, x in ipairs(prep.buy) do if x.id == e.it.id then buyN = x.n end end
+          if buyN then
+            local name = (ns.itemInfo(e.it.id)) or "?"
+            rows[#rows + 1] = { kind = "note", addList = ("Add %d to the list"):format(e.it.n),
+              text = ("|cffffb040%d %s on %s aren't worth fetching:|r buy %d more (%s)"):format(e.it.n, name, tostring(e.c.name), e.it.n, ns.money(e.it.value)),
+              texts = { ("|cffffb040%d %s on %s:|r buy them instead (%s)"):format(e.it.n, name, tostring(e.c.name), ns.money(e.it.value)),
+                ("|cffffb040Buy %d %s more|r"):format(e.it.n, name) } }
+          end
+        end
+      end
       if #prep.buy > 0 then rows[#rows + 1] = { kind = "note", text = "Add to shopping list (below) puts the AH part of all trips on EverlookDB Auctions' list.",
         texts = { "Add to shopping list puts the AH part on your AH list.", "Add to shopping list: the AH part." } } end
       -- what the AH list doesn't have: vendor goods (bought on the trip) and what your alts mail
@@ -2591,6 +2609,14 @@ function G.paintPattern(r, row)
       r.buy:Show()
       room = room - (r.buy:GetWidth() or 0) - 4
     end
+  elseif c.ah and c.vendor and c.ahState ~= "bop" and (c.pick == "ah" or c.pick == "vendor") then
+    -- the tick: Buy on the AH (on: the AH list; off: its vendor), remembered for this pattern
+    local on = c.pick == "ah"
+    r.act:SetText((on and "|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t" or "|TInterface\\Buttons\\UI-CheckBox-Up:16:16|t") .. " Buy on the AH")
+    r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+    r.act.fn = function() G.patternPick(c.item, "ah", not on) end
+    r.act:Show()
+    room = room - (r.act:GetWidth() or 0) - 6
   elseif row.anyway then
     r.act:SetText("Check the AH instead")
     r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
@@ -2691,6 +2717,12 @@ function paintRow0(r, row, rt, skillNow)
       local rec = row.farStop
       r.act:SetText("New route without it")
       r.act.fn = function() G.skipPattern(rec) end
+      withButton(r, r.act)
+    end
+    if row.addList then
+      r.act:SetText(row.addList)
+      r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+      r.act.fn = function() G.sendButton = r.act; G.send() end
       withButton(r, r.act)
     end
     if row.oldCosts then
@@ -2929,6 +2961,12 @@ function paintRow0(r, row, rt, skillNow)
       r.name:SetText(pre .. "Learn " .. l.r.name)
     elseif c.bags > 0 then
       fitText(r.name, nameRoom(r), { pre .. ("Learn %s from the pattern in your bags"):format(l.r.name), pre .. ("Learn %s from the pattern"):format(l.r.name), pre .. "Learn " .. l.r.name })
+    elseif c.mail > 0 then
+      fitText(r.name, nameRoom(r), { pre .. ("Learn %s from the pattern in your mailbox |cff5aa9ff(take it first)|r"):format(l.r.name),
+        pre .. ("Learn %s  |cff5aa9ffpattern in your mailbox|r"):format(l.r.name), pre .. "Learn " .. l.r.name })
+    elseif c.bank > 0 then
+      fitText(r.name, nameRoom(r), { pre .. ("Learn %s from the pattern in your bank |cff5aa9ff(take it first)|r"):format(l.r.name),
+        pre .. ("Learn %s  |cff5aa9ffpattern in your bank|r"):format(l.r.name), pre .. "Learn " .. l.r.name })
     elseif c.pick == "vendor" and not c.owned then
       fitText(r.name, nameRoom(r), { pre .. ("Learn %s  |cff8d94a3from the pattern you buy on the way|r"):format(l.r.name),
         pre .. ("Learn %s  |cff8d94a3pattern bought on the way|r"):format(l.r.name), pre .. "Learn " .. l.r.name })
