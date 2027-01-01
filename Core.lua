@@ -98,6 +98,10 @@ ns.DEFAULTS = {
     timeGold = 1,            -- value my time: gold per 10 minutes of crafting (0: off), to choose between close recipes
     avoidFarPatterns = true, -- never a pattern only its vendor sells (binds on pickup, or none on the AH) 10 min or more away, unless nothing else works
     patternAHUnder = 10,     -- a pattern on the AH for less than this (gold) is bought there, not on a trip to its vendor
+    -- preferUse = { [skill] = true/false }: "Prefer things I can use" per profession (unset: on for Alchemy only)
+    preferUseAny = false,    -- ... things any of your characters can use, not only this one
+    preferShare = 20,        -- ... and pay up to this share (%) more for that recipe's crafts
+    preferGold = 1,          -- ... or this much gold more, whichever is more
     summonGold = 3,          -- what a warlock summon to a pattern's vendor costs, about (gold)
     noOwn = false,           -- buy everything for a route: what you already have isn't planned in (tools still count)
     buffer = true,           -- shop for the 90% safety buffer, not the expected number of crafts
@@ -300,6 +304,21 @@ function ns.money(c, plainText)
   if g > 0 then out[#out + 1] = G .. g .. "g" .. R end
   if s > 0 or (g > 0 and cp > 0) then out[#out + 1] = S .. s .. "s" .. R end
   if g == 0 and (cp > 0 or s == 0) then out[#out + 1] = C .. cp .. "c" .. R end
+  return table.concat(out, " ")
+end
+
+-- Money with the game's coin icons: "12[g] 78[s]" (g, s, c as icons), for the planner's totals; nil prints "?"
+local COIN = { g = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t", s = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
+  c = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t" }
+ns.COIN = COIN
+function ns.moneyIcons(c)
+  if c == nil then return "?" end
+  c = math.floor(c + 0.5)
+  local g, s, cp = math.floor(c / 10000), math.floor((c % 10000) / 100), c % 100
+  local out = {}
+  if g > 0 then out[#out + 1] = g .. COIN.g end
+  if s > 0 or (g > 0 and cp > 0) then out[#out + 1] = s .. COIN.s end
+  if g == 0 and (cp > 0 or s == 0) then out[#out + 1] = cp .. COIN.c end
   return table.concat(out, " ")
 end
 

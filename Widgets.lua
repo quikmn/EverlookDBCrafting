@@ -48,13 +48,29 @@ function W.Tiles(parent, n, width, T, opts)
     t.value:SetPoint("LEFT", t, "TOPLEFT", 10, -math.floor(under + (H - under) / 2 + 0.5))
     t.value:SetPoint("RIGHT", -8, 0)
     t.value:SetWordWrap(false)
+    t.under = under
+    -- a short line under the value ("15 items have no price yet"), when there is one; the value moves up for it
+    t.note = UI.Text(t, T.fontSmall, T.muted)
+    t.note:SetPoint("BOTTOMLEFT", 10, 8)
+    t.note:SetPoint("RIGHT", -8, 0)
+    t.note:SetWordWrap(false)
     f.tiles[i] = t
   end
-  function f:Set(i, label, value, tip)
+  -- tip: a string, or a list of lines (the first is the title)
+  function f:Set(i, label, value, tip, note)
     local t = self.tiles[i]
     t.label:SetText(label)
     t.value:SetText(value)
     t.tip = tip
+    local on = note ~= nil and note ~= ""
+    if (t.noteOn or false) ~= on then
+      t.noteOn = on
+      t.value:ClearAllPoints()
+      local room = H - t.under - (on and 20 or 0)
+      t.value:SetPoint("LEFT", t, "TOPLEFT", 10, -math.floor(t.under + room / 2 + 0.5))
+      t.value:SetPoint("RIGHT", -8, 0)
+    end
+    t.note:SetText(on and note or "")
   end
   for _, t in ipairs(f.tiles) do
     t:EnableMouse(true)
@@ -63,7 +79,11 @@ function W.Tiles(parent, n, width, T, opts)
       if not self.tip then return end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:AddLine(self.label:GetText(), 1, 1, 1)
-      GameTooltip:AddLine(self.tip, nil, nil, nil, true)
+      if type(self.tip) == "table" then
+        for _, l in ipairs(self.tip) do GameTooltip:AddLine(l, nil, nil, nil, true) end
+      else
+        GameTooltip:AddLine(self.tip, nil, nil, nil, true)
+      end
       GameTooltip:Show()
     end)
     t:SetScript("OnLeave", function() GameTooltip:Hide() end)

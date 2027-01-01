@@ -111,6 +111,56 @@ function Pl.timeCost()
   return function(r) return Pl.castTime(r.spell) * perSec end
 end
 
+-- "Prefer things I can use" for this profession: settings.preferUse[skill], on for Alchemy until you switch it off
+function Pl.preferOn(skill)
+  local p = ns.settings().preferUse
+  local v = nil
+  if type(p) == "table" then v = p[skill] end
+  if v == nil then return skill == 171 end
+  return v == true
+end
+function Pl.setPreferOn(skill, on)
+  local s = ns.settings()
+  if type(s.preferUse) ~= "table" then s.preferUse = {} end
+  s.preferUse[skill] = on and true or false
+end
+
+-- What "Prefer things I can use" did, one line each, for the route's summary: { text, spell (the step it is about) }
+local function productName(r)
+  return r and r.creates and r.creates ~= 0 and (ns.itemInfo(r.creates)) or (r and r.name) or "?"
+end
+local function drinkOrUse(name)
+  return (name:find("Potion") or name:find("Elixir") or name:find("Flask") or name:find("Draught")) and "drink" or "use"
+end
+function Pl.preferLines(route)
+  local pf = route and route.prefer
+  if not pf then return {} end
+  local out = {}
+  for _, x in ipairs(pf.kept or {}) do
+    local over = Pl.recipe(route.skill, x.over)
+    local with = x.with and Pl.recipe(route.skill, x.with)
+    local wn = with and productName(with) or "another recipe"
+    local more = (x.extra or 0) >= 1 and ("+" .. ns.money(x.extra)) or "no extra cost"
+    if x.trip then more = more .. (", plus a trip worth %s of your time"):format(ns.money(x.trip)) end
+    out[#out + 1] = { spell = x.with, text = ("Picked %s over %s: you can %s it (%s)."):format(wn, productName(over),
+      with and drinkOrUse(wn) or "use", more) }
+  end
+  for _, x in ipairs(pf.stayed or {}) do
+    local r = Pl.recipe(route.skill, x.spell)
+    local n = productName(r)
+    local why = x.why and x.why:find("^Classes") and (" (" .. x.why .. ")") or ""
+    local lead
+    if x.noBetter then lead = "nothing you can use gives these points for about the same"
+    elseif not x.cheaper then lead = "nothing else gives these points as reliably"
+    elseif x.trip then
+      lead = x.cheaper >= 1 and ("cheaper by %s, and the other choice needs a long trip"):format(ns.money(x.cheaper))
+        or "the other choice needs a long trip"
+    else lead = ("cheaper by %s"):format(ns.money(math.max(0, x.cheaper))) end
+    out[#out + 1] = { spell = x.spell, text = ("Kept %s: %s; you can't use %s%s: sell it."):format(n, lead, n, why) }
+  end
+  return out
+end
+
 -- a recipe's cast is timed from its start to its success by CraftNow.lua's cast tracker (the guide's cast bar reads
 -- the same events), which calls Pl.noteCast
 
@@ -187,7 +237,7 @@ local function compute(skill, to, from, opts)
     if not r.creates or r.creates == 0 then return 0 end
     -- routes count only what a vendor pays for the crafts, unless you plan to sell them on the auction house
     -- ("Count selling crafts on the auction house"): otherwise a dear craft that resells looks free
-    return (ns.prices.back(r.creates, not s.sellBack)) * r.yield
+    return (ns.prices.back(r.creates, not s.sellBack or opts.vendorOnly)) * r.yield
   end
   -- a material -> the highest gray skill of a recipe that uses it: a product is useful while that is still ahead
   local later = {}
@@ -204,6 +254,7 @@ local function compute(skill, to, from, opts)
   end
   function worthOnce(r)
     if not r.creates or r.creates == 0 then return 0 end
+    if opts.vendorOnly then return back(r) end
     local v = ns.prices.worth(r.creates)
     if (later[r.creates] or 0) > r.yellow then v = math.max(v, (ns.prices.unit(r.creates)) or 0) end
     return math.max(0, v * r.yield - back(r))
@@ -222,12 +273,26 @@ local function compute(skill, to, from, opts)
     end
     return v
   end
+  -- "Prefer things I can use" (Use.lua): a product no character it is for can use gives way when the other choice
+  -- costs little more
+  local classes = Pl.preferOn(skill) and ns.use.classes(s.preferUseAny) or {}
+  local noUse
+  if #classes > 0 then
+    local memoUse = {}
+    noUse = function(r)
+      local v = memoUse[r]
+      if v == nil then v = r.creates and r.creates ~= 0 and ns.use.noUse(r.creates, classes) or false; memoUse[r] = v end
+      return v or nil
+    end
+  end
   local res = P.plan(recipes, {
+    noUse = noUse, prefer = { share = (tonumber(s.preferShare) or 20) / 100, gold = (tonumber(s.preferGold) or 1) * 10000 },
     from = from, to = to, side = ns.side(), known = known, travel = travel,
-    price = function(id) return (ns.prices.unit(id)) end,
+    -- "Plan anyway with vendor prices only" (no auction prices yet): what only the AH sells has no price
+    price = opts.vendorOnly and function(id) return ns.prices.vendor(id) end or function(id) return (ns.prices.unit(id)) end,
     estimate = ns.prices.estimator(),
-    patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and ns.prices.patternAH or nil,
-    vendorPatterns = s.vendorPatterns, ahPatterns = s.ahPatterns, hassle = true,
+    patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and not opts.vendorOnly and ns.prices.patternAH or nil,
+    vendorPatterns = s.vendorPatterns, ahPatterns = s.ahPatterns and not opts.vendorOnly, hassle = true,
     owned = ns.stock.owned(), buffer = s.buffer, matsOf = ns.matsOf,
     ranks = ranks, maxSkill = (from == (rank or from)) and max or nil,
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,
@@ -242,6 +307,8 @@ local function compute(skill, to, from, opts)
     startSkill = from ~= rank and from or nil,
     -- patterns were costed with the AH, the trip from homeCity and a summon (v0.28.1); avoidFar: that setting then
     patternCosts = 1, home = homeCity.name, avoidFar = avoidFar,
+    -- planned with vendor prices only: not price-checked until planned again with auction prices
+    unchecked = opts.vendorOnly or nil,
   }
   local resale, resaleAny, backSum = 0, false, 0
   for _, st in ipairs(res.steps) do
@@ -257,6 +324,17 @@ local function compute(skill, to, from, opts)
     end
   end
   out.resale = resaleAny and resale or nil
+  -- what "Prefer things I can use" did: { who, kept = { { over, with, extra, why } }, stayed = { { spell, cheaper, why } } }
+  if res.prefer and (#res.prefer.kept > 0 or #res.prefer.stayed > 0) then
+    local pf = { who = ns.use.whoText(classes), kept = {}, stayed = {} }
+    for _, x in ipairs(res.prefer.kept) do
+      pf.kept[#pf.kept + 1] = { over = x.over.spell, with = x.with and x.with.spell or nil, extra = x.extra, why = x.why, trip = x.trip }
+    end
+    for _, x in ipairs(res.prefer.stayed) do
+      pf.stayed[#pf.stayed + 1] = { spell = x.r.spell, cheaper = x.cheaper, why = x.why, trip = x.trip, noBetter = x.noBetter }
+    end
+    out.prefer = pf
+  end
   -- what the crafts reliably get back (vendor prices, goods that sell): already taken off when the route was chosen
   out.back = backSum > 0 and backSum or nil
   -- the tools to make or buy first: { key, name, at (the skill of the first step that needs it), kind, spell, item, price }
@@ -458,6 +536,18 @@ function Pl.calculateAsync(skill, to, from, opts)
   from = math.max(1, from or rank or 1)
   to = math.min(300, to or Pl.defaultTarget(skill))
   if to <= from then return nil, "the target must be above the starting skill (" .. from .. ")" end
+  -- no auction prices to plan with: the route it replaces was planned with vendor prices only, so this one is too
+  -- (until there are prices); opts.gate (the planner's Calculate): no plan at all, unless asked for one with vendor
+  -- prices only (opts.vendorOnly)
+  local vendorOnly = opts.vendorOnly
+  if not vendorOnly then
+    local ready = ns.prices.readiness(skill, from, to)
+    if not ready.ok then
+      local cur = EverlookCraftChar and EverlookCraftChar.routes and EverlookCraftChar.routes[skill]
+      if cur and cur.unchecked then vendorOnly = true
+      elseif opts.gate then return nil, ns.prices.readinessText(ready), "noprices" end
+    end
+  end
   local job = { skill = skill, from = from, to = to, progress = { frac = 0, s = from }, resumes = 0, pulses = 0,
     maxRun = 0, run = 0, skipped = opts.skipped, onDone = opts.onDone }
   local function pulse()
@@ -468,7 +558,7 @@ function Pl.calculateAsync(skill, to, from, opts)
     end
   end
   job.co = coroutine.create(function()
-    return compute(skill, to, from, { pulse = pulse, progress = job.progress, banned = opts.banned })
+    return compute(skill, to, from, { pulse = pulse, progress = job.progress, banned = opts.banned, vendorOnly = vendorOnly })
   end)
   Pl.job = job
   if CreateFrame then

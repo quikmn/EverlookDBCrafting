@@ -354,6 +354,20 @@ step("the AH check is a must: no AH price keeps Prep and the trip open until you
     if v.kind == "learn" and v.l.pat then learnText = EverlookCraftGuide.rows[i].name:GetText() end
   end
   check(learnText and learnText:find("from the pattern in your mailbox", 1, true), "Learn row: " .. tostring(learnText))
+  -- the step card, when you don't know the recipe: the way to learn it is its button, never a dead Craft
+  local azure = ns.recipeBySpell(8786)
+  ns.guide.pcMemo = nil
+  local la = ns.guide.learnAction(azure)
+  eq(la.kind, "mail", "in the mailbox"); eq(la.text, "Take the pattern from your mailbox", "its text")
+  me.bags[AZURE_PATTERN] = 1
+  ns.guide.pcMemo = nil
+  la = ns.guide.learnAction(azure)
+  eq(la.kind, "use", "in the bags: the button uses it"); eq(la.item, AZURE_PATTERN, "the pattern")
+  me.bags[AZURE_PATTERN] = nil
+  ns.guide.pcMemo = nil
+  local cloak = ns.recipeBySpell(3861)
+  la = ns.guide.learnAction(cloak)
+  check(la.kind == "trainer" and la.npc and la.text:find("^Learn from "), "a trainer recipe: " .. la.text)
   ns.settings().guideRows, ns.guide.tripsOpen, ns.guide.openSteps = keepRows, keepTO, keepOS
   EverlookInventoryAPI = nil
   ns.guide.rows(kept, 140)

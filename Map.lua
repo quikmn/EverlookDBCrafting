@@ -183,9 +183,9 @@ function M.lines(name, map, x, y, ctx, npcId)
   return from, what, placeText(map, x, y, npcId)
 end
 
--- The toast: a small card with a pin icon that says where the pin went, with Open map and Remove pin. Stays 8
--- seconds (as long as the mouse is on it), then fades.
-M.TOAST_SECS = 8
+-- The toast: a small card with a pin icon that says where the pin went, with Open map, Remove pin, Dismiss and an x in
+-- its corner. Stays 4 seconds (and as long as the mouse is on it), then fades.
+M.TOAST_SECS = 4
 local toast
 local function makeToast()
   if toast then return toast end
@@ -193,7 +193,7 @@ local function makeToast()
   local T = UI.MakeTheme(ns.ACCENT)
   local f = CreateFrame("Frame", "EverlookCraftPinToast", UIParent)
   f.eluiTheme = T
-  f:SetSize(380, 112)
+  f:SetSize(430, 112)
   f:SetFrameStrata("DIALOG")
   f:SetPoint("TOP", UIParent, "TOP", 0, -180)
   UI.WindowChrome(f, T)
@@ -210,7 +210,16 @@ local function makeToast()
   f.icon:SetVertexColor(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3])
   f.title = fs(T.font + 1, T.text)
   f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, 0)
-  f.title:SetPoint("RIGHT", -14, 0)
+  f.title:SetPoint("RIGHT", -40, 0)
+  -- close: the x in the corner and Dismiss do the same
+  local function dismiss() f.gen = f.gen + 1; f:Hide(); f:SetAlpha(1) end
+  f.close = UI.CloseButton(f, T)
+  f.close:ClearAllPoints()
+  f.close:SetPoint("TOPRIGHT", -8, -8)
+  f.close:SetScript("OnClick", dismiss)
+  f.dismiss = UI.Button(f, "Dismiss", dismiss, 74)
+  f.dismiss:SetHeight(20)
+  f.dismiss:SetPoint("BOTTOMRIGHT", -14, 10)
   f.who = fs(T.font, T.gold)
   f.who:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -5)
   f.who:SetPoint("RIGHT", -14, 0)
@@ -221,7 +230,7 @@ local function makeToast()
   f.dist:SetPoint("BOTTOMLEFT", 14, 14)
   f.remove = UI.Button(f, "Remove pin", function() M.unpin(true) end, 96)
   f.remove:SetHeight(20)
-  f.remove:SetPoint("BOTTOMRIGHT", -14, 10)
+  f.remove:SetPoint("RIGHT", f.dismiss, "LEFT", -6, 0)
   f.open = UI.Button(f, "Open map", function() if f.onOpen then f.onOpen() elseif f.map then M.openMap(f.map) end end, 86, "accent")
   f.open:SetHeight(20)
   f.open:SetPoint("RIGHT", f.remove, "LEFT", -6, 0)
@@ -283,13 +292,13 @@ function M.toast(c)
   f.open:SetShown(c.map ~= nil or c.open ~= nil)
   if f.open:IsShown() then
     f.open:ClearAllPoints()
-    if f.remove:IsShown() then f.open:SetPoint("RIGHT", f.remove, "LEFT", -6, 0) else f.open:SetPoint("BOTTOMRIGHT", -14, 10) end
+    if f.remove:IsShown() then f.open:SetPoint("RIGHT", f.remove, "LEFT", -6, 0) else f.open:SetPoint("RIGHT", f.dismiss, "LEFT", -6, 0) end
   end
   -- the bottom line runs to the first button shown, else to the edge
   f.dist:ClearAllPoints()
   f.dist:SetPoint("BOTTOMLEFT", 14, 14)
-  local right = f.open:IsShown() and f.open or f.remove:IsShown() and f.remove or nil
-  if right then f.dist:SetPoint("RIGHT", right, "LEFT", -6, 0) else f.dist:SetPoint("RIGHT", -14, 0) end
+  local right = f.open:IsShown() and f.open or f.remove:IsShown() and f.remove or f.dismiss
+  f.dist:SetPoint("RIGHT", right, "LEFT", -6, 0)
   f:SetAlpha(1)
   f:Show()
   f.later(M.TOAST_SECS)

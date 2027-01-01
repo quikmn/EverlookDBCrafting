@@ -489,6 +489,8 @@
   train 2 500
   train 3 5000
   train 4 50000
+  prefer kept 2329 cheaper=nil trip=nil nobetter=true
+  prefer kept 3230 cheaper=nil trip=nil nobetter=nil
 == 202 1-300 
 1-300 stall=nil total=615489
   mats=537517
@@ -706,3 +708,94 @@
   train 2 500
   train 3 10000
   train 4 nil
+== 171 75-275  WARLOCK
+75-275 stall=nil total=259944
+  mats=151908
+  matsUnpriced=0
+  patterns=21586
+  patternsUnknown=0
+  fees=86450
+  feesUnknown=0
+  step 1250789 75-82 n=8 n90=8 each=496 need=nil green=nil early=nil pp=1544 fee=nil
+  step 2335 82-90 n=8 n90=8 each=2942 need=nil green=nil early=nil pp=1045 fee=nil
+  step 7179 90-115 n=25 n90=25 each=644 need=nil green=nil early=nil pp=nil fee=450
+  step 1250795 115-122 n=8 n90=8 each=219 need=nil green=nil early=nil pp=1058 fee=nil
+  step 3173 122-130 n=8 n90=8 each=999 need=nil green=nil early=nil pp=nil fee=1500
+  step 3177 130-135 n=5 n90=5 each=865 need=nil green=nil early=nil pp=nil fee=2000
+  step 1250802 135-142 n=8 n90=8 each=55 need=nil green=nil early=nil pp=491 fee=nil
+  step 3177 142-150 n=8 n90=8 each=865 need=nil green=nil early=nil pp=nil fee=nil
+  step 6624 150-175 n=25 n90=25 each=680 need=nil green=nil early=nil pp=1800 fee=nil
+  step 3450 175-195 n=20 n90=20 each=784 need=nil green=nil early=nil pp=nil fee=6000
+  step 7259 195-205 n=10 n90=10 each=703 need=nil green=nil early=nil pp=2000 fee=nil
+  step 11448 205-225 n=21 n90=21 each=544 need=nil green=nil early=nil pp=nil fee=9000
+  step 11448 225-230 n=7 n90=7 each=544 need=nil green=nil early=nil pp=nil fee=nil
+  step 1251745 230-235 n=5 n90=5 each=1028 need=nil green=nil early=nil pp=1648 fee=nil
+  step 11465 235-270 n=43 n90=47 each=546 need=nil green=nil early=nil pp=nil fee=12000
+  step 17553 270-275 n=5 n90=5 each=663 need=nil green=nil early=nil pp=12000 fee=nil
+  raw 785 8 415
+  raw 2450 8 1550
+  raw 2452 8 1388
+  raw 3355 33 245
+  raw 3356 32 164
+  raw 3357 10 83
+  raw 3358 119 5
+  raw 3371 49 4
+  raw 3372 112 40
+  raw 3820 81 580
+  raw 3821 48 499
+  raw 6370 100 30
+  raw 8836 5 284
+  raw 8838 15 122
+  raw 8839 48 41
+  raw 8925 53 500
+  train 2 500
+  train 3 5000
+  train 4 50000
+== 171 75-275  WARRIOR
+75-275 stall=nil total=274587
+  mats=168437
+  matsUnpriced=0
+  patterns=19700
+  patternsUnknown=0
+  fees=86450
+  feesUnknown=0
+  step 3230 75-82 n=8 n90=8 each=1427 need=nil green=nil early=nil pp=1207 fee=nil
+  step 2335 82-90 n=8 n90=8 each=2942 need=nil green=nil early=nil pp=1045 fee=nil
+  step 7179 90-120 n=30 n90=30 each=644 need=nil green=nil early=nil pp=nil fee=450
+  step 3173 120-130 n=10 n90=10 each=999 need=nil green=nil early=nil pp=nil fee=1500
+  step 3177 130-150 n=20 n90=20 each=865 need=nil green=nil early=nil pp=nil fee=2000
+  step 6624 150-175 n=25 n90=25 each=680 need=nil green=nil early=nil pp=1800 fee=nil
+  step 3450 175-195 n=20 n90=20 each=784 need=nil green=nil early=nil pp=nil fee=6000
+  step 7259 195-205 n=10 n90=10 each=703 need=nil green=nil early=nil pp=2000 fee=nil
+  step 11448 205-225 n=21 n90=21 each=544 need=nil green=nil early=nil pp=nil fee=9000
+  step 11448 225-230 n=7 n90=7 each=544 need=nil green=nil early=nil pp=nil fee=nil
+  step 1251745 230-235 n=5 n90=5 each=1028 need=nil green=nil early=nil pp=1648 fee=nil
+  step 11465 235-270 n=43 n90=47 each=546 need=nil green=nil early=nil pp=nil fee=12000
+  step 17553 270-275 n=5 n90=5 each=663 need=nil green=nil early=nil pp=12000 fee=nil
+  raw 765 8 35
+  raw 785 10 415
+  raw 2450 8 1550
+  raw 2452 16 1388
+  raw 3355 40 245
+  raw 3357 10 83
+  raw 3358 71 5
+  raw 3371 56 4
+  raw 3372 103 40
+  raw 3820 95 580
+  raw 3821 48 499
+  raw 6370 110 30
+  raw 8836 5 284
+  raw 8838 15 122
+  raw 8839 48 41
+  raw 8925 53 500
+  train 2 500
+  train 3 5000
+  train 4 50000
+  prefer over 1250789 with 3230 extra=7391
+  prefer over 1250795 with 7179 extra=2473
+  prefer over 1250802 with 3177 extra=5284
+  prefer kept 3173 cheaper=nil trip=nil nobetter=nil
+  prefer kept 11448 cheaper=18981 trip=nil nobetter=nil
+  prefer kept 1251745 cheaper=nil trip=nil nobetter=nil
+  prefer kept 11465 cheaper=nil trip=nil nobetter=true
+  prefer kept 17553 cheaper=20801 trip=nil nobetter=nil

@@ -79,6 +79,25 @@ app:Setting({ key = "summongold", type = "number", label = "Warlock summon costs
   keywords = { "summon", "warlock", "travel", "pattern" }, default = ns.DEFAULTS.settings.summonGold,
   get = function() return S().summonGold end, set = function(v) S().summonGold = math.floor(v * 10 + 0.5) / 10 end,
   after = routeChanged })
+-- "Prefer things I can use": per profession (the planner's profession), on for Alchemy until switched off
+app:Setting({ key = "preferuse", type = "bool", label = "Prefer things I can use",
+  desc = "The route picks recipes whose product this character can use (class restrictions, and what a potion or a piece of gear is for: mana potions for a caster, Strength for a Warrior), when that costs little more: up to the share or the gold set below, whichever is more, for that recipe's crafts. What it swapped, and what it kept because the other choice costs too much, show under Route. For the profession picked above; on for Alchemy until you switch it off. Applies to the next route you calculate.",
+  keywords = { "use", "class", "prefer", "potion", "rage", "mana", "warlock", "drink", "wear" },
+  default = true,
+  get = function() local skill = O.selected and O.selected() return skill and ns.plans.preferOn(skill) or false end,
+  set = function(v) local skill = O.selected and O.selected() if skill then ns.plans.setPreferOn(skill, v) end end,
+  after = routeChanged })
+setting("preferany", "preferUseAny", "... things any of my characters can use",
+  "Count what any of your characters can use (their classes), not only this one. A Rage Potion is fine when you have a Warrior to drink it.",
+  { "alts", "class", "prefer", "use" }, routeChanged)
+app:Setting({ key = "prefershare", type = "number", label = "... pay up to this much more (%)", min = 0, max = 100, step = 5,
+  fmt = "%d%%", desc = "Prefer things I can use swaps a recipe when the route without it costs at most this share more than what that recipe's crafts cost, or the gold below, whichever is more.",
+  keywords = { "prefer", "use", "share", "percent", "more" }, default = ns.DEFAULTS.settings.preferShare,
+  get = function() return S().preferShare end, set = function(v) S().preferShare = math.floor(v + 0.5) end, after = routeChanged })
+app:Setting({ key = "prefergold", type = "number", label = "... or up to this much more (gold)", min = 0, max = 20, step = 0.5,
+  fmt = "%.1fg", desc = "Prefer things I can use swaps a recipe when the route without it costs at most this much more, or the share above, whichever is more.",
+  keywords = { "prefer", "use", "gold", "more" }, default = ns.DEFAULTS.settings.preferGold,
+  get = function() return S().preferGold end, set = function(v) S().preferGold = math.floor(v * 10 + 0.5) / 10 end, after = routeChanged })
 setting("noown", "noOwn", "Buy everything for the route",
   "What you already have isn't planned in: every material is on the shopping list, and only your bags count as bought. Tools you have still count.",
   { "own", "bags", "bank", "stock", "buy all", "fresh" }, routeChanged)
@@ -315,6 +334,11 @@ function O.rowDetail(row, skill)
   local green = st.green and "  \194\183  |cff40c040green: nothing orange or yellow here, many crafts per point|r" or ""
   -- crafts the route makes anyway, for later steps: their skill-ups come free
   if st.need then green = green .. "  \194\183  |cff8d94a3you need them for later: made now, while they still give points|r" end
+  -- "Prefer things I can use" kept a product you can't use: say so on its step
+  local route = ns.plans.saved(skill)
+  for _, x in ipairs(route and route.prefer and route.prefer.stayed or {}) do
+    if x.spell == st.spell then green = green .. "  \194\183  |cffffb040you can't use these: sell them|r" end
+  end
   return ("%s%d\226\128\147%d|r  \194\183  %s  \194\183  %s  \194\183  %s%s%s"):format(col, st.from, st.to, crafts, each,
     r and learnText(r, st) or "", tools, green)
 end
@@ -428,16 +452,47 @@ function O.jumpTo(key)
   if sec.scroll.UpdateBar then sec.scroll.UpdateBar() end
 end
 
+-- The tiles' texts: money with coin icons; what has no price is said in words under it and listed on hover, and the
+-- total then reads "at least". Returns { value, note, missing = { names } } for materials, patterns, trainers, total.
 local function tilesText(route)
   local t = route.totals
-  local function amount(v, unknown)
-    if v == 0 and (unknown or 0) == 0 then return "|cff8d94a3none|r" end
-    if unknown and unknown > 0 then return ns.money(v) .. " |cff8d94a3+ " .. unknown .. " ?|r" end
-    return ns.money(v)
+  local mats, pats = {}, {}
+  for _, x in ipairs(route.raw or {}) do
+    if x.price == nil and (x.n or 0) > 0 then mats[#mats + 1] = ((ns.itemInfo(x.id)) or ("item " .. x.id)) .. " x" .. x.n end
   end
-  return amount(t.mats, t.matsUnpriced), amount(t.patterns, t.patternsUnknown), amount(t.fees, t.feesUnknown),
-    amount(t.total, t.matsUnpriced + t.patternsUnknown + t.feesUnknown)
+  local skill = route.skill
+  for _, st in ipairs(route.steps or {}) do
+    local r = skill and ns.plans.recipe(skill, st.spell)
+    if r and not st.known and not st.again and st.patternPrice == nil and r.item and r.item ~= 0 and not r.trained and not r.auto then
+      pats[#pats + 1] = (ns.itemInfo(r.item)) or ("Pattern: " .. r.name)
+    end
+  end
+  local function amount(v, unknown, what, list)
+    local out = { missing = list }
+    if v == 0 and (unknown or 0) == 0 then out.value = "|cff8d94a3none|r" return out end
+    out.value = ns.moneyIcons(v)
+    if unknown and unknown > 0 then
+      out.note = ("%d %s no price yet"):format(unknown, what(unknown))
+      if v == 0 then out.value = "|cff8d94a3?|r" end
+    end
+    return out
+  end
+  local function items(n) return n == 1 and "has" or "have" end
+  local a = amount(t.mats, t.matsUnpriced, items, mats)
+  local b = amount(t.patterns, t.patternsUnknown, items, pats)
+  local c = amount(t.fees, t.feesUnknown, function(n) return n == 1 and "fee has" or "fees have" end, {})
+  local items = t.matsUnpriced + t.patternsUnknown
+  local d = { value = ns.moneyIcons(t.total), missing = {} }
+  for _, n in ipairs(mats) do d.missing[#d.missing + 1] = n end
+  for _, n in ipairs(pats) do d.missing[#d.missing + 1] = n end
+  if items + t.feesUnknown > 0 then
+    d.atLeast = true
+    d.note = items > 0 and ("%d %s no price yet"):format(items, items == 1 and "item has" or "items have")
+      or ("%d %s unknown"):format(t.feesUnknown, t.feesUnknown == 1 and "trainer fee is" or "trainer fees are")
+  end
+  return a, b, c, d
 end
+O.tilesText = tilesText
 
 app:Section("planner", "Skill-up planner", function(stack)
   local T = stack.T
@@ -459,8 +514,8 @@ app:Section("planner", "Skill-up planner", function(stack)
     local skill = O.currentSkill and O.currentSkill()
     if not skill or ns.plans.busy() then return end
     local rt = ns.plans.saved(skill)
-    local job, err = ns.plans.calculateAsync(skill, rt and rt.to, nil)
-    if not job then app:Print(err) end
+    local job, err, why = ns.plans.calculateAsync(skill, rt and rt.to, nil, { gate = true })
+    if not job then app:Print(why == "noprices" and (err .. " Or plan with vendor prices only in the planner.") or err) end
     O.refreshPlanner()
   end, 96)
   cur.recalc:SetPoint("RIGHT", -8, 0)
@@ -484,7 +539,10 @@ app:Section("planner", "Skill-up planner", function(stack)
     if self.recalc.SetUsable then self.recalc:SetUsable(not ns.plans.busy()) end
     local me = ns.me and ns.me()
     self.text:SetText(("Current route: %s %d to %d%s"):format(ns.profName(skill), rt.from, rt.to, me and me.name and (" on " .. me.name) or ""))
-    local line = ("Calculated %s, estimate %s in total."):format(date("%d %b %H:%M", rt.at), ns.money(rt.totals and rt.totals.total))
+    local line = ("Calculated %s, estimate %s in total."):format(date("%d %b %H:%M", rt.at), ns.moneyIcons(rt.totals and rt.totals.total))
+    if rt.unchecked then
+      line = "|cffffb040Not price-checked (vendor prices only): scan the AH, then Recalculate.|r  " .. line
+    end
     local now, _, share = ns.plans.priceCheck(rt)
     if now and math.abs(share) >= ns.plans.DRIFT then
       line = line .. ("  |cffffd100Prices changed: now about %s (%s%d%%). Recalculate for today's route.|r"):format(ns.money(now),
@@ -554,13 +612,76 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "noown")
   app:Widget(stack, "buffer")
   app:Widget(stack, "sellback")
+  app:Widget(stack, "preferuse")
+  app:Widget(stack, "preferany")
+  app:Widget(stack, "prefershare")
+  app:Widget(stack, "prefergold")
+  -- no auction prices to plan with: this block instead of a route that looks priced (Prices.readiness)
+  local gate = CreateFrame("Frame")
+  gate:SetSize(stack.width, 1)
+  gate.bg = U.Round(gate, 6, "BACKGROUND")
+  gate.bg:SetAllPoints(gate)
+  gate.bg:SetVertexColor(0.35, 0.22, 0.05, 0.55)
+  gate.text = UI.Text(gate, T.font, T.text)
+  gate.text:SetPoint("TOPLEFT", 12, -10)
+  gate.text:SetPoint("RIGHT", -12, 0)
+  gate.text:SetJustifyH("LEFT")
+  gate.age = UI.Text(gate, T.fontSmall + 1, T.muted)
+  gate.age:SetPoint("TOPLEFT", gate.text, "BOTTOMLEFT", 0, -4)
+  gate.age:SetPoint("RIGHT", -12, 0)
+  gate.age:SetJustifyH("LEFT")
+  gate.scan = ns.widgets.SmallButton(gate, "How to scan", function()
+    local r = gate.r or {}
+    app:Print(r.auctions and "open the auction house: EverlookDB Auctions scans it by itself (the bar along its bottom, about 30 s to 1 min). Then press Calculate here."
+      or r.auctionator and "open the auction house and press Full Scan in Auctionator (about 1 min). Then press Calculate here."
+      or "install EverlookDB Auctions, open the auction house and let it scan (about 1 min). Then press Calculate here.")
+  end, 100)
+  gate.feed = ns.widgets.SmallButton(gate, "Price feed (App)", function()
+    O.feedLink = O.feedLink or UI.LinkWindow("EverlookCraftFeedLink", T,
+      "The EverlookDB App brings other players' newest scans (the Price Feed). Ctrl+C copies the link.",
+      "https://everlookdb.com/everlookdb-app.html")
+    O.feedLink:Show()
+  end, 124)
+  gate.anyway = ns.widgets.SmallButton(gate, "Plan anyway with vendor prices only", function()
+    local skill = O.selected()
+    local job, err = ns.plans.calculateAsync(skill, O.targetOf(skill), O.fromOf(skill), { vendorOnly = true })
+    if not job then app:Print(err) end
+    O.refreshPlanner()
+  end, 236)
+  function gate:Refresh()
+    local skill = O.selected()
+    local r = skill and ns.prices.readiness(skill, O.fromOf(skill), O.targetOf(skill))
+    self.r = r
+    local on = r ~= nil and not r.ok and not ns.plans.busy()
+    self:SetShown(on)
+    if not on then stack:SetHeightOf(self, 1) return end
+    self.text:SetText(ns.prices.readinessText(r))
+    local parts = { ("Auction prices for %d of the %d materials"):format(r.priced, r.n) }
+    if r.newest then parts[#parts + 1] = ("newest %s old"):format(ns.prices.ageText(r.newest)) end
+    parts[#parts + 1] = r.feed and "price feed: has data" or "price feed: none yet"
+    self.age:SetText(table.concat(parts, "  \194\183  "))
+    local y = 10 + (self.text:GetStringHeight() or 14) + 4 + (self.age:GetStringHeight() or 12) + 10
+    local x = 12
+    for _, b in ipairs({ self.scan, self.feed, self.anyway }) do
+      local show = b ~= self.feed or r.auctions
+      b:SetShown(show)
+      if show then
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", x, -y)
+        x = x + b:GetWidth() + 8
+      end
+    end
+    stack:SetHeightOf(self, math.floor(y + 22 + 12 + 0.5))
+  end
+  stack:Add(gate, 1, 8)
+  O.gate = gate
   local row = UI.ButtonRow(stack, {
     { label = "Calculate", width = 150, style = "accent", onClick = function()
       -- a route is worked out a little per frame (the game never stops); while it runs this button cancels it
       if ns.plans.busy() then ns.plans.cancel() O.refreshPlanner() return end
       local skill = O.selected()
-      local job, err = ns.plans.calculateAsync(skill, O.targetOf(skill), O.fromOf(skill))
-      if not job then app:Print(err) end
+      local job, err, why = ns.plans.calculateAsync(skill, O.targetOf(skill), O.fromOf(skill), { gate = true })
+      if not job and why ~= "noprices" then app:Print(err) end
       O.refreshPlanner()
     end, desc = "Work out the cheapest route with today's prices and keep it for this character. While it works, the button cancels (the route you had stays)." },
     { label = "Open guide", width = 130, onClick = function() if ns.guide then ns.guide.open(O.selected()) end end,
@@ -579,6 +700,10 @@ app:Section("planner", "Skill-up planner", function(stack)
       local saved = ns.plans.current(O.selected(), O.targetOf(O.selected()))
       local busy = ns.plans.busy()
       f.buttons[1]:SetText(busy and "Cancel" or saved and "Recalculate" or "Calculate")
+      -- no prices to plan with: the block above says what to do; Calculate waits
+      local skill = O.selected()
+      local r = skill and ns.prices.readiness(skill, O.fromOf(skill), O.targetOf(skill))
+      f.buttons[1]:SetUsable(busy or not r or r.ok or (ns.plans.saved(skill) and ns.plans.saved(skill).unchecked) or false)
       f.buttons[2]:SetUsable(ns.plans.saved(O.selected()) ~= nil)
       f.buttons[3]:SetUsable(not busy and ns.plans.saved(O.selected()) ~= nil)
       f.buttons[4]:SetUsable(not busy and ns.plans.canUndo(O.selected()))
@@ -615,7 +740,11 @@ app:Section("planner", "Skill-up planner", function(stack)
     if route.to ~= O.targetOf(skill) or route.key ~= ns.plans.keyOf(S()) then
       parts[#parts + 1] = "|cffffd100The target or a switch changed: press Calculate for a new route.|r"
     end
-    if route.estimated then
+    if route.unchecked then
+      parts[#parts + 1] = "|cffffb040Not price-checked: this route was planned with vendor prices only (no auction house prices then). What only the AH sells has no price, and the route may not be the cheapest. Scan the AH and Recalculate.|r"
+    end
+    for _, l in ipairs(ns.plans.preferLines(route)) do parts[#parts + 1] = l.text end
+    if route.estimated and not route.unchecked then
       parts[#parts + 1] = "\226\137\136 Some materials have no price: the route chose by an estimate, and totals count only real prices."
     end
     local ids = {}
@@ -625,7 +754,7 @@ app:Section("planner", "Skill-up planner", function(stack)
       local old = oldest and oldest > 86400 * 2
       parts[#parts + 1] = ("%sAuction prices (%s): %s to %s old.%s|r"):format(old and "|cffffd100" or "|cff8d94a3", src,
         ns.prices.ageText(newest), ns.prices.ageText(oldest), old and " Scan the auction house and recalculate for today's." or "")
-    elseif not src and (ns.prices.auctionsLoaded() or ns.prices.auctionatorLoaded()) then
+    elseif not src and not route.unchecked and (ns.prices.auctionsLoaded() or ns.prices.auctionatorLoaded()) then
       parts[#parts + 1] = "|cffffd100No auction prices for this route yet: scan the auction house, then recalculate.|r"
     end
     return table.concat(parts, " ")
@@ -666,7 +795,9 @@ app:Section("planner", "Skill-up planner", function(stack)
         self.chips[i] = c
       end
       c.key = it.key
-      c:SetText(("%s  %s"):format(it.label, ns.money(it.amount)))
+      -- planned with vendor prices only: what the AH sells has no price yet, never "0c"
+      local amount = (route.unchecked and it.key == "ah") and "|cff8d94a3no prices yet|r" or ns.money(it.amount)
+      c:SetText(("%s  %s"):format(it.label, amount))
       local w = math.max(70, (c.label.GetStringWidth and c.label:GetStringWidth() or 80) + 20)
       c:SetWidth(w)
       c:ClearAllPoints()
@@ -750,10 +881,21 @@ app:Section("planner", "Skill-up planner", function(stack)
     local route = ns.plans.saved(skill)
     if route then
       local a, b, c, d = tilesText(route)
-      box.tiles:Set(1, "TOTAL", d, "Materials, patterns and trainers. Never a guessed price.")
-      box.tiles:Set(2, "MATERIALS", a, "What the materials you don't have yet cost (the AH and vendors). \"?\" counts materials with no price yet.")
-      box.tiles:Set(3, "PATTERNS", b, "Vendor patterns (and auction house patterns, when that switch is on) for recipes you don't know yet.")
-      box.tiles:Set(4, "TRAINERS", c, "Recipe fees and rank training. \"?\" where the fee isn't known.")
+      local function tip(text, x)
+        if not x.missing or #x.missing == 0 then return text end
+        local lines = { text, ("No price yet (%d):"):format(#x.missing) }
+        for i, n in ipairs(x.missing) do
+          if i > 12 then lines[#lines + 1] = ("and %d more"):format(#x.missing - 12) break end
+          lines[#lines + 1] = "  " .. n
+        end
+        return lines
+      end
+      box.tiles:Set(1, d.atLeast and "TOTAL, AT LEAST" or "TOTAL", d.value, tip(d.atLeast
+        and "Materials, patterns and trainers with a price. What has no price yet isn't in it: never a guessed price."
+        or "Materials, patterns and trainers. Never a guessed price.", d), d.note)
+      box.tiles:Set(2, "MATERIALS", a.value, tip("What the materials you don't have yet cost (the AH and vendors).", a), a.note)
+      box.tiles:Set(3, "PATTERNS", b.value, tip("Vendor patterns (and auction house patterns, when that switch is on) for recipes you don't know yet.", b), b.note)
+      box.tiles:Set(4, "TRAINERS", c.value, "Recipe fees and rank training.", c.note)
       -- what comes back for sure (vendor prices, goods that sell every day) chose the route; the rest is a maybe
       -- short: what the crafts bring back for sure is in the total; what the auction house might pay is not
       local backText = route.back and ("Crafts bring back %s in total (counted)"):format(ns.money(route.back)) or nil

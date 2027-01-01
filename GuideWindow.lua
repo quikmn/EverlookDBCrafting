@@ -2038,6 +2038,72 @@ function G.craft(n)
   return how
 end
 
+-- A step whose recipe you don't know yet: what to do to learn it, as the card's main button.
+-- { kind = "use" (the pattern is in your bags: the button uses it) | "mail" | "bank" | "ah" | "vendor" | "trainer" |
+-- "none", text (the button), why (its tooltip), item, npc }
+function G.learnAction(rec)
+  local isPattern = rec.item and rec.item ~= 0 and not rec.trained and not rec.auto
+  if isPattern then
+    local c = G.patternCost(rec)
+    local pn = c.name or "the pattern"
+    if c.bags > 0 then
+      return { kind = "use", item = c.item, text = "Use the pattern", why = ("Uses %s from your bags: you learn %s, then this button crafts."):format(pn, rec.name) }
+    elseif c.mail > 0 then
+      return { kind = "mail", text = "Take the pattern from your mailbox", why = ("%s waits in your mailbox: take it, then use it here."):format(pn) }
+    elseif c.bank > 0 then
+      return { kind = "bank", text = "Take the pattern from your bank", why = ("%s is in your bank: take it, then use it here."):format(pn) }
+    elseif c.pick == "ah" and c.ah then
+      return { kind = "ah", item = c.item, text = ("Buy pattern on the AH (%s)"):format(ns.money(c.ah.price, true)),
+        why = ("%s is on the auction house for %s. At the auction house this button searches for it."):format(pn, ns.money(c.ah.price)) }
+    elseif c.vendor then
+      local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "its vendor"
+      return { kind = "vendor", npc = c.vendor, text = ("Buy pattern: %s%s"):format(who, c.vprice and (" (" .. ns.money(c.vprice, true) .. ")") or ""),
+        why = ("%s sells %s: %s. The button pins it on your map."):format(who, pn, ns.sources.npcPlace(c.vendor) or "?") }
+    end
+    return { kind = "none", text = "Find the pattern first", why = ("No vendor of %s is known and the auction house has none today."):format(pn) }
+  end
+  local npcs = rec.special and { rec.special } or ns.options.learnNpcs({ how = "trainer", r = rec }, rec.skill)
+  local id = npcs and npcs[1] and ns.map.nearest(npcs)
+  local who = id and ns.DATA.npcs[id] and ns.DATA.npcs[id][1]
+  local fee = rec.fee and (" (" .. ns.money(rec.fee, true) .. ")") or ""
+  if who then
+    return { kind = "trainer", npc = id, npcs = npcs, text = ("Learn from %s%s"):format(who, fee),
+      why = ("%s teaches %s: %s. The button pins the trainer on your map."):format(who, rec.name, ns.sources.npcPlace(id) or "?") }
+  end
+  return { kind = "trainer", text = "Learn it from your trainer" .. fee, why = ("A %s trainer teaches %s."):format(ns.profName(rec.skill), rec.name) }
+end
+
+-- the main button's click on a learn action
+function G.learnClick(a)
+  if not a then return end
+  if (a.kind == "trainer" or a.kind == "vendor") and a.npc then
+    local rec = stepRecipe()
+    ns.map.pin(a.npc, { why = a.kind == "trainer" and "Learn" or "Buy", what = rec and rec.name or nil, source = "Skill-up guide" })
+  elseif a.kind == "ah" then
+    local api = rawget(_G, "EverlookDBAuctionsAPI")
+    local name = ns.itemInfo(a.item)
+    if not (api and api.search and name and api.search(name, true)) then ns.print("open the auction house: " .. (name or "the pattern") .. " is there.") end
+  else
+    ns.print(a.why)
+  end
+end
+
+-- the secure button over the main one that uses a pattern from your bags (only a secure button may use an item);
+-- its item is set out of combat only
+function G.useButton(card)
+  if card.use then return card.use end
+  local b = CreateFrame("Button", "EverlookCraftGuideUse", card, "SecureActionButtonTemplate")
+  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:SetAttribute("type", "item")
+  b:SetAllPoints(card.go)
+  b:SetFrameLevel(card.go:GetFrameLevel() + 5)
+  b:SetScript("OnEnter", function() local e = card.go:GetScript("OnEnter"); if e then e(card.go) end end)
+  b:SetScript("OnLeave", function() local e = card.go:GetScript("OnLeave"); if e then e(card.go) end end)
+  b:Hide()
+  card.use = b
+  return b
+end
+
 -- the buttons' labels and states for the current step
 function G.paintCraft()
   local f = G.frame
@@ -2056,9 +2122,22 @@ function G.paintCraft()
       st = { key = "capped", text = ("Capped at %d"):format(G.capNow.max), usable = false, n = 0,
         why = ("No skill-up at %d/%d: %s first."):format(G.capNow.rank, G.capNow.max, ns.cap.howText(G.capNow)) }
     end
+    -- not known yet: the way to learn it is the button (it turns into Craft once it is learned)
+    G.learnNow = nil
+    if st.key == "unknown" then
+      local a = G.learnAction(rec)
+      G.learnNow = a
+      st = { key = "unknown", n = 0, usable = false, text = a.text, why = a.why, learn = a }
+    end
     G.craftState, G.craftWant = st, n
     card.go:SetText(st.text)
-    setBlocked(card.go, not st.usable)
+    setBlocked(card.go, not st.usable and not st.learn)
+    local wantUse = st.learn and st.learn.kind == "use"
+    if (wantUse or card.use) and not (InCombatLockdown and InCombatLockdown()) then
+      local u = G.useButton(card)
+      if wantUse then u:SetAttribute("item", "item:" .. st.learn.item) end
+      u:SetShown(wantUse and true or false)
+    end
     -- Craft 1 beside Craft n, when n is more than one and crafting can start
     local one = st.n > 1 and (st.usable or st.key == "combat" or st.key == "casting")
     card.one:SetShown(one)
@@ -3277,6 +3356,7 @@ local function makeFrame()
   -- A button that can't act now stays hoverable, dimmed, and its tooltip says why
   f.card.go = UI.Button(f.card, "Craft", function(self)
     if G.curPacked == false then G.sendButton = self; G.send() return end
+    if G.craftState and G.craftState.learn then G.learnClick(G.craftState.learn) return end
     if self.blocked then return end
     G.craft(G.craftWant or 1)
   end, 90, "accent")
@@ -3287,7 +3367,7 @@ local function makeFrame()
   f.card.go:SetScript("OnEnter", function(self)
     local rec = stepRecipe()
     local st = G.craftState
-    if G.curPacked ~= false and st and st.key == "unknown" and rec and rec.item and rec.item ~= 0 and not rec.trained then
+    if G.curPacked ~= false and st and st.key == "unknown" and rec and rec.item and rec.item ~= 0 and not rec.trained and not rec.auto then
       G.patternTooltip(self, G.patternCost(rec))
       return
     end
@@ -3578,6 +3658,8 @@ function G.render()
     planned = age < 3600 and ("  \194\183  |cff6fd16fnew route at %s|r"):format(date("%H:%M", rt.at))
       or ("  \194\183  planned %s"):format((date("%d %b", rt.at):gsub("^0", "")))
   end
+  -- planned with vendor prices only: said until it is planned again with auction prices
+  if rt.unchecked then planned = planned .. "  \194\183  |cffffb040not price-checked: scan the AH, then Recalculate|r" end
   f.sub:SetText(("%s %d  \194\183  %s%s"):format(skillNow and ("Skill " .. skillNow .. " /") or "Not learned yet, route to", rt.to,
     ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!"), planned))
   f.bar:Set(skillNow or rt.from, 0, rt.to)

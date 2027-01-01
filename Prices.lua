@@ -117,6 +117,66 @@ function Pr.ageText(sec)
   return math.floor(sec / 86400) .. " days"
 end
 
+-- Are there auction prices to plan with? Looked at over the materials a profession's recipes from..to use that no
+-- vendor sells and no recipe of it makes: { ok, why = "none" | "old" | "few", n, priced, newest, oldest (ages in
+-- seconds), src, auctions, auctionator (the addons), feed (the EverlookDB App's price feed has data) }.
+-- Old: the newest of those prices is more than Pr.FRESH old (the planner says "old" past the same 2 days); few: less
+-- than Pr.COVER of them have a price. Kept 5 s (the planner page asks on every refresh).
+Pr.FRESH = 2 * 86400
+Pr.COVER = 0.6
+local readyMemo = {}
+function Pr.readiness(skill, from, to)
+  local key = ("%s:%s:%s"):format(tostring(skill), tostring(from), tostring(to))
+  local now = GetTime and GetTime() or os.time()
+  local m = readyMemo[key]
+  if m and now - m.at < 5 then return m.r end
+  local ids, seen, makes = {}, {}, {}
+  local recipes = ns.recipes(skill) or {}
+  for _, r in ipairs(recipes) do if r.creates and r.creates ~= 0 then makes[r.creates] = true end end
+  for _, r in ipairs(recipes) do
+    if (r.skip == nil or r.skip == "") and (r.learn or 1) < (to or 300) and (r.gray or 0) > (from or 1) then
+      for _, mt in ipairs(ns.matsOf(r)) do
+        local id = mt[1]
+        if not seen[id] then
+          seen[id] = true
+          if not makes[id] and not Pr.vendor(id) then ids[#ids + 1] = id end
+        end
+      end
+    end
+  end
+  local priced = 0
+  for _, id in ipairs(ids) do if Pr.ah(id) then priced = priced + 1 end end
+  local newest, oldest, src = Pr.ages(ids)
+  local shared = rawget(_G, "EverlookDBAuctionsShared")
+  local r = { n = #ids, priced = priced, newest = newest, oldest = oldest, src = src, auctions = Pr.auctionsLoaded(),
+    auctionator = Pr.auctionatorLoaded() and true or false,
+    feed = type(shared) == "table" and (tonumber(shared.written) or 0) > 0 }
+  if #ids == 0 then r.ok = true
+  elseif priced == 0 then r.why = "none"
+  elseif newest and newest > Pr.FRESH then r.why = "old"
+  elseif priced < #ids * Pr.COVER then r.why = "few"
+  else r.ok = true end
+  readyMemo[key] = { at = now, r = r }
+  return r
+end
+function Pr.forgetReadiness() readyMemo = {} end
+
+-- The one block the planner shows when it has no prices to plan with: what is missing, and what to do (plain words)
+function Pr.readinessText(r)
+  if not r or r.ok then return nil end
+  local how = r.auctions and "open the auction house and EverlookDB Auctions scans it by itself, about 1 min"
+    or r.auctionator and "open the auction house and press Full Scan in Auctionator, about 1 min"
+    or "install EverlookDB Auctions, open the auction house and let it scan, about 1 min"
+  if r.why == "none" then
+    return ("No auction house prices yet: scan the AH first (%s), or use the shared price feed."):format(how)
+  elseif r.why == "old" then
+    return ("Auction house prices are %s old: scan the AH again (%s), or update the shared price feed."):format(
+      Pr.ageText(r.newest), how)
+  end
+  return ("Auction house prices for only %d of the %d materials this route may buy: scan the AH (%s), or use the shared price feed."):format(
+    r.priced, r.n, how)
+end
+
 -- what a recipe's pattern costs at a vendor (from the data; nil: no gold vendor or unknown)
 function Pr.pattern(r)
   local ri = ns.DATA and ns.DATA.recipeItems[r.item]

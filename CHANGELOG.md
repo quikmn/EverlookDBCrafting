@@ -1,5 +1,14 @@
 # EverlookDB Crafting
 
+## v0.29.0 (2027-01-01)
+
+- Prefer things I can use: the planner picks recipes whose product your character can use, when that costs little more. It reads the item's class restriction and what it is for: mana potions for a caster, Strength for a Warrior, armour type and stats for gear. A Warlock's Alchemy route leaves out Rage Potion and Great Rage Potion (Warrior, Druid only). The default limit is 20% or 1g more for that recipe's crafts, whichever is more. On for Alchemy by default and available for every profession. It can count all your characters' classes, not only this one. Under Route it says what it did: "Picked Swiftness Potion over Rage Potion: you can drink it (+88s)". When it keeps a recipe, it says why: "Kept Rage Potion: cheaper by 1g 6s; you can't use Rage Potion (Classes: Warrior, Druid): sell it."
+- No auction house prices: Calculate waits. A block says what is missing and how old it is, with How to scan, Price feed (App) and Plan anyway with vendor prices only. It also shows when prices are older than 2 days or cover fewer than 60% of the materials. A route planned with vendor prices only says "Not price-checked" in the planner and the guide until you plan it again with prices.
+- Planner totals use coin icons. When something has no price, the tile reads "TOTAL, AT LEAST" and says "9 items have no price yet" under the amount. Hovering the tile lists those items. The AH chip says "no prices yet" on a vendor-only route. A bare "+ 15 ?" no longer shows.
+- The step card on a recipe you don't know yet shows how to learn it, not a dimmed Craft button. It can be Use the pattern (in your bags: the button uses it), Take the pattern from your mailbox or bank, Buy pattern on the AH (at the auction house it searches for it), Buy pattern from the vendor (pins it on the map) or Learn from the trainer (pins the trainer). Once you learn the recipe, the button crafts.
+- Cards: the map-pin card has an x and a Dismiss button, and it stays 4 s instead of 8. Skill-up cards and the card that says an alt's plan needs things have an x too. The mouse on a card keeps it up.
+- Data: who can use what each recipe makes, from the client tables.
+
 ## v0.28.11 (2027-01-01)
 
 - The AH list and the guide's Prep now count the same. An alt's items that aren't worth fetching (Fetch from alts only when it saves at least ...) are bought instead, and the list sent from the planner now buys them too. Before, the planner's list took them off (9 Mageroyal on another account: the list said 35, the guide 44).

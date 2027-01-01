@@ -337,10 +337,13 @@ local function makeCard()
   local f = CreateFrame("Frame", nil, UIParent)
   f:SetSize(W, H)
   f:SetFrameStrata("FULLSCREEN_DIALOG")
-  f:EnableMouse(false)
+  -- the mouse on it keeps it up (like every card of ours); the x in its corner closes it
+  f:EnableMouse(true)
   local T = UI.MakeTheme(GOLD)
   f.eluiTheme = T
   UI.WindowChrome(f, T)
+  f.close = UI.IconButton(f, "close", nil, function() K.drop(f) end, 16)
+  f.close:SetPoint("TOPRIGHT", -4, -4)
   f.icon = f:CreateTexture(nil, "ARTWORK")
   f.icon:SetSize(ICON, ICON)
   f.icon:SetPoint("LEFT", 8, 0)
@@ -350,7 +353,7 @@ local function makeCard()
   f.iconBorder:SetPoint("BOTTOMRIGHT", f.icon, 1, -1)
   f.iconBorder:SetColorTexture(0.75, 0.62, 0.15, 0.9)
   f.count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.count:SetPoint("TOPRIGHT", -10, -8)
+  f.count:SetPoint("TOPRIGHT", -24, -8)
   f.count:SetTextColor(0.62, 0.66, 0.72)
   f.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   f.name:SetJustifyH("LEFT")
@@ -410,6 +413,8 @@ local function makeCard()
       end
     end
     if self.anim then K.animate(self, a) end
+    -- the mouse on it: it stays (and comes back from a fade)
+    if a > SHOW_FOR - 0.5 and self:IsMouseOver() then self.age = SHOW_FOR - 0.5; a = self.age end
     self:SetAlpha(a < 0.2 and a / 0.2 or (a > SHOW_FOR and math.max(0, 1 - (a - SHOW_FOR) / FADE) or 1))
     if a > SHOW_FOR + FADE then K.drop(self) end
   end)

@@ -405,7 +405,7 @@ local function learnable(r, o)
     -- o.travel(r): what the way to its vendor is worth (a far stop), copper to choose by; never in a total
     -- a recipe only a lone trainer teaches (SpellTrainers.lua) counts its trip too
     local way = (pattern or r.special) and o.travel and o.oneTime ~= false and o.travel(r) or 0
-    return t, (pattern and o.patternPrice and o.patternPrice(r) or 0) + (r.fee or 0) + way, pattern and o.patternPrice and o.patternPrice(r) == nil
+    return t, (pattern and o.patternPrice and o.patternPrice(r) or 0) + (r.fee or 0) + way, pattern and o.patternPrice and o.patternPrice(r) == nil, way
   end
   if t == 3 and o.ahPatterns and r.item and r.item ~= 0 and o.ahPatternPrice then
     local pr = o.ahPatternPrice(r)
@@ -420,12 +420,12 @@ P.learnable = learnable
 -- The pool of a plan (what you can learn), what each material costs and each recipe per craft: the same for every
 -- route tried with the same choices (only `excluded` differs between them), so worked out once per key.
 local function prepare(recipes, o, base)
-  local pool, tierOf, once, onceUnknown = {}, {}, {}, {}
+  local pool, tierOf, once, onceUnknown, wayOf = {}, {}, {}, {}, {}
   for _, r in ipairs(recipes) do
-    local t, cost, unknown = learnable(r, o)
+    local t, cost, unknown, way = learnable(r, o)
     if t then
       pool[#pool + 1] = r
-      tierOf[r], once[r], onceUnknown[r] = t, cost or 0, unknown
+      tierOf[r], once[r], onceUnknown[r], wayOf[r] = t, cost or 0, unknown, way or 0
     end
   end
   local matsOf = o.matsOf or function(r) return r.mats end
@@ -455,7 +455,7 @@ local function prepare(recipes, o, base)
   local backOf = {}
   if o.back then for _, r in ipairs(pool) do backOf[r] = o.back(r) end end
   return { pool = pool, once = once, onceUnknown = onceUnknown, matsOf = matsOf, cost = cost, rcost = rcost, est = est,
-    net = net, costOf = costOf, backOf = backOf }
+    net = net, costOf = costOf, backOf = backOf, wayOf = wayOf }
 end
 
 local function route(recipes, o, excluded, base, prep, lo, hi)
@@ -467,7 +467,9 @@ local function route(recipes, o, excluded, base, prep, lo, hi)
     if not excluded[r] and (r.skip == nil or r.skip == "") and costOf(r) < INF then usable[#usable + 1] = r end
   end
   local steps, stall, points, need = P.guideWithNeeds(usable, costOf, o.from, o.to, o.worth, cost, matsOf, o.owned, lo, hi)
-  local total, gross, seen = 0, 0, {}
+  -- way: what the trips to one-time teachers and vendors are worth in the total (never money you pay)
+  local total, gross, seen, way = 0, 0, {}, 0
+  local wayOf = prep.wayOf
   for _, st in ipairs(steps) do
     st.each, st.est = rcost[st.r], est[st.r]
     local paid = st.n - st.owed
@@ -478,13 +480,15 @@ local function route(recipes, o, excluded, base, prep, lo, hi)
       seen[st.r] = true
       st.once, st.onceUnknown = once[st.r], onceUnknown[st.r]
       total = total + (once[st.r] or 0)
+      way = way + (wayOf[st.r] or 0)
     end
   end
   -- a recipe made only for a material (no step of its own) is learned all the same
   for _, r in ipairs(pool) do
-    if need[r] and not seen[r] then total = total + (once[r] or 0) end
+    if need[r] and not seen[r] then total, way = total + (once[r] or 0), way + (wayOf[r] or 0) end
   end
-  return { steps = steps, stall = stall, total = total, gross = gross, cost = cost, once = once, pool = pool, points = points }
+  return { steps = steps, stall = stall, total = total, gross = gross, cost = cost, once = once, pool = pool, points = points,
+    way = way }
 end
 
 -- The shopping list of a route, the site's shopping(): each step's materials, expanded into what they are made of
@@ -598,6 +602,73 @@ function P.toolSteps(steps, recipes, o, cost)
   return out
 end
 
+-- "Prefer things I can use": a step whose product the player can't use (o.noUse(r) says why: Rage Potion for a Warlock)
+-- gives way to the route without it when that costs at most P.PREFER_SHARE more than what the route pays for that
+-- recipe (its crafts and its one-time cost), or P.PREFER_GOLD, whichever is more (o.prefer = { share, gold } sets
+-- them). Never at the price of reaching less far or of more yellow or green points. What it did is kept for the
+-- route's notes: res.prefer = { kept = { { over = recipe, with = recipe, extra = copper, why } },
+-- stayed = { { r = recipe, cheaper = copper or nil (nothing else reaches as far), why } } }.
+P.PREFER_SHARE = 0.2
+P.PREFER_GOLD = 10000
+function P.preferUse(res, excluded, banned, routeOf, prep, o, reach)
+  local share = o.prefer and o.prefer.share or P.PREFER_SHARE
+  local gold = o.prefer and o.prefer.gold or P.PREFER_GOLD
+  local kept, stayed, tried = {}, {}, {}
+  local function spend(rt, r)
+    local c, any = 0, false
+    for _, st in ipairs(rt.steps) do
+      if st.r == r then c, any = c + (st.n - st.owed) * (prep.net[r] or 0), true end
+    end
+    return any and c + (prep.once[r] or 0) or 0
+  end
+  for _ = 1, 8 do
+    local cand, why
+    for _, st in ipairs(res.steps) do
+      if not tried[st.r] then
+        local w = o.noUse(st.r)
+        if w then cand, why = st, w break end
+      end
+    end
+    if not cand then break end
+    local r = cand.r
+    tried[r] = true
+    excluded[r] = true
+    local alt = routeOf(excluded)
+    local allow = math.max(share * spend(res, r), gold)
+    local extra = alt.total - res.total
+    local asReliable = alt.points.green <= res.points.green
+      and alt.points.green + alt.points.yellow <= res.points.green + res.points.yellow
+    local reaches = reach(alt) >= reach(res)
+    -- in gold you pay (the total also values the trips to far vendors)
+    local money = (alt.total - alt.way) - (res.total - res.way)
+    local with
+    for _, st in ipairs(alt.steps) do
+      if st.from <= cand.from and st.to >= cand.from then with = st.r break end
+    end
+    -- what takes its place must be something you can use, or the swap buys nothing
+    local better = with and not o.noUse(with)
+    if reaches and asReliable and extra <= allow and better then
+      kept[#kept + 1] = { over = r, with = with, extra = math.max(0, money), why = why,
+        trip = alt.way - res.way >= 100 and alt.way - res.way or nil }
+      res = alt
+    else
+      if not banned[r] then excluded[r] = nil end
+      -- trip: the other choice needs a long trip (what made it dearer is mostly the trip, not the gold)
+      -- noBetter: what would take its place is no use to you either
+      stayed[#stayed + 1] = { r = r, cheaper = reaches and asReliable and better and money or nil, why = why,
+        trip = reaches and asReliable and better and (alt.way - res.way) > math.max(allow, money) or nil,
+        noBetter = reaches and asReliable and not better or nil }
+    end
+  end
+  if #kept == 0 and #stayed == 0 then return res end
+  local inRoute = {}
+  for _, st in ipairs(res.steps) do inRoute[st.r] = true end
+  local k, s = {}, {}
+  for _, x in ipairs(kept) do if not inRoute[x.over] then k[#k + 1] = x end end
+  for _, x in ipairs(stayed) do if inRoute[x.r] then s[#s + 1] = x end end
+  return setmetatable({ prefer = { kept = k, stayed = s } }, { __index = res })
+end
+
 --[[ The plan.
 o = {
   from, to             skill now and the target (to <= 300)
@@ -676,7 +747,7 @@ local function planOnce(recipes, o, memo, lo, hi)
     local function routeOf(excluded, a, b)
       local key = pkey .. "|" .. excludedKey(excluded)
       local res = memo.routes[key]
-      if res then mark(b) return res end
+      if res then if b then mark(b) end return res end
       res = route(recipes, o, excluded, base, prep, a, b)
       memo.routes[key] = res
       return res
@@ -720,6 +791,7 @@ local function planOnce(recipes, o, memo, lo, hi)
       if not improved then break end
       at = roundEnd
     end
+    if o.noUse then res = P.preferUse(res, excluded, banned, routeOf, prep, o, reach) end
     mark(hi)
     return res
   end
@@ -804,7 +876,7 @@ local function planOnce(recipes, o, memo, lo, hi)
   end
   t.total = t.mats + t.patterns + t.fees
   return { steps = res.steps, stall = res.stall, trainings = trainings, tools = tools, shop = { raw = raw, crafted = crafted },
-    totals = t, estimated = estimated, from = o.from, to = o.to }
+    totals = t, estimated = estimated, from = o.from, to = o.to, prefer = res.prefer }
 end
 
 -- "Patterns from the auction house" is one more choice: it must never show a bigger total. With it on, the plan is

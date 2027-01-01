@@ -50,7 +50,7 @@ local function loadToc()
   end
 end
 
--- { profession, from, to, settings, owned, faction }
+-- { profession, from, to, settings, owned, faction, class (default Priest) }
 local CASES = {
   { 197, 168, 225 }, { 197, 168, 230 }, { 197, 1, 300 }, { 197, 105, 230 }, { 197, 120, 200 },
   { 197, 1, 75, { ahPatterns = false, timeGold = 0 } },
@@ -58,6 +58,7 @@ local CASES = {
   { 197, 100, 250, nil, nil, "Horde" },
   { 164, 1, 300 }, { 165, 50, 250 }, { 171, 1, 300, { timeGold = 0 } }, { 202, 1, 300 }, { 333, 1, 300 },
   { 185, 1, 300 }, { 129, 1, 300 },
+  { 171, 75, 275, { timeGold = 0 }, nil, nil, "WARLOCK" }, { 171, 75, 275, { timeGold = 0 }, nil, nil, "WARRIOR" },
 }
 
 local function f(x) if type(x) == "number" then return ("%.10g"):format(x) end return tostring(x) end
@@ -74,6 +75,9 @@ local function sig(rt)
   for _, x in ipairs(rt.crafted) do add(("  made %d %d %d %d"):format(x.id, x.n, x.crafts, x.spell)) end
   for _, t in ipairs(rt.tools) do add(("  tool %s %s %s"):format(t.key, f(t.kind), f(t.item))) end
   for _, t in ipairs(rt.trainings) do add(("  train %d %s"):format(t.step, f(t.fee))) end
+  local pf = rt.prefer or {}
+  for _, x in ipairs(pf.kept or {}) do add(("  prefer over %d with %s extra=%s"):format(x.over, f(x.with), f(x.extra))) end
+  for _, x in ipairs(pf.stayed or {}) do add(("  prefer kept %d cheaper=%s trip=%s nobetter=%s"):format(x.spell, f(x.cheaper), f(x.trip), f(x.noBetter))) end
   return table.concat(out, "\n")
 end
 
@@ -83,10 +87,11 @@ local function setCase(c)
   local s = ns.settings()
   for k, v in pairs(baseSettings) do s[k] = v end
   for k, v in pairs(c[4] or {}) do s[k] = v end
+  MOCK.units.player.class = c[7] or "PRIEST"
   local owned = c[5] or {}
   ns.stock.owned = function() local o = {} for k, v in pairs(owned) do o[k] = v end return o end
 end
-local function caseName(c) return ("%d %d-%d %s"):format(c[1], c[2], c[3], c[6] or "") end
+local function caseName(c) return ("%d %d-%d %s"):format(c[1], c[2], c[3], c[6] or "") .. (c[7] and (" " .. c[7]) or "") end
 
 step("loads, with an auction house that prices everything", function()
   loadToc()
@@ -99,6 +104,74 @@ step("loads, with an auction house that prices everything", function()
   local s = ns.settings()
   baseSettings = { useAuctions = true, ahPatterns = true, timeGold = 1, buffer = false, cheapFetch = false }
   check(s and ns.plans.calculate, "no planner")
+end)
+
+-- "Prefer things I can use": a Warlock's Alchemy route leaves out Rage Potion and Great Rage Potion (Classes: Warrior,
+-- Druid) when the route without them costs little more, says what it picked instead and what that cost, and keeps them
+-- with a note when they are much cheaper
+step("prefer things I can use: a Warlock's Alchemy 75-275 avoids Rage Potion within the allowance", function()
+  setCase({ 171, 75, 275 })
+  local s = ns.settings()
+  local was = MOCK.units.player.class
+  local api = EverlookDBAuctionsAPI
+  local base = api.price
+  local function spells(rt) local t = {} for _, st in ipairs(rt.steps) do t[st.spell] = true end return t end
+  local function claws(pr) api.price = function(id) if id == 5635 or id == 5637 then return pr, 1, 40 end return base(id) end end
+  local ok, err = pcall(function()
+    -- who can use what: the facts from the data, and the wants
+    eq(ns.use.check(5631, "WARLOCK"), false, "Rage Potion for a Warlock")
+    eq(select(2, ns.use.check(5631, "WARLOCK")), "Classes: Warrior, Druid", "why")
+    eq(ns.use.check(5631, "WARRIOR"), true, "Rage Potion for a Warrior")
+    eq(select(2, ns.use.check(3391, "WARLOCK")), "for Strength", "Elixir of Ogre's Strength for a Warlock")
+    eq(ns.use.check(3385, "WARLOCK"), true, "Lesser Mana Potion for a Warlock")
+    eq(ns.use.check(3385, "WARRIOR"), false, "Lesser Mana Potion for a Warrior")
+    eq(ns.use.check(858, "WARRIOR"), true, "Lesser Healing Potion for anyone")
+    eq(select(2, ns.use.check(7048, "WARRIOR")), "cloth armour", "Azure Silk Hood for a Warrior")
+    eq(ns.use.check(7048, "MAGE"), true, "Azure Silk Hood for a Mage")
+    MOCK.units.player.class = "WARLOCK"
+    -- claws dear enough: the route without the rage potions costs little more, so it is the one
+    claws(400)
+    s.preferUse = { [171] = false }
+    local off = assert(ns.plans.calculate(171, 275, 75))
+    check(off.prefer == nil, "off: no notes")
+    s.preferUse = { [171] = true }
+    local on = assert(ns.plans.calculate(171, 275, 75))
+    local a, b = spells(off), spells(on)
+    check(a[6617] and a[6618], "off: the cheapest route has both rage potions")
+    check(not b[6617] and not b[6618], "on: neither rage potion")
+    eq(#on.prefer.kept, 2, "two swaps")
+    for _, x in ipairs(on.prefer.kept) do check(x.extra >= 0, "extra >= 0") end
+    check(on.totals.total - off.totals.total <= 2 * 10000 + 2 * 0.2 * off.totals.total, "within the allowance")
+    local lines = ns.plans.preferLines(on)
+    check(lines[1].text:find("^Picked Swiftness Potion over Rage Potion: you can drink it %(%+"), "line: " .. lines[1].text)
+    check(lines[2].text:find("over Great Rage Potion: you can drink it"), "line: " .. lines[2].text)
+    -- claws nearly free: the rage potions are much cheaper, so they stay, with why and "sell it"
+    claws(1)
+    local cheap = assert(ns.plans.calculate(171, 275, 75))
+    check(spells(cheap)[6617], "cheap: Rage Potion stays")
+    local l = ns.plans.preferLines(cheap)
+    check(l[1] and l[1].text:find("^Kept Rage Potion: cheaper by .*you can't use Rage Potion %(Classes: Warrior, Druid%): sell it%.$"),
+      "kept line: " .. tostring(l[1] and l[1].text))
+    -- a Warrior drinks them: nothing to swap
+    MOCK.units.player.class = "WARRIOR"
+    claws(400)
+    local war = assert(ns.plans.calculate(171, 275, 75))
+    check(spells(war)[6617], "a Warrior keeps Rage Potion")
+    for _, x in ipairs(war.prefer and war.prefer.kept or {}) do check(x.over ~= 6617 and x.over ~= 6618, "a Warrior: no rage swap") end
+    for _, x in ipairs(war.prefer and war.prefer.stayed or {}) do check(x.spell ~= 6617 and x.spell ~= 6618, "a Warrior: no rage note") end
+    -- with "any of my characters", a Warrior alt counts for the Warlock
+    MOCK.units.player.class = "WARLOCK"
+    ns.me()
+    EverlookCraftDB.chars["Player-1-Alt"] = { name = "Alt", class = "WARRIOR", profs = {}, bags = {}, bank = {} }
+    s.preferUseAny = true
+    local any = assert(ns.plans.calculate(171, 275, 75))
+    check(spells(any)[6617], "any of my characters: the Warrior alt drinks it")
+    EverlookCraftDB.chars["Player-1-Alt"] = nil
+  end)
+  api.price = base
+  MOCK.units.player.class = was
+  s.preferUse, s.preferUseAny = nil, false
+  if not ok then error(err, 0) end
 end)
 
 local got = {}
@@ -324,6 +397,66 @@ step("route history: the last 10, newest first; Use again makes one current, Und
   now, est, share = Pl.priceCheck(cur)
   EverlookDBAuctionsAPI.price = price
   check(now > est and share > 0, ("dearer: %s -> %s"):format(tostring(est), tostring(now)))
+end)
+
+-- No auction prices: the planner's Calculate doesn't plan (it says what to do); "Plan anyway with vendor prices only"
+-- gives a route marked not price-checked, whose AH-only materials have no price; old or too few prices count as none.
+-- Money on the tiles: coins, never decimal gold, and what has no price is said in words
+step("no auction prices: Calculate waits with what to do; vendor prices only is marked and unpriced; tiles say it in words", function()
+  setCase({ 171, 1, 275 })
+  local Pl, Pr = ns.plans, ns.prices
+  local api = EverlookDBAuctionsAPI
+  local ok, err = pcall(function()
+    EverlookDBAuctionsAPI = { version = 6, price = function() return nil end }
+    Pr.forgetReadiness()
+    local r = Pr.readiness(171, 1, 275)
+    check(not r.ok and r.why == "none" and r.n > 5 and r.priced == 0, "no prices: " .. tostring(r.why))
+    check(Pr.readinessText(r):find("^No auction house prices yet: scan the AH first"), Pr.readinessText(r))
+    local job, msg, why = Pl.calculateAsync(171, 275, 1, { gate = true })
+    check(job == nil and why == "noprices" and msg:find("shared price feed"), "gated: " .. tostring(msg))
+    job = assert(Pl.calculateAsync(171, 275, 1, { vendorOnly = true }))
+    while Pl.job == job do Pl.step(1e9) end
+    local rt = Pl.saved(171)
+    check(rt.unchecked, "marked not price-checked")
+    check(rt.totals.matsUnpriced > 0, "AH-only materials have no price")
+    for _, x in ipairs(rt.raw) do
+      if x.price then check(Pr.vendor(x.id) == x.price, "only vendor prices: " .. x.id) end
+    end
+    local a, _, _, d = ns.options.tilesText(rt)
+    check(d.atLeast and d.note:find("^%d+ items? ha[sv]e? no price yet$"), "total note: " .. tostring(d.note))
+    check(d.value:find("UI%-GoldIcon") or d.value:find("UI%-SilverIcon") or d.value:find("UI%-CopperIcon"), "coins: " .. d.value)
+    check(not d.value:find("%d%.%d+g") and not d.value:find("%+ %d+ %?"), "no decimal gold, no bare ?: " .. d.value)
+    eq(#d.missing, rt.totals.matsUnpriced + rt.totals.patternsUnknown, "every item without a price is listed")
+    check(a.note and a.note:find("no price yet"), "materials note")
+    -- a replan of a vendor-only route (Recalculate, Start over) with still no prices: vendor prices only again
+    job = assert(Pl.calculateAsync(171, 275, 1, { gate = true }))
+    while Pl.job == job do Pl.step(1e9) end
+    check(Pl.saved(171).unchecked, "still not price-checked")
+    -- old prices: as good as none
+    EverlookDBAuctionsAPI = { version = 6, price = function(id) local p = api.price(id) return p, 5 * 86400, 40 end }
+    Pr.forgetReadiness()
+    r = Pr.readiness(171, 1, 275)
+    check(not r.ok and r.why == "old" and Pr.readinessText(r):find("^Auction house prices are 5 days old"), "old: " .. tostring(r.why))
+    -- too few: a third of them
+    EverlookDBAuctionsAPI = { version = 6, price = function(id) if id % 3 == 0 then return api.price(id) end end }
+    Pr.forgetReadiness()
+    r = Pr.readiness(171, 1, 275)
+    check(not r.ok and r.why == "few", "few: " .. tostring(r.why) .. " " .. r.priced .. "/" .. r.n)
+    -- prices again: a plan with them is price-checked
+    EverlookDBAuctionsAPI = api
+    Pr.forgetReadiness()
+    check(Pr.readiness(171, 1, 275).ok, "priced")
+    job = assert(Pl.calculateAsync(171, 275, 1, { gate = true }))
+    while Pl.job == job do Pl.step(1e9) end
+    check(not Pl.saved(171).unchecked, "price-checked again")
+    -- money with coins
+    eq(ns.moneyIcons(127800), "12" .. ns.COIN.g .. " 78" .. ns.COIN.s, "12g 78s")
+    eq(ns.moneyIcons(5), "5" .. ns.COIN.c, "5c")
+    eq(ns.moneyIcons(0), "0" .. ns.COIN.c, "0c")
+  end)
+  EverlookDBAuctionsAPI = api
+  Pr.forgetReadiness()
+  if not ok then error(err, 0) end
 end)
 
 print(("%d passed, %d failed"):format(passes, #failures))
