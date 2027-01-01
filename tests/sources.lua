@@ -58,6 +58,7 @@ step("loads", function()
   loadToc()
   MOCK.Fire("ADDON_LOADED", ADDON)
   MOCK.Fire("PLAYER_LOGIN")
+  ns.settings().vendorStops = true -- these check the vendor route; the one-trip picks are checked below
   ns.print = function(s) said[#said + 1] = s end
   EverlookDBAuctionsAPI = { version = 2, price = function(id)
     local it = ns.DATA.items[id]
@@ -616,6 +617,38 @@ step("Odd Child: lone trainers from the data teach the Discolored potions; route
   EverlookCraftGuide:Hide()
   MOCK.skills = { { "Professions", true }, { "Tailoring", false, 140, 150 } }
   ns.scan.updateSkills()
+end)
+
+-- A place the player must go is named (NPC, city or zone, coordinates) or said to be unknown: no UI string of the
+-- addon says "at its vendor", "in your city", "your trainer" and the like, which send a player nowhere.
+step("no vague places in the UI text: every place named, or said unknown", function()
+  local BAD = { "at its vendor", "in your city", "its trainer", "your trainer", "nearby", "at a vendor", "at the vendor:", "its teacher" }
+  local EXACT = { ["a vendor"] = true, ["its vendor"] = true } -- a fallback name standing in for a place
+  local files = {}
+  for line in io.lines(ROOT .. "/EverlookDBCrafting.toc") do
+    local f = line:match("^([%w_]+%.lua)%s*$")
+    if f and f ~= "Data.lua" then files[#files + 1] = f end
+  end
+  local hits = {}
+  for _, f in ipairs(files) do
+    local n = 0
+    for line in io.lines(ROOT .. "/" .. f) do
+      n = n + 1
+      local code = line:gsub("%-%-.*$", "")
+      for str in code:gmatch('"([^"]*)"') do
+        local low = str:lower()
+        for _, b in ipairs(BAD) do
+          local i = low:find(b, 1, true)
+          while i do
+            if i == 1 or not low:sub(i - 1, i - 1):match("%a") then hits[#hits + 1] = ("%s:%d: %s"):format(f, n, str) break end
+            i = low:find(b, i + 1, true)
+          end
+        end
+        if EXACT[low] then hits[#hits + 1] = ("%s:%d: %s"):format(f, n, str) end
+      end
+    end
+  end
+  check(#hits == 0, "vague places:\n  " .. table.concat(hits, "\n  "))
 end)
 
 print(("%d passed, %d failed"):format(passes, #failures))

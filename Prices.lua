@@ -76,9 +76,12 @@ function Pr.worth(id)
 end
 
 -- what you pay for one: price, how ("vendor" | "ah"), source, age of an auction price in seconds; or nil
+-- One AH trip (settings.vendorStops off, the default): an item the AH has is bought there, at the AH price, even when
+-- a vendor sells it for less; only what the AH has none of comes from a vendor.
 function Pr.unit(id)
   local v = Pr.vendor(id)
   local p, src, age = Pr.ah(id)
+  if v and p and not ns.vendorStops() then return p, "ah", src, age end
   if v and (not p or v <= p) then return v, "vendor", "vendor" end
   if p then return p, "ah", src, age end
   return nil

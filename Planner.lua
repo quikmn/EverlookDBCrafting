@@ -397,7 +397,11 @@ local function learnable(r, o)
   if r.needsCd then return nil end
   -- a vendor pattern behind a reputation you already have (o.repOk): as good as any vendor pattern
   local rp = repPattern(r, o)
-  if rp then return 1, rp + (r.fee or 0) end
+  if rp then
+    -- o.repTravel (one AH trip): its vendor's trip is weighed too, as for a gold vendor's pattern
+    local way = o.repTravel and o.travel and o.oneTime ~= false and o.travel(r) or 0
+    return 1, rp + (r.fee or 0) + way, nil, way
+  end
   local t = r.tier[o.side] or 9
   if t <= P.MAIN_TIER then
     local pattern = r.item and r.item ~= 0 and not r.trained and not r.auto

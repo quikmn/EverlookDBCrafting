@@ -42,6 +42,14 @@ function S.npcPlace(id)
   local p = S.place(id)
   return p and ("%s, %s"):format(n[1], p) or n[1]
 end
+-- where to go, in full: "Soolie Berryfizz, Ironforge (Dun Morogh) 66.6 54.7"
+function S.npcAt(id)
+  local n = npc(id)
+  local p = S.npcPlace(id)
+  if not p then return nil end
+  if n[4] and n[5] and (n[4] ~= 0 or n[5] ~= 0) then p = p .. (" %.1f %.1f"):format(n[4], n[5]) end
+  return p
+end
 
 function S.continentName(id)
   local w = D() and D().world and D().world[id]
@@ -311,6 +319,10 @@ function S.bop(item)
   return b == 1
 end
 
+-- One AH trip: the current route's choice (route.vendorStops: the player picked the vendor route), else the setting
+-- (off by default: the auction house for everything it has)
+function S.oneTrip() return not ns.vendorStops() end
+
 function S.summonCost()
   local s = ns.settings and ns.settings() or {}
   return math.floor((tonumber(s.summonGold) or 3) * 10000 + 0.5)
@@ -361,8 +373,14 @@ function S.cost(r, o)
   -- a cheap pattern on the AH (under o.ahUnder, copper): bought there by default, no trip (o.useAH: the player's tick,
   -- true the AH, false its vendor)
   c.cheapAH = c.ah ~= nil and best ~= nil and bm ~= 0 and (o.ahUnder or 0) > 0 and c.ah.price <= o.ahUnder or nil
+  -- one AH trip (the route's choice, default): a pattern the AH has goes on the one AH list, at any price
+  local oneTrip = o.oneTrip
+  if oneTrip == nil then oneTrip = S.oneTrip() end
+  c.oneTrip = oneTrip or nil
   if c.ah and best and o.useAH ~= nil and c.ahState ~= "bop" then
     c.pick, c.chosen = o.useAH and "ah" or "vendor", true
+  elseif oneTrip and c.ah and c.ahState ~= "bop" then
+    c.pick = "ah"
   elseif c.cheapAH then
     c.pick = "ah"
   elseif c.ahState == "fresh" then
@@ -404,11 +422,14 @@ function S.planExtra(r, o)
   end
   local under = o.ahUnder or math.floor((tonumber((ns.settings and ns.settings() or {}).patternAHUnder) or 10) * 10000 + 0.5)
   local c = S.cost(r, { side = o.side, home = o.home, goldPer10 = o.goldPer10, summon = o.summon, ah = ah, bop = bop, ahUnder = under })
-  if not c.vendor then return 0, c end
+  -- no gold vendor (a Merchant's Favor recipe, a drop): with one AH trip, only from the AH, else avoided
+  if not c.vendor then return (c.oneTrip and not ah) and S.AVOID or 0, c end
   local best = c.vendorBest
   if ah and (ah.price < best or c.cheapAH) then best = ah.price end
+  if c.oneTrip and ah then best = ah.price end
   local extra = best - (c.vprice or 0)
-  if o.avoid and c.far and not ah then extra = extra + S.AVOID end
+  -- a stop only for it: a far one when avoiding them; with one AH trip, any vendor outside your city
+  if not ah and ((o.avoid and c.far) or (c.oneTrip and (c.minutes or 999) > 0)) then extra = extra + S.AVOID end
   return extra, c
 end
 
@@ -426,8 +447,8 @@ end
 
 -- Both ways in one line: "Get it on the AH (1g 80c) or from Brienna Starglow, Thalanaar (Feralas) (15s, ~25 min away)"
 function S.bothText(c)
-  local v = c.vendor and ("from %s (%s%s)"):format(S.npcPlace(c.vendor) or "?", money(c.vprice),
-    (c.minutes or 1) > 0 and (", " .. mins(c) .. " away") or ", in your city") or nil
+  local v = c.vendor and ("from %s (%s%s)"):format(S.npcPlace(c.vendor) or "vendor unknown", money(c.vprice),
+    (c.minutes or 1) > 0 and (", " .. mins(c) .. " away") or "") or nil
   local a = c.ahState == "bop" and nil or c.ah and ("on the AH (%s)"):format(money(c.ah.price)) or "on the AH (price not known)"
   if a and v then return "Get it " .. a .. " or " .. v end
   if v then return "Get it " .. v .. (c.ahState == "bop" and ": binds on pickup, never on the AH" or "") end
@@ -451,8 +472,9 @@ function S.optionLines(c)
     local town = D().towns and D().towns[c.vendor]
     local z = npc(c.vendor) and D().zones[npc(c.vendor)[3]]
     local place = town or (z and z[1]) or "?"
+    local at = npc(c.vendor) and npc(c.vendor)[4] and (" %.1f %.1f"):format(npc(c.vendor)[4], npc(c.vendor)[5]) or ""
     if c.vendorHow == "town" then
-      out.lines[#out.lines + 1] = { key = "walk", label = "Vendor", detail = ("%s, %s: in your city"):format(who, place), short = who .. ", in your city", right = money(c.vprice), pick = c.pick == "vendor" }
+      out.lines[#out.lines + 1] = { key = "walk", label = "Vendor", detail = ("%s, %s%s"):format(who, place, at), short = ("%s, %s%s"):format(who, place, at), right = money(c.vprice), pick = c.pick == "vendor" }
     else
       out.lines[#out.lines + 1] = { key = "walk", label = "Vendor", detail = ("%s, %s: %s + %s"):format(who, place, money(c.vprice), mins(c)),
         short = ("%s: %s + %s"):format(place, money(c.vprice), mins(c)), right = money(c.walk), pick = c.pick == "vendor" and c.vendorHow == "walk" }
@@ -471,14 +493,15 @@ function S.optionLines(c)
     elseif saveMin then out.verdict = ("Buy it on the AH: saves the %s trip for %s more"):format(mins(c), money(c.ah.price - (c.vprice or 0)))
     else out.verdict = "Buy it on the AH" end
   elseif c.pick == "vendor" then
-    local how = c.vendorHow == "summon" and "with a warlock summon" or c.vendorHow == "town" and "in your city" or ("a %s trip"):format(mins(c))
+    local where = S.npcAt(c.vendor) or "vendor unknown"
+    local how = c.vendorHow == "summon" and ("%s, with a warlock summon"):format(where) or c.vendorHow == "town" and where or ("%s, a %s trip"):format(where, mins(c))
     if c.ahState == "bop" then out.verdict, out.warn = ("Only from the vendor (binds on pickup): %s"):format(how), c.far or nil
     elseif c.ahState == "fresh" and c.ah.price > c.vendorBest then out.verdict = ("Buy it from the vendor: saves %s even with the trip"):format(money(c.ah.price - c.vendorBest))
     elseif c.ah then out.verdict = ("From the vendor, your pick: %s (the AH has it for %s)"):format(how, money(c.ah.price))
     elseif c.ahState == "none" then out.verdict = ("From the vendor: none on the AH, %s"):format(how)
     elseif c.anyway then out.verdict = ("From the vendor, your pick: %s"):format(how)
     else out.verdict = ("Buy it from the vendor %s"):format(how) end
-    if c.vendorHow == "town" and c.ahState ~= "bop" and c.ahState ~= "fresh" then out.verdict = "Buy it from the vendor in your city" end
+    if c.vendorHow == "town" and c.ahState ~= "bop" and c.ahState ~= "fresh" then out.verdict = "Buy it from " .. where end
   elseif c.pick == "check" then
     out.verdict, out.warn = (saveMin and ("Check the AH first: it may save the %s trip"):format(mins(c)) or "Check the AH first: no vendor sells it to you"), true
     out.short = saveMin and ("Check the AH first: may save %s"):format(mins(c)) or nil

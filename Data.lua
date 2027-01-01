@@ -9142,6 +9142,20 @@ ns.DATA = {
 {285291,164,1317964,90,4,1,1,49,54},
 {289560,333,1328948,180,6,1,0,0,0},
  },
+ -- recipe item -> { [side a/h] = { { quest, title, giver npc, giver name, uiMapID, x, y, { item, n, ... } what it asks
+ --   for }, ... } }: the quests that give it, the chain before first (EG Link, AllTheThings). questItems: item ->
+ --   { name, [creature name, drop chance (0..1), ...] for a quest item no one can trade (classic-db) }
+ recipeQuests = {
+[4597]={a={{92109,"My First Alchemy Set",249713,"Odd Child",1436,41.0,79.0,{3371,5,2447,5,765,5}},{92110,"My First Real Potion",249713,"Odd Child",1436,41.0,79.0,{730,3}}},h={{428,"Lost Deathstalkers",1952,"High Executor Hadrec",1421,43.4,40.8,{}},{429,"Wild Hearts",1950,"Rane Yorick",1421,53.4,13.4,{3164,3}},{430,"Return to Quinn",1937,"Apothecary Renferrel",1421,43.4,40.8,{3165,1}},{91920,"Wild Eyes",1951,"Quinn Yorick",1421,53.4,12.6,{730,3}}}},
+ },
+ questItems = {
+[730]={"Murloc Eye"},
+[765]={"Silverleaf"},
+[2447]={"Peacebloom"},
+[3164]={"Discolored Worg Heart","Bloodsnout Worg",0.46,"Mottled Worg",0.39,"Worg",0.39},
+[3165]={"Minor Quinn's Potion"},
+[3371]={"Empty Vial"},
+ },
  -- quest -> { name, side }
  quests = {
 [22]={"Goretusk Liver Pie","a"},

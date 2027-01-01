@@ -57,6 +57,10 @@ step("loads in TOC order and sets up its saved variables", function()
   MOCK.Fire("PLAYER_LOGIN")
   check(EverlookCraftDB and EverlookCraftDB.settings.vendorPatterns == true, "defaults")
   check(EverlookCraftDB.settings.cheapFetch == true and EverlookCraftDB.settings.fetchGold == 2 and EverlookCraftDB.settings.fetchShare == 10, "fetch only when worth it: 2g and 10%")
+  -- one AH trip by default (v0.30.0): alts' materials not counted, vendor goods bought on the AH
+  check(EverlookCraftDB.settings.vendorStops == false and EverlookCraftDB.settings.oneTripV == 1, "one AH trip by default")
+  -- the tests below count alts and vendor prices on purpose (the one-trip step checks the defaults)
+  EverlookCraftDB.settings.vendorStops = true
   -- the tests below fetch a few coppers' worth from alts on purpose; the cheap-fetch step turns it back on
   EverlookCraftDB.settings.cheapFetch = false
   -- and read the trips' steps without packing first; the packing step turns the gate back on
@@ -751,7 +755,7 @@ step("prep: alts' materials mailed over and the AH part bought for the whole rou
   end
   -- the guide: prep done, the first trip in full
   local heads = {}
-  for _, r in ipairs(G.rows(rt, 126)) do if r.kind == "head" then heads[#heads + 1] = r.text end end
+  for _, r in ipairs(G.rows(rt, 126)) do if r.kind == "head" and not r.choiceHead then heads[#heads + 1] = r.text end end
   local hj = table.concat(heads, "|"):gsub("|%+ Prep for later trips", "")
   check(hj:find("^Prep for trip 1 %(now%) on [^|]+|Trip 1 of"), "heads: " .. table.concat(heads, "|"))
   EverlookCraftDB.chars["Player-1-Mirelle"] = nil
@@ -1173,7 +1177,7 @@ step("the planner page and the guide window build and show a route", function()
   ns.guide.tripsOpen = true -- the first trip in full, though the prep isn't done
   local rows = ns.guide.rows(ns.plans.saved(197), 120)
   local heads = {}
-  for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
+  for _, r in ipairs(rows) do if r.kind == "head" and not r.choiceHead then heads[#heads + 1] = r.text end end
   local joined = table.concat(heads, "|"):gsub("|%+ Prep for later trips", "")
   check(joined:find("^Prep for trip 1 %(now%) on [^|]+|Trip 1 of %d+, %d+%-%d+  ~%d+ [a-z]+|Bring|") and joined:find("|Craft|Then|", 1, true)
     and joined:find("|%+ Shopping list, whole route$"), "sections: " .. joined)
@@ -1611,9 +1615,11 @@ step("fetch from alts only when it's worth it: the big items, what rides along, 
   eq(got.Bob[A.id], nil, "Bob's cheap vendor good is still bought")
   -- one source of truth: the planner's AH list counts exactly what Prep buys (Cid's 1 C isn't worth fetching: it is
   -- bought, so the list doesn't take it off), even when the guide hasn't been drawn since (St.skip cleared)
-  local reason
-  for _, r in ipairs(G.rows(rt, 120)) do if r.addList and r.text:find("on Cid", 1, true) then reason = r end end
-  check(reason and reason.addList == "Add 1 to the list" and reason.text:find("aren't worth fetching", 1, true), reason and reason.text or "no reason line")
+  -- one action puts everything still to buy on the AH list (never a button per item)
+  local adds = {}
+  for _, r in ipairs(G.rows(rt, 120)) do if r.addList then adds[#adds + 1] = r end end
+  eq(#adds, 1, "one Add all action")
+  check(adds[1].addList:find("^Add all %d+ to the AH list$"), adds[1].addList)
   local prepC = 0
   for _, x in ipairs(G.prep.buy) do if x.id == C.id then prepC = x.n end end
   St.skip = nil
@@ -2110,7 +2116,7 @@ step("Prep by trip: trip 1 now, later trips folded with their own count; a short
   check(#trips >= 2, "two trips or more: " .. #trips)
   local rows = G.rows(rt, 120)
   local heads = {}
-  for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
+  for _, r in ipairs(rows) do if r.kind == "head" and not r.choiceHead then heads[#heads + 1] = r.text end end
   local hj = table.concat(heads, "|")
   check(hj:find("^Prep for trip 1 %(now%)"), hj)
   check(hj:find("|+ Prep for later trips", 1, true), "later trips folded: " .. hj)

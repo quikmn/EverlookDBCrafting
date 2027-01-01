@@ -102,7 +102,8 @@ step("loads, with an auction house that prices everything", function()
     return math.max(5, (it and it[4] or 0) * 3 + (id * 7919) % 2000), 1, 40
   end }
   local s = ns.settings()
-  baseSettings = { useAuctions = true, ahPatterns = true, timeGold = 1, buffer = false, cheapFetch = false }
+  -- vendorStops: the golden routes are the vendor route (the one-trip step checks the default)
+  baseSettings = { useAuctions = true, ahPatterns = true, timeGold = 1, buffer = false, cheapFetch = false, vendorStops = true }
   check(s and ns.plans.calculate, "no planner")
 end)
 
@@ -138,13 +139,19 @@ step("prefer things I can use: a Warlock's Alchemy 75-275 avoids Rage Potion wit
     local on = assert(ns.plans.calculate(171, 275, 75))
     local a, b = spells(off), spells(on)
     check(a[6617] and a[6618], "off: the cheapest route has both rage potions")
-    check(not b[6617] and not b[6618], "on: neither rage potion")
-    eq(#on.prefer.kept, 2, "two swaps")
+    -- Great Rage Potion gives way; Rage Potion too unless nothing you can use gives its points (the Merchant's Favor
+    -- recipes for 60-90 bind on pickup: never from the AH), and then a note says so
+    check(not b[6618], "on: no Great Rage Potion")
+    local rageNote = false
+    for _, x in ipairs(on.prefer.stayed or {}) do if x.spell == 6617 then rageNote = true end end
+    check(not b[6617] or rageNote, "on: Rage Potion swapped, or kept with a note")
+    check(#on.prefer.kept >= 1, "a swap")
     for _, x in ipairs(on.prefer.kept) do check(x.extra >= 0, "extra >= 0") end
     check(on.totals.total - off.totals.total <= 2 * 10000 + 2 * 0.2 * off.totals.total, "within the allowance")
     local lines = ns.plans.preferLines(on)
-    check(lines[1].text:find("^Picked Swiftness Potion over Rage Potion: you can drink it %(%+"), "line: " .. lines[1].text)
-    check(lines[2].text:find("over Great Rage Potion: you can drink it"), "line: " .. lines[2].text)
+    local greatLine = false
+    for _, l in ipairs(lines) do if l.text:find("over Great Rage Potion: you can drink it", 1, true) then greatLine = true end end
+    check(greatLine, "line: " .. tostring(lines[1] and lines[1].text))
     -- claws nearly free: the rage potions are much cheaper, so they stay, with why and "sell it"
     claws(1)
     local cheap = assert(ns.plans.calculate(171, 275, 75))
@@ -497,6 +504,192 @@ step("Discolored potions: left out by default, Alliance and Horde 1-275, fresh s
   api.price = base
   FACTION = "Alliance"
   s.allowDiscolored = false
+  if not ok then error(err, 0) end
+end)
+
+-- Allowed and in a route, the Discolored potions come after their quest chain (players' recordings): the quests stand
+-- before the first Discolored row, what they ask for is on the shopping list and on that trip; handed in, they go.
+-- Horde: Quinn Yorick's line, the worg hearts farmed (creatures with their drop chance).
+step("Discolored potions allowed: the quest chain first, its items on the shopping list and the trip", function()
+  local Pl, G = ns.plans, ns.guide
+  local s = ns.settings()
+  local api = EverlookDBAuctionsAPI
+  local base = api.price
+  local qlog = C_QuestLog
+  local DONE = {}
+  local ok, err = pcall(function()
+    C_QuestLog = { IsQuestFlaggedCompleted = function(q) return DONE[q] == true end }
+    s.allowDiscolored = true
+    api.price = function(id) if id == 730 or id == 2447 or id == 2450 or id == 2453 then return 1, 600, 40 end return base(id) end
+    FACTION = "Alliance"
+    local rt = assert(Pl.calculate(171, 275, 1))
+    local qc = Pl.questChain(rt, 1)
+    check(qc, "a chain for a route with a Discolored step")
+    eq(#qc.quests, 2, "Alliance: two quests")
+    eq(qc.quests[1].q, 92109, "My First Alchemy Set first")
+    eq(qc.quests[1].who, "Odd Child", "its giver")
+    eq(qc.items[3371], 5, "5 Empty Vial"); eq(qc.items[2447], 5, "5 Peacebloom"); eq(qc.items[765], 5, "5 Silverleaf"); eq(qc.items[730], 3, "3 Murloc Eye")
+    -- on the shopping list on top of what the crafts use
+    local with = Pl.remaining(rt, 1)
+    DONE[92109], DONE[92110] = true, true
+    check(Pl.questChain(rt, 1) == nil, "handed in: no chain")
+    local without = Pl.remaining(rt, 1)
+    for id, n in pairs(qc.items) do eq((with[id] or 0) - (without[id] or 0), n, "shopping: " .. id) end
+    DONE[92109], DONE[92110] = nil, nil
+    -- on the trip with the first Discolored step, once
+    local trips = G.trips(rt, 1)
+    local brought, tripOf = {}, nil
+    for k, t in ipairs(trips) do
+      for _, c in ipairs(t.steps) do if c.i == qc.at and (c.part or 1) == 1 then tripOf = k end end
+    end
+    check(tripOf, "the trip with the Discolored step")
+    DONE[92109], DONE[92110] = true, true
+    local plain = G.trips(rt, 1)
+    DONE[92109], DONE[92110] = nil, nil
+    local function bring(t, id) for _, b in ipairs(t.bring) do if b.id == id then return b.n end end return 0 end
+    for id, n in pairs(qc.items) do
+      eq(bring(trips[tripOf], id) - bring(plain[tripOf], id), n, "trip brings " .. id)
+      for k = 1, #trips do if k ~= tripOf then eq(bring(trips[k], id), bring(plain[k], id), "other trips unchanged: " .. id) end end
+    end
+    -- the rows: the heading and both quests before the first Discolored learn or step row, said where it comes from
+    local openSteps = G.openSteps
+    G.openSteps = true -- the steps shown (packed, or Start anyway)
+    local rows = G.rows(rt, 1)
+    G.openSteps = openSteps
+    local qhead, firstDisc, quests = nil, nil, 0
+    for i, r in ipairs(rows) do
+      if r.questHead and not qhead then qhead = i end
+      if r.quest then quests = quests + 1 end
+      local rec = r.kind == "step" and Pl.recipe(171, r.st.spell) or r.kind == "learn" and r.l and r.l.r
+      if rec and Pl.isDiscolored(rec) and not firstDisc then firstDisc = i end
+    end
+    check(qhead and firstDisc and qhead < firstDisc, "quests before the first Discolored row: " .. tostring(qhead) .. " " .. tostring(firstDisc))
+    eq(quests, 2, "a row per quest")
+    check(rows[qhead].tip.lines[1]:find("players' recordings"), "says where the rule comes from")
+    check(rows[qhead + 1].text:find("bring 5 Empty Vial, 5 Peacebloom, 5 Silverleaf"), "what to bring: " .. rows[qhead + 1].text)
+    check(rows[qhead + 1].npcs and rows[qhead + 1].npcs[1] == 249713, "Map: Odd Child")
+    -- one handed in: ticked, the other still asks
+    DONE[92109] = true
+    local qc2 = Pl.questChain(rt, 1)
+    check(qc2.quests[1].done and not qc2.quests[2].done, "first handed in")
+    eq(qc2.items[3371], nil, "its vials no longer asked"); eq(qc2.items[730], 3, "the eyes still")
+    DONE[92109] = nil
+    -- Horde: Quinn Yorick's line, the hearts farmed
+    FACTION = "Horde"
+    local h = assert(Pl.calculate(171, 275, 1))
+    local hq = Pl.questChain(h, 1)
+    check(hq, "Horde: a chain")
+    eq(hq.quests[#hq.quests].q, 91920, "Wild Eyes last")
+    eq(#hq.farm, 1, "one item farmed"); eq(hq.farm[1].id, 3164, "Discolored Worg Heart")
+    check(hq.farm[1].from[1].name == "Bloodsnout Worg" and hq.farm[1].from[1].chance > 0.4, "its creatures with chance")
+    eq(hq.items[3164], nil, "the hearts are not bought"); eq(hq.items[3165], nil, "nor the potion the quest before gives")
+    -- not allowed: no Discolored step, no chain
+    FACTION = "Alliance"
+    s.allowDiscolored = false
+    check(Pl.questChain(assert(Pl.calculate(171, 275, 1)), 1) == nil, "not allowed: no chain")
+  end)
+  C_QuestLog = qlog
+  api.price = base
+  FACTION = "Alliance"
+  s.allowDiscolored = false
+  if not ok then error(err, 0) end
+end)
+
+-- One AH trip, the default: fresh Alliance and Horde Alchemy 1-275 and Tailoring 1-300 buy everything the AH has at
+-- the AH (vendor goods too, at the AH price) and stop at no far pattern vendor; the guide's one question says what each
+-- way comes to; materials on another character don't count (nobody logs on to mail them: they're on the list).
+step("one AH trip by default: every good on the AH list, no far pattern stop, the one question with both totals", function()
+  local Pl, G, Pr, S = ns.plans, ns.guide, ns.prices, ns.sources
+  local s = ns.settings()
+  local keepVS, keepOwned = s.vendorStops, ns.stock.owned
+  local ok, err = pcall(function()
+    s.vendorStops = false
+    eq(ns.DEFAULTS.settings.vendorStops, false, "vendor stops: off by default")
+    -- a vendor good the AH has: bought there
+    local vial = 3371
+    check(Pr.vendor(vial), "Empty Vial has a vendor price")
+    local _, how = Pr.unit(vial)
+    eq(how, "ah", "Empty Vial: on the AH list")
+    s.vendorStops = true
+    _, how = Pr.unit(vial)
+    s.vendorStops = false
+    check(how == "vendor" or how == "ah", "vendor route: the cheaper")
+    for _, c in ipairs({ { 171, 1, 275, "Alliance" }, { 171, 1, 275, "Horde" }, { 197, 1, 300, "Alliance" }, { 197, 1, 300, "Horde" } }) do
+      FACTION = c[4]
+      ns.stock.owned = function() return {} end
+      local rt = assert(Pl.calculate(c[1], c[3], c[2]))
+      eq(rt.vendorStops, false, "planned as one AH trip")
+      local shop = Pl.shopping(rt, c[2])
+      for _, e in ipairs(shop.items) do
+        if not e.make and e.short > 0 and Pr.ah(e.id) then eq(e.how, "ah", caseName({ c[1], c[2], c[3], nil, nil, c[4] }) .. ": on the AH list: " .. e.id) end
+      end
+      local openSteps = G.openSteps
+      G.openSteps = true
+      G.rows(rt, c[2])
+      G.openSteps = openSteps
+      for _, pc in ipairs(G.pats or {}) do
+        if not pc.owned and pc.pick == "vendor" then
+          check((pc.minutes or 999) == 0 or not pc.ah, "far pattern stop: " .. tostring(pc.item) .. " " .. tostring(pc.minutes))
+          check((pc.minutes or 999) == 0, "a pattern vendor outside your city: " .. tostring(pc.item) .. " (" .. tostring(S.npcAt(pc.vendor)) .. ")")
+        end
+      end
+      local ch = Pl.tripChoice(rt, c[2], G.pats)
+      check(ch.ah.total > 0 and ch.vendor.total > 0, "both totals")
+      eq(ch.vendor.total, ch.vendor.goods + ch.vendor.travel, "vendor way: goods + travel")
+      eq(ch.pick, ch.saves > 0 and "vendor" or "ah", "the verdict follows the numbers")
+    end
+    FACTION = "Alliance"
+    ns.stock.owned = keepOwned
+    -- the guide asks once, on top, AH first and picked when it is cheaper after travel
+    local rt = assert(Pl.calculate(171, 275, 1))
+    local rows = G.rows(rt, 1)
+    local head, ahRow, vRow, verdict
+    for i, r in ipairs(rows) do
+      if r.choiceHead then head = i end
+      if r.choice == "ah" then ahRow = r end
+      if r.choice == "vendor" then vRow = r end
+      if r.choiceVerdict then verdict = r end
+    end
+    check(head and head <= 3, "the question on top")
+    check(ahRow and ahRow.act == "Buy it all at the AH" and vRow and vRow.act == "Plan the vendor route", "both options with their buttons")
+    check(verdict and (verdict.text:find("auction house is cheaper") or verdict.text:find("vendor route saves") or verdict.text:find("same")), "one verdict")
+    -- answered: one quiet line, no question
+    rt.tripChosen = true
+    for _, r in ipairs(G.rows(rt, 1)) do check(not r.choiceHead, "asked once") end
+    -- materials on another character (8 of a herb on an alt, another account): not taken off the list (nobody logs on
+    -- to mail them, so the list would come up short after the AH visit); on the vendor route with alts counted, they are
+    local herb
+    for _, x in ipairs(rt.raw) do if not herb and x.n > 8 and not Pr.vendor(x.id) then herb = x end end
+    check(herb, "a raw material")
+    ns.me()
+    EverlookCraftDB.chars["Player-1-Why"] = { name = "Why", class = "MAGE", profs = {}, bags = { [herb.id] = 8 }, bank = {}, other = true }
+    local function short(id) for _, e in ipairs(Pl.shopping(rt, 1).items) do if e.id == id then return e.short end end return 0 end
+    ns.routeVendorStops = false
+    local oneTrip = short(herb.id)
+    ns.routeVendorStops = true
+    local noAltsWas = s.noAlts
+    s.noAlts = false
+    local vendorWay = short(herb.id)
+    s.noAlts = noAltsWas
+    ns.routeVendorStops = nil
+    EverlookCraftDB.chars["Player-1-Why"] = nil
+    eq(oneTrip - vendorWay, 8, "one AH trip: the alt's 8 are bought (" .. oneTrip .. " / " .. vendorWay .. ")")
+    -- the button says what it adds, and the click puts exactly that on the list
+    local sent
+    local keepAdd = EverlookDBAuctionsAPI.addShoppingList
+    EverlookDBAuctionsAPI.addShoppingList = function(name, items) sent = items return true, true, name end
+    EverlookCraftChar.routes[171] = rt
+    G.skill = 171
+    local items = G.sendItems(rt)
+    check(#items > 0, "items to add")
+    check(G.sendLabel(items):find("^Add %d+ .+ to the AH list$"), G.sendLabel(items))
+    G.send()
+    EverlookDBAuctionsAPI.addShoppingList = keepAdd
+    check(sent and #sent == #items, "the click changed the list: " .. tostring(sent and #sent))
+  end)
+  s.vendorStops = keepVS
+  ns.stock.owned = keepOwned
+  FACTION = "Alliance"
   if not ok then error(err, 0) end
 end)
 

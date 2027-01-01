@@ -45,6 +45,9 @@ setting("vendorpatterns", "vendorPatterns", "Patterns from vendors",
 setting("ahpatterns", "ahPatterns", "Patterns from the auction house",
   "Also drop recipes whose pattern is for sale on the auction house right now (its price counts). Off: never a drop, quest or reputation recipe.",
   { "auction", "drop", "pattern", "buy recipe" }, routeChanged)
+setting("vendorstops", "vendorStops", "Vendor stops where cheaper (new routes)",
+  "Off (default): one trip to the auction house buys everything the route needs that the AH has, vendor goods and patterns too, at the AH price; only what the AH has none of comes from a named vendor, and your other characters' materials are bought, not mailed. On: vendors where they are cheaper, with the trips. The guide asks this once per route, with both totals.",
+  { "vendor", "auction", "one trip", "travel", "stops" }, routeChanged)
 setting("noalts", "noAlts", "Don't count my alts' materials",
   "Only this character's bags and bank count as owned; materials on your other characters are bought.",
   { "alts", "twinks", "other characters", "bank", "stock" }, routeChanged)
@@ -203,12 +206,14 @@ local function learnText(r, st)
     local name = "|cffffd060" .. patternName(r) .. "|r "
     if st.rep then
       local ri = ns.DATA.recipeItems[r.item]
-      return name .. "from a vendor " .. ns.money(st.patternPrice) .. (ri and ri.rep and (" (" .. ri.rep[1] .. ", you have the standing)") or "")
+      local src = ns.sources and ns.sources.pattern(r, nil)
+      local who = src and src.vendor and ns.sources.npcAt(src.vendor) or "vendor unknown"
+      return name .. "from " .. who .. " " .. ns.money(st.patternPrice) .. (ri and ri.rep and (" (" .. ri.rep[1] .. ", you have the standing)") or "")
     end
     if (r.tier[ns.side()] or 9) <= 2 then
       local src = ns.sources and ns.sources.pattern(r, nil)
-      local who = src and src.vendor and ns.sources.npcPlace(src.vendor)
-      return name .. "from " .. (who or "a vendor") .. " " .. ns.money(st.patternPrice) .. ((r.tier[ns.side()] == 2) and " (limited stock)" or "")
+      local who = src and src.vendor and ns.sources.npcAt(src.vendor)
+      return name .. "from " .. (who or "vendor unknown") .. " " .. ns.money(st.patternPrice) .. ((r.tier[ns.side()] == 2) and " (limited stock)" or "")
     end
     return name .. "from the auction house " .. ns.money(st.patternPrice)
   end
@@ -218,13 +223,13 @@ end
 
 -- a recipe to learn on the shopping list, in words: where and what it costs
 function O.learnLine(l)
-  if l.how == "trainer" then return ("At your trainer, %s."):format(ns.money(l.price)) end
-  if l.how == "teacher" then return "From its teacher (no fee known)." end
+  if l.how == "trainer" then return ("At the trip's trainer (the Craft heading names them), %s."):format(ns.money(l.price)) end
+  if l.how == "teacher" then return "From a teacher; who and the fee are not in our data." end
   local name = patternName(l.r) or "the pattern"
   if l.how == "vendor" then
     local src = ns.sources and ns.sources.pattern(l.r, nil)
-    local who = src and src.vendor and ns.sources.npcPlace(src.vendor)
-    return ("Buy %s from %s, %s, and read it."):format(name, who or "a vendor", ns.money(l.price))
+    local who = src and src.vendor and ns.sources.npcAt(src.vendor)
+    return ("Buy %s from %s, %s, and read it."):format(name, who or "vendor unknown", ns.money(l.price))
   end
   return ("Buy %s at the auction house, %s, and read it."):format(name, ns.money(l.price))
 end
@@ -607,6 +612,7 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "ahpatterns")
   app:Widget(stack, "avoidfar")
   app:Widget(stack, "summongold")
+  app:Widget(stack, "vendorstops")
   app:Widget(stack, "noalts")
   app:Widget(stack, "cheapfetch")
   app:Widget(stack, "fetch.gold")

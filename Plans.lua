@@ -216,6 +216,8 @@ local function compute(skill, to, from, opts)
   opts = opts or {}
   local recipes = ns.recipes(skill)
   if not recipes then return nil, "no data for this profession" end
+  -- one AH trip or vendor stops: the choice asked for (the guide's box), else the setting
+  ns.routeVendorStops = opts.vendorStops
   local s = ns.settings()
   local rank, max, rec = Pl.skillNow(skill)
   from = math.max(1, from or rank or 1)
@@ -286,12 +288,17 @@ local function compute(skill, to, from, opts)
     end
   end
   local res = P.plan(recipes, {
+    repTravel = not ns.vendorStops(),
     noUse = noUse, prefer = { share = (tonumber(s.preferShare) or 20) / 100, gold = (tonumber(s.preferGold) or 1) * 10000 },
     from = from, to = to, side = ns.side(), known = known, travel = travel,
     -- "Plan anyway with vendor prices only" (no auction prices yet): what only the AH sells has no price
     price = opts.vendorOnly and function(id) return ns.prices.vendor(id) end or function(id) return (ns.prices.unit(id)) end,
     estimate = ns.prices.estimator(),
-    patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and not opts.vendorOnly and ns.prices.patternAH or nil,
+    patternPrice = ns.prices.pattern, ahPatternPrice = s.ahPatterns and not opts.vendorOnly and function(r)
+      -- one that binds on pickup is never on the AH, whatever a price says (the guide agrees)
+      if ns.sources.bop(r.item) then return nil end
+      return ns.prices.patternAH(r)
+    end or nil,
     vendorPatterns = s.vendorPatterns, ahPatterns = s.ahPatterns and not opts.vendorOnly, hassle = true,
     owned = ns.stock.owned(), buffer = s.buffer, matsOf = ns.matsOf,
     ranks = ranks, maxSkill = (from == (rank or from)) and max or nil,
@@ -309,6 +316,8 @@ local function compute(skill, to, from, opts)
     patternCosts = 1, home = homeCity.name, avoidFar = avoidFar,
     -- planned with vendor prices only: not price-checked until planned again with auction prices
     unchecked = opts.vendorOnly or nil,
+    -- true: the vendor route; false: one AH trip (the default)
+    vendorStops = ns.vendorStops(), tripChosen = opts.tripChosen or nil,
   }
   local resale, resaleAny, backSum = 0, false, 0
   for _, st in ipairs(res.steps) do
@@ -558,7 +567,7 @@ function Pl.calculateAsync(skill, to, from, opts)
     end
   end
   job.co = coroutine.create(function()
-    return compute(skill, to, from, { pulse = pulse, progress = job.progress, banned = opts.banned, vendorOnly = vendorOnly })
+    return compute(skill, to, from, { pulse = pulse, progress = job.progress, banned = opts.banned, vendorOnly = vendorOnly, vendorStops = opts.vendorStops, tripChosen = opts.tripChosen })
   end)
   Pl.job = job
   if CreateFrame then
@@ -632,6 +641,67 @@ function Pl.excludedIn(route)
   for _, st in ipairs(route.steps or {}) do
     if ex[st.spell] then out[#out + 1] = st.spell end
   end
+  return out
+end
+
+-- The quests before the Discolored potions: Odd Child teaches them only after "My First Alchemy Set" and "My First Real
+-- Potion" (Alliance), Quinn Yorick's line in Silverpine on the Horde side. That comes from the players' recordings
+-- (the characters with Odd Child's trainer window had done both quests first), not from the game data. The chain and
+-- what each quest asks for: ns.DATA.recipeQuests (EG Link, AllTheThings).
+-- -> nil (the route has no Discolored step, or its chain is done), else { at = the first Discolored step,
+--    quests = { { q, title, npc, who, map, x, y, needs = { { id, n } }, done } }, items = { [id] = n } (what the
+--    open quests ask for that can be bought: on the AH list and the trip), farm = { { id, n, from = { { name, chance } } } } }
+Pl.QUEST_CHAIN_ITEM = 4597 -- Recipe: Minor Discolored Healing Potion, the chain's reward
+local function isDiscolored(r) return r and r.name and r.name:find("Discolored", 1, true) and true or false end
+Pl.isDiscolored = isDiscolored
+function Pl.questDone(q)
+  local f = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted or rawget(_G, "IsQuestFlaggedCompleted")
+  return plain(try(f, q)) == true
+end
+function Pl.questChain(route, skillNow)
+  if not (route and route.skill == 171 and route.steps) then return nil end
+  local at
+  for i, st in ipairs(route.steps) do
+    if isDiscolored(Pl.recipe(route.skill, st.spell)) then at = i; break end
+  end
+  if not at or (skillNow and skillNow >= route.steps[at].to) then return nil end
+  local by = ns.DATA.recipeQuests and ns.DATA.recipeQuests[Pl.QUEST_CHAIN_ITEM]
+  local chain = by and by[route.side or ns.side()]
+  if not chain then return nil end
+  -- a Discolored recipe you know: the chain is behind you
+  for _, r in ipairs(ns.recipes(171) or {}) do
+    if isDiscolored(r) and Pl.knows(171, r.spell) then return nil end
+  end
+  local out = { at = at, side = route.side or ns.side(), quests = {}, items = {}, farm = {} }
+  local open = 0
+  local names = ns.DATA.questItems or {}
+  for _, c in ipairs(chain) do
+    local q = { q = c[1], title = c[2], npc = c[3], who = c[4], map = c[5], x = c[6], y = c[7], needs = {}, done = Pl.questDone(c[1]) }
+    -- a giver the NPC list lacks (a quest-only NPC): added, so Map pins it
+    if q.npc and q.npc ~= 0 and not ns.DATA.npcs[q.npc] and q.map and q.map ~= 0 then
+      ns.DATA.npcs[q.npc] = { q.who, route.side or ns.side(), q.map, q.x, q.y, 0 }
+    end
+    local nd = c[8] or {}
+    for k = 1, #nd, 2 do
+      local id, n = nd[k], nd[k + 1]
+      local e = { id = id, n = n, name = names[id] and names[id][1] or nil }
+      q.needs[#q.needs + 1] = e
+      if not q.done then
+        if ns.DATA.items[id] then
+          out.items[id] = (out.items[id] or 0) + n
+        elseif names[id] and names[id][2] then
+          e.from = {}
+          for j = 2, #names[id], 2 do e.from[#e.from + 1] = { name = names[id][j], chance = names[id][j + 1] } end
+          out.farm[#out.farm + 1] = e
+        else
+          e.handed = true -- a quest item the quest before gives you
+        end
+      end
+    end
+    if not q.done then open = open + 1 end
+    out.quests[#out.quests + 1] = q
+  end
+  if open == 0 then return nil end
   return out
 end
 
@@ -785,6 +855,9 @@ function Pl.remaining(route, skillNow)
       end
     end
   end
+  -- what the quests before the Discolored potions ask for (Pl.questChain)
+  local qc = Pl.questChain(route, skillNow)
+  if qc then for id, n in pairs(qc.items) do take(id, n, 0) end end
   -- tools for the steps still ahead
   for _, tl in ipairs(route.tools or {}) do
     if lastTo and tl.item and (tl.kind == "make" or tl.kind == "buy") and toolMissing(tl) then take(tl.item, 1, 0) end
@@ -896,6 +969,70 @@ function Pl.shopping(route, s)
   return out
 end
 
+--[[ The one question before anything is bought: everything at the auction house, or vendors for what they sell
+cheaper, with the trips counted. For the rest of the route from skill s; pats: the guide's patterns (Sources.cost).
+-> { ah = { total, only = { { id, n, npc } } (what the AH has none of: from a vendor either way) },
+     vendor = { total, goods, travel (your time in copper), minutes, stops },
+     saves (copper the vendor route saves after travel; negative: it costs more), pick ("ah" | "vendor") } ]]
+Pl.STOP_MIN = 3 -- minutes for a vendor in your city (walk there, buy)
+function Pl.tripChoice(route, s, pats)
+  local keep = ns.routeVendorStops
+  local per10 = math.max(0, tonumber(ns.settings().timeGold) or 1) * 10000
+  local home = ns.sources.home(route.side or ns.side())
+  local out = { ah = { total = 0, only = {} }, vendor = { total = 0, goods = 0, travel = 0, minutes = 0, stops = 0 } }
+  out.unpriced = 0
+  local function goods(vs)
+    ns.routeVendorStops = vs
+    local shop = Pl.shopping(route, s)
+    if not vs then for _, e in ipairs(shop.items) do if not e.make and e.short > 0 and not e.cost then out.unpriced = out.unpriced + 1 end end end
+    local sum, stops = 0, {}
+    for _, e in ipairs(shop.items) do
+      if not e.make and e.short > 0 and e.cost then
+        sum = sum + e.cost
+        if e.how == "vendor" then
+          local npc = Pl.vendorOf(e.id)
+          stops[npc or 0] = true
+          if not vs then out.ah.only[#out.ah.only + 1] = { id = e.id, n = e.short, npc = npc } end
+        end
+      end
+    end
+    return sum, stops
+  end
+  local ok, err = pcall(function()
+    local ahGoods = goods(false)
+    local vGoods, vStops = goods(true)
+    out.ah.total, out.vendor.goods = ahGoods, vGoods
+    for npc in pairs(vStops) do
+      local m = npc ~= 0 and ns.sources.minutesFrom(home, npc) or nil
+      out.vendor.minutes = out.vendor.minutes + ((m and m > 0) and m or Pl.STOP_MIN)
+      out.vendor.stops = out.vendor.stops + 1
+    end
+    for _, c in ipairs(pats or {}) do
+      if not c.owned then
+        local ahP = c.ah and c.ahState ~= "bop" and c.ah.price or nil
+        out.ah.total = out.ah.total + (ahP or c.vprice or 0)
+        if not ahP and c.vendor then out.ah.only[#out.ah.only + 1] = { id = c.item, n = 1, npc = c.vendor } end
+        -- the vendor route: its vendor and the way there when that comes to less than the AH price
+        local walk = c.vendor and ((c.vprice or 0) + math.floor((c.minutes or 0) / 10 * per10 + 0.5)) or nil
+        if walk and (not ahP or walk < ahP) then
+          out.vendor.goods = out.vendor.goods + (c.vprice or 0)
+          out.vendor.minutes = out.vendor.minutes + ((c.minutes or 0) > 0 and c.minutes or Pl.STOP_MIN)
+          out.vendor.stops = out.vendor.stops + 1
+        else
+          out.vendor.goods = out.vendor.goods + (ahP or c.vprice or 0)
+        end
+      end
+    end
+  end)
+  ns.routeVendorStops = keep
+  if not ok then error(err, 0) end
+  out.vendor.travel = math.floor(out.vendor.minutes / 10 * per10 + 0.5)
+  out.vendor.total = out.vendor.goods + out.vendor.travel
+  out.saves = out.ah.total - out.vendor.total
+  out.pick = out.saves > 0 and "vendor" or "ah"
+  return out
+end
+
 --[[ What the rest of a route needs, grouped by where you get it (the planner's "What you need"):
   ah      = { items, total, unpriced }       auction house, and what has no price at all (a scan may find it)
   vendors = { list = { { npc, name, zone, items, total } }, total }   one entry per vendor (the nearest that sells it)
@@ -928,7 +1065,7 @@ function Pl.needs(route, s, shop)
       local key = npc or 0
       local v = byVendor[key]
       if not v then
-        v = { npc = npc, name = name or "A vendor", zone = zone, items = {}, total = 0 }
+        v = { npc = npc, name = name or "Vendor unknown", zone = zone, items = {}, total = 0 }
         byVendor[key] = v
         g.vendors.list[#g.vendors.list + 1] = v
       end
@@ -979,7 +1116,8 @@ function Pl.makeBuy(e, route, n)
   local buyU, craftU = e.make and e.buyU or e.price, e.craftU
   if not r or not buyU then return nil end
   n = n or (e.short and e.short > 0 and e.short) or e.need or 1
-  local how = (e.make and e.buyHow or e.how) == "vendor" and "a vendor" or "the AH"
+  local vnpc = (e.make and e.buyHow or e.how) == "vendor" and Pl.vendorOf(e.id) or nil
+  local how = (e.make and e.buyHow or e.how) == "vendor" and (vnpc and ns.sources.npcAt(vnpc) or "vendor unknown") or "the AH"
   local out = { chosen = e.make and "make" or "buy", n = n }
   out.buy = { label = ("Buy %d from %s"):format(n, how), each = buyU, total = buyU * n }
   local of = {}

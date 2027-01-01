@@ -90,7 +90,8 @@ ns.DEFAULTS = {
   settings = {
     vendorPatterns = true,   -- recipes whose pattern a vendor sells (the site's main route has them too)
     ahPatterns = false,      -- recipes whose pattern is on the auction house right now (a drop you can buy today)
-    noAlts = false,          -- don't count materials on your other characters
+    noAlts = false,          -- don't count materials on your other characters (a skill-up route with one AH trip never does)
+    vendorStops = false,     -- buy vendor goods and patterns at vendors when cheaper (off: one AH trip buys everything)
     cheapFetch = true,       -- fetch from another character only when logging on to it is worth it (Trips.fetchPlan)
     fetchGold = 2,           -- ... when it saves at least this many gold
     fetchShare = 10,         -- ... and this share (%) of the route's materials
@@ -133,6 +134,15 @@ function ns.shoppingSaid(n, name, where, extra)
     n == 1 and "item" or "items", name, where and where ~= "EverlookDB Auctions" and (" in " .. where) or "", extra or "")
 end
 function ns.settings() return EverlookCraftDB and EverlookCraftDB.settings or ns.DEFAULTS.settings end
+-- Vendor stops or one AH trip: the route being planned or shown sets ns.routeVendorStops (its choice: true the vendor
+-- route, false the AH for everything it has); else the setting (off by default)
+function ns.vendorStops()
+  if ns.routeVendorStops ~= nil then return ns.routeVendorStops end
+  return ns.settings().vendorStops == true
+end
+-- a skill-up route counts your other characters' materials only on the vendor route and with them counted (one AH
+-- trip: what isn't on this character is bought with the rest, nobody logs on to mail it)
+function ns.routeNoAlts() return ns.settings().noAlts or not ns.vendorStops() end
 
 local function fill(dst, src)
   for k, v in pairs(src) do
@@ -159,6 +169,9 @@ function ns.initDB()
   EverlookCraftChar.done = EverlookCraftChar.done or {}
   -- recipes the player said "not this one" to, per profession: { [skill] = { [spell] = true } }
   EverlookCraftChar.skipped = EverlookCraftChar.skipped or {}
+  -- v0.30.0: one AH trip by default (a vendorStops saved before is set once to the new default)
+  local s = EverlookCraftDB.settings
+  if not s.oneTripV then s.vendorStops, s.oneTripV = false, 1 end
 end
 
 ---------------------------------------------------------------------------------------------------------------------

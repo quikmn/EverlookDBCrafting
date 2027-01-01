@@ -52,12 +52,12 @@
   tool -279943 buy 279943
   train 4 45000
 == 197 1-300 
-1-300 stall=nil total=1393679
-  mats=1318184
+1-300 stall=nil total=1426257
+  mats=1351684
   matsUnpriced=0
-  patterns=10945
+  patterns=9423
   patternsUnknown=0
-  fees=64550
+  fees=65150
   feesUnknown=0
   step 2963 1-25 n=24 n90=24 each=582 need=true green=nil early=nil pp=nil fee=nil
   step 2385 25-45 n=20 n90=20 each=592 need=nil green=nil early=nil pp=nil fee=50
@@ -71,8 +71,11 @@
   step 6688 112-115 n=3 n90=3 each=870 need=nil green=nil early=nil pp=500 fee=nil
   step 8467 115-121 n=8 n90=9 each=632 need=nil green=nil early=nil pp=nil fee=nil
   step 3851 121-125 n=4 n90=4 each=1664 need=nil green=nil early=nil pp=1731 fee=nil
-  step 428424 125-137 n=16 n90=18 each=1196 need=nil green=nil early=nil pp=993 fee=nil
-  step 3851 137-140 n=5 n90=6 each=1664 need=nil green=nil early=nil pp=nil fee=nil
+  step 8467 125-127 n=4 n90=5 each=632 need=nil green=nil early=nil pp=nil fee=nil
+  step 6688 127-128 n=2 n90=2 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 8760 128-130 n=2 n90=2 each=2790 need=nil green=nil early=nil pp=nil fee=600
+  step 6688 130-132 n=4 n90=5 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 3851 132-140 n=12 n90=13 each=1664 need=nil green=nil early=nil pp=nil fee=nil
   step 3865 140-145 n=5 n90=5 each=3110 need=nil green=nil early=nil pp=nil fee=1000
   step 8764 145-150 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=900
   step 8764 150-155 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=nil
@@ -84,46 +87,47 @@
   step 18404 210-225 n=15 n90=15 each=6762 need=nil green=nil early=nil pp=173 fee=nil
   step 18415 225-240 n=15 n90=15 each=5974 need=nil green=nil early=nil pp=1201 fee=nil
   step 18438 240-255 n=15 n90=15 each=8898 need=nil green=nil early=nil pp=229 fee=nil
-  step 18446 255-270 n=15 n90=15 each=7384 need=nil green=nil early=nil pp=1500 fee=nil
+  step 27660 255-270 n=15 n90=15 each=9228 need=nil green=nil early=nil pp=971 fee=nil
   step 1257494 270-290 n=26 n90=28 each=8204 need=nil green=nil early=nil pp=822 fee=nil
   step 24901 290-300 n=10 n90=10 each=26522 need=nil green=nil early=nil pp=1774 fee=nil
-  raw 814 32 66
   raw 2320 25 10
-  raw 2321 165 100
-  raw 2324 44 25
+  raw 2321 166 100
+  raw 2324 60 25
   raw 2589 50 291
-  raw 2592 1194 48
-  raw 2604 184 50
+  raw 2592 1158 48
+  raw 2604 190 50
   raw 3577 30 263
   raw 4291 55 500
-  raw 4305 90 1295
+  raw 4305 94 1295
   raw 4338 25 622
   raw 4339 115 541
-  raw 5500 9 500
+  raw 5500 16 500
+  raw 6260 4 50
   raw 7067 10 1573
   raw 7076 78 844
   raw 7079 30 601
   raw 8343 30 2000
-  raw 11176 30 744
-  raw 14048 561 112
-  raw 14227 50 1613
+  raw 12810 60 390
+  raw 14048 531 112
+  raw 14227 110 1613
   raw 14256 60 1264
-  raw 14341 86 5000
+  raw 14341 71 5000
+  raw 14344 60 136
   raw 20520 80 1880
   raw 279959 1 1321
   made 2996 1 1 2963
-  made 2997 373 373 2964
+  made 2997 361 361 2964
   tool -279959 buy 279959
   train 2 500
   train 3 5000
   train 4 45000
 == 197 105-230 
-105-230 stall=nil total=558079
-  mats=487809
+105-230 stall=nil total=563526
+  mats=493649
   matsUnpriced=0
-  patterns=6620
+  patterns=5627
   patternsUnknown=0
-  fees=63650
+  fees=64250
   feesUnknown=0
   step 12047 105-107 n=3 n90=4 each=970 need=nil green=nil early=nil pp=404 fee=nil
   step 8467 107-110 n=3 n90=3 each=632 need=nil green=nil early=nil pp=nil fee=250
@@ -131,8 +135,11 @@
   step 6688 112-115 n=3 n90=3 each=870 need=nil green=nil early=nil pp=500 fee=nil
   step 8467 115-121 n=8 n90=9 each=632 need=nil green=nil early=nil pp=nil fee=nil
   step 3851 121-125 n=4 n90=4 each=1664 need=nil green=nil early=nil pp=1731 fee=nil
-  step 428424 125-137 n=16 n90=18 each=1196 need=nil green=nil early=nil pp=993 fee=nil
-  step 3851 137-140 n=5 n90=6 each=1664 need=nil green=nil early=nil pp=nil fee=nil
+  step 8467 125-127 n=4 n90=5 each=632 need=nil green=nil early=nil pp=nil fee=nil
+  step 6688 127-128 n=2 n90=2 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 8760 128-130 n=2 n90=2 each=2790 need=nil green=nil early=nil pp=nil fee=600
+  step 6688 130-132 n=4 n90=5 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 3851 132-140 n=12 n90=14 each=1664 need=nil green=nil early=nil pp=nil fee=nil
   step 3865 140-145 n=5 n90=5 each=3110 need=nil green=nil early=nil pp=nil fee=1000
   step 8764 145-150 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=900
   step 8764 150-155 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=nil
@@ -143,37 +150,38 @@
   step 12084 200-210 n=10 n90=10 each=6264 need=nil green=nil early=nil pp=80 fee=nil
   step 18404 210-225 n=15 n90=15 each=6762 need=nil green=nil early=nil pp=173 fee=nil
   step 18415 225-230 n=5 n90=5 each=5974 need=nil green=nil early=nil pp=1201 fee=nil
-  raw 814 32 66
-  raw 2321 130 100
-  raw 2324 44 25
-  raw 2592 699 48
-  raw 2604 94 50
+  raw 2321 131 100
+  raw 2324 60 25
+  raw 2592 663 48
+  raw 2604 100 50
   raw 3577 10 263
   raw 4291 55 500
-  raw 4305 90 1295
+  raw 4305 94 1295
   raw 4338 25 622
   raw 4339 115 541
-  raw 5500 9 500
+  raw 5500 16 500
+  raw 6260 4 50
   raw 7067 10 1573
   raw 7079 30 601
   raw 8343 30 2000
   raw 14048 95 112
   raw 14341 20 5000
-  made 2997 233 233 2964
+  made 2997 221 221 2964
   train 3 5000
   train 4 45000
 == 197 120-200 
-120-200 stall=nil total=301693
-  mats=278781
+120-200 stall=nil total=307872
+  mats=285103
   matsUnpriced=0
-  patterns=4262
+  patterns=3769
   patternsUnknown=0
-  fees=18650
+  fees=19000
   feesUnknown=0
-  step 8467 120-121 n=2 n90=2 each=632 need=nil green=nil early=nil pp=nil fee=250
-  step 3851 121-125 n=4 n90=4 each=1664 need=nil green=nil early=nil pp=1731 fee=nil
-  step 428424 125-137 n=16 n90=19 each=1196 need=nil green=nil early=nil pp=993 fee=nil
-  step 3851 137-140 n=5 n90=6 each=1664 need=nil green=nil early=nil pp=nil fee=nil
+  step 3851 120-125 n=5 n90=5 each=1664 need=nil green=nil early=nil pp=1731 fee=nil
+  step 6688 125-128 n=5 n90=6 each=870 need=nil green=nil early=nil pp=500 fee=nil
+  step 8760 128-130 n=2 n90=2 each=2790 need=nil green=nil early=nil pp=nil fee=600
+  step 6688 130-132 n=4 n90=5 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 3851 132-140 n=12 n90=14 each=1664 need=nil green=nil early=nil pp=nil fee=nil
   step 3865 140-145 n=5 n90=5 each=3110 need=nil green=nil early=nil pp=nil fee=1000
   step 8764 145-150 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=900
   step 8764 150-155 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=nil
@@ -181,19 +189,18 @@
   step 12048 170-185 n=15 n90=15 each=2582 need=nil green=nil early=nil pp=nil fee=4000
   step 12060 185-195 n=10 n90=10 each=3723 need=nil green=nil early=nil pp=1538 fee=nil
   step 12065 195-200 n=5 n90=5 each=3164 need=nil green=nil early=nil pp=nil fee=5000
-  raw 814 32 66
-  raw 2321 111 100
-  raw 2324 8 25
-  raw 2592 468 48
-  raw 2604 50 50
+  raw 2321 112 100
+  raw 2592 441 48
+  raw 2604 59 50
   raw 4291 55 500
-  raw 4305 90 1295
+  raw 4305 94 1295
   raw 4338 25 622
   raw 4339 75 541
-  raw 5500 9 500
+  raw 5500 17 500
+  raw 6260 4 50
   raw 7067 10 1573
   raw 8343 10 2000
-  made 2997 156 156 2964
+  made 2997 147 147 2964
   train 3 5000
 == 197 1-75 
 1-75 stall=nil total=21046
@@ -216,10 +223,10 @@
   made 2996 1 1 2963
   made 2997 15 15 2964
 == 197 150-300 
-150-300 stall=nil total=1268944
-  mats=1199227
+150-300 stall=nil total=1296075
+  mats=1226887
   matsUnpriced=0
-  patterns=7317
+  patterns=6788
   patternsUnknown=0
   fees=62400
   feesUnknown=0
@@ -232,7 +239,7 @@
   step 18404 210-225 n=15 n90=15 each=6762 need=nil green=nil early=nil pp=173 fee=nil
   step 18415 225-240 n=15 n90=15 each=5974 need=nil green=nil early=nil pp=1201 fee=nil
   step 18438 240-255 n=15 n90=15 each=8898 need=nil green=nil early=nil pp=229 fee=nil
-  step 18446 255-270 n=15 n90=15 each=7384 need=nil green=nil early=nil pp=1500 fee=nil
+  step 27660 255-270 n=15 n90=15 each=9228 need=nil green=nil early=nil pp=971 fee=nil
   step 1257494 270-290 n=26 n90=29 each=8204 need=nil green=nil early=nil pp=822 fee=nil
   step 24901 290-300 n=10 n90=10 each=26522 need=nil green=nil early=nil pp=1774 fee=nil
   raw 2321 40 100
@@ -245,32 +252,36 @@
   raw 7076 87 844
   raw 7079 30 601
   raw 8343 30 2000
-  raw 11176 30 744
-  raw 14048 579 112
-  raw 14227 50 1613
+  raw 12810 60 390
+  raw 14048 549 112
+  raw 14227 110 1613
   raw 14256 60 1264
-  raw 14341 89 5000
+  raw 14341 74 5000
+  raw 14344 60 136
   raw 20520 80 1880
   raw 279959 1 1321
   tool -279959 buy 279959
   train 3 5000
   train 4 45000
 == 197 100-250 Horde
-100-250 stall=nil total=713818
-  mats=643319
+100-250 stall=nil total=719265
+  mats=649159
   matsUnpriced=0
-  patterns=6849
+  patterns=5856
   patternsUnknown=0
-  fees=63650
+  fees=64250
   feesUnknown=0
-  step 12047 100-107 n=10 n90=11 each=970 need=nil green=nil early=nil pp=404 fee=nil
+  step 12047 100-107 n=10 n90=10 each=970 need=nil green=nil early=nil pp=404 fee=nil
   step 8467 107-110 n=3 n90=3 each=632 need=nil green=nil early=nil pp=nil fee=250
   step 12047 110-112 n=4 n90=5 each=970 need=nil green=nil early=nil pp=nil fee=nil
   step 6688 112-115 n=3 n90=3 each=870 need=nil green=nil early=nil pp=500 fee=nil
   step 8467 115-121 n=8 n90=9 each=632 need=nil green=nil early=nil pp=nil fee=nil
   step 3851 121-125 n=4 n90=4 each=1664 need=nil green=nil early=nil pp=1731 fee=nil
-  step 428424 125-137 n=16 n90=18 each=1196 need=nil green=nil early=nil pp=993 fee=nil
-  step 3851 137-140 n=5 n90=6 each=1664 need=nil green=nil early=nil pp=nil fee=nil
+  step 8467 125-127 n=4 n90=5 each=632 need=nil green=nil early=nil pp=nil fee=nil
+  step 6688 127-128 n=2 n90=2 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 8760 128-130 n=2 n90=2 each=2790 need=nil green=nil early=nil pp=nil fee=600
+  step 6688 130-132 n=4 n90=5 each=870 need=nil green=nil early=nil pp=nil fee=nil
+  step 3851 132-140 n=12 n90=14 each=1664 need=nil green=nil early=nil pp=nil fee=nil
   step 3865 140-145 n=5 n90=5 each=3110 need=nil green=nil early=nil pp=nil fee=1000
   step 8764 145-150 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=900
   step 8764 150-155 n=5 n90=5 each=5658 need=nil green=nil early=nil pp=nil fee=nil
@@ -282,33 +293,33 @@
   step 18404 210-225 n=15 n90=15 each=6762 need=nil green=nil early=nil pp=173 fee=nil
   step 18415 225-240 n=15 n90=15 each=5974 need=nil green=nil early=nil pp=1201 fee=nil
   step 18438 240-250 n=10 n90=10 each=8898 need=nil green=nil early=nil pp=229 fee=nil
-  raw 814 32 66
-  raw 2321 137 100
-  raw 2324 44 25
-  raw 2592 804 48
-  raw 2604 115 50
+  raw 2321 138 100
+  raw 2324 60 25
+  raw 2592 768 48
+  raw 2604 121 50
   raw 3577 30 263
   raw 4291 55 500
-  raw 4305 90 1295
+  raw 4305 94 1295
   raw 4338 25 622
   raw 4339 115 541
-  raw 5500 9 500
+  raw 5500 16 500
+  raw 6260 4 50
   raw 7067 10 1573
   raw 7079 30 601
   raw 8343 30 2000
   raw 14048 195 112
   raw 14227 20 1613
   raw 14341 40 5000
-  made 2997 268 268 2964
+  made 2997 256 256 2964
   train 3 5000
   train 4 45000
 == 164 1-300 
-1-300 stall=nil total=2875627
-  mats=2800747
+1-300 stall=nil total=2559606
+  mats=2472799
   matsUnpriced=0
-  patterns=12780
+  patterns=14707
   patternsUnknown=0
-  fees=62100
+  fees=72100
   feesUnknown=0
   step 3115 1-25 n=26 n90=26 each=365 need=nil green=nil early=nil pp=nil fee=nil
   step 3320 25-40 n=15 n90=15 each=730 need=nil green=nil early=nil pp=nil fee=100
@@ -328,55 +339,57 @@
   step 19667 125-135 n=14 n90=15 each=629 need=nil green=nil early=nil pp=nil fee=250
   step 3504 135-150 n=15 n90=15 each=3441 need=nil green=nil early=nil pp=530 fee=nil
   step 3504 150-160 n=10 n90=10 each=3441 need=nil green=nil early=nil pp=nil fee=nil
-  step 1252284 160-165 n=5 n90=5 each=3731 need=nil green=nil early=nil pp=1653 fee=nil
-  step 1252285 165-190 n=25 n90=25 each=6204 need=nil green=nil early=nil pp=1572 fee=nil
-  step 1252288 190-212 n=26 n90=28 each=5678 need=nil green=nil early=nil pp=1329 fee=nil
-  step 1252290 212-215 n=3 n90=3 each=14533 need=nil green=nil early=nil pp=1167 fee=nil
-  step 1252291 215-220 n=5 n90=5 each=14605 need=nil green=nil early=nil pp=1086 fee=nil
-  step 1252293 220-225 n=5 n90=5 each=18724 need=nil green=nil early=nil pp=924 fee=nil
+  step 3507 160-174 n=15 n90=15 each=5142 need=nil green=nil early=nil pp=368 fee=nil
+  step 3498 174-175 n=1 n90=1 each=13826 need=nil green=nil early=nil pp=4400 fee=nil
+  step 14380 175-182 n=8 n90=8 each=1369 need=nil green=nil early=nil pp=nil fee=2500
+  step 19668 182-185 n=6 n90=6 each=1757 need=nil green=nil early=nil pp=nil fee=2500
+  step 9931 185-205 n=20 n90=20 each=16080 need=nil green=nil early=nil pp=nil fee=5000
+  step 9939 205-210 n=5 n90=5 each=10382 need=nil green=nil early=nil pp=1944 fee=nil
+  step 9964 210-225 n=15 n90=15 each=7622 need=nil green=nil early=nil pp=891 fee=nil
   step 16640 225-232 n=8 n90=8 each=435 need=nil green=nil early=nil pp=nil fee=9000
-  step 1252293 232-240 n=8 n90=8 each=18724 need=nil green=nil early=nil pp=nil fee=nil
+  step 16644 232-235 n=3 n90=3 each=11436 need=nil green=nil early=nil pp=596 fee=nil
+  step 16645 235-240 n=5 n90=5 each=10736 need=nil green=nil early=nil pp=515 fee=nil
   step 15292 240-260 n=20 n90=20 each=20134 need=nil green=nil early=nil pp=1590 fee=nil
-  step 1252364 260-285 n=26 n90=26 each=33682 need=nil green=nil early=nil pp=1173 fee=nil
-  step 16725 285-300 n=15 n90=15 each=21472 need=nil green=nil early=nil pp=247 fee=nil
+  step 15295 260-275 n=15 n90=15 each=6457 need=nil green=nil early=nil pp=1185 fee=nil
+  step 16984 275-290 n=15 n90=15 each=36762 need=nil green=nil early=nil pp=932 fee=nil
+  step 16725 290-300 n=10 n90=10 each=21472 need=nil green=nil early=nil pp=247 fee=nil
   raw 1705 10 1895
   raw 2319 26 161
   raw 2605 30 100
   raw 2835 70 365
   raw 2836 63 284
-  raw 2838 579 122
+  raw 2838 192 122
   raw 2841 155 1879
   raw 2842 13 1798
   raw 2880 52 100
+  raw 3466 2 2000
   raw 3470 27 930
-  raw 3575 195 425
-  raw 3577 502 263
-  raw 3859 107 1421
-  raw 3860 116 1340
-  raw 4304 26 1376
+  raw 3575 359 425
+  raw 3577 48 263
+  raw 3860 320 1340
+  raw 4234 2 1046
   raw 5956 1 18
-  raw 6037 141 1003
-  raw 7075 13 925
-  raw 7077 140 763
-  raw 8170 104 230
-  raw 11371 360 949
-  raw 12359 820 921
+  raw 6037 24 1003
+  raw 7077 205 763
+  raw 7910 60 1290
+  raw 7966 71 754
+  raw 8170 60 230
+  raw 11184 12 96
+  raw 11371 450 949
+  raw 12359 736 921
   raw 12365 8 435
-  raw 12803 104 957
-  raw 249726 260 194
-  raw 251291 156 1429
-  made 3486 177 177 3337
+  made 3486 48 48 3337
   tool 162 buy 5956
   train 2 500
   train 3 5000
   train 4 45000
 == 165 50-250 
-50-250 stall=nil total=1017222
-  mats=926190
+50-250 stall=nil total=1144428
+  mats=1047775
   matsUnpriced=0
-  patterns=24232
+  patterns=19453
   patternsUnknown=0
-  fees=66800
+  fees=77200
   feesUnknown=0
   step 3756 50-70 n=20 n90=20 each=746 need=nil green=nil early=nil pp=nil fee=150
   step 9065 70-75 n=5 n90=5 each=1492 need=nil green=nil early=nil pp=nil fee=150
@@ -387,44 +400,41 @@
   step 3818 125-135 n=10 n90=10 each=1115 need=nil green=nil early=nil pp=nil fee=500
   step 1255095 135-150 n=15 n90=15 each=1845 need=nil green=nil early=nil pp=2000 fee=nil
   step 1255095 150-161 n=12 n90=13 each=1845 need=nil green=nil early=nil pp=nil fee=nil
-  step 3778 161-180 n=19 n90=19 each=5954 need=nil green=nil early=nil pp=3000 fee=nil
-  step 3777 180-190 n=10 n90=10 each=8544 need=nil green=nil early=nil pp=1700 fee=nil
-  step 1255074 190-205 n=15 n90=15 each=5819 need=nil green=nil early=nil pp=527 fee=nil
-  step 10529 205-215 n=10 n90=10 each=15435 need=nil green=nil early=nil pp=1357 fee=nil
-  step 10546 215-220 n=5 n90=5 each=17042 need=nil green=nil early=nil pp=1195 fee=nil
-  step 10548 220-225 n=5 n90=5 each=21264 need=nil green=nil early=nil pp=nil fee=4000
+  step 3778 161-165 n=4 n90=4 each=5954 need=nil green=nil early=nil pp=3000 fee=nil
+  step 7156 165-185 n=20 n90=20 each=5568 need=nil green=nil early=nil pp=nil fee=2400
+  step 10487 185-195 n=10 n90=10 each=7380 need=nil green=nil early=nil pp=nil fee=2000
+  step 10507 195-200 n=5 n90=5 each=7880 need=nil green=nil early=nil pp=nil fee=3000
+  step 10511 200-205 n=5 n90=5 each=15932 need=nil green=nil early=nil pp=nil fee=3000
+  step 10548 205-225 n=20 n90=20 each=21264 need=nil green=nil early=nil pp=nil fee=4000
   step 19058 225-235 n=14 n90=17 each=1150 need=nil green=nil early=nil pp=nil fee=5000
   step 1255048 235-240 n=5 n90=5 each=6890 need=nil green=nil early=nil pp=421 fee=nil
   step 19052 240-245 n=5 n90=5 each=7840 need=nil green=nil early=nil pp=32 fee=nil
   step 19061 245-250 n=5 n90=5 each=11588 need=nil green=nil early=nil pp=14000 fee=nil
-  raw 1529 38 151
+  raw 1529 8 151
   raw 2318 90 242
   raw 2319 220 161
   raw 2320 75 10
-  raw 2321 69 100
+  raw 2321 54 100
   raw 2325 5 1000
   raw 2457 20 983
-  raw 3827 30 13
-  raw 3864 19 1016
+  raw 3864 4 1016
   raw 4233 5 1127
-  raw 4234 60 1046
+  raw 4234 80 1046
   raw 4235 10 965
-  raw 4236 86 884
+  raw 4236 26 884
   raw 4246 5 74
   raw 4265 27 535
   raw 4289 30 50
-  raw 4291 30 500
-  raw 4304 220 1376
+  raw 4291 120 500
+  raw 4304 385 1376
   raw 4340 15 350
-  raw 5500 38 500
+  raw 5500 8 500
   raw 6260 5 50
   raw 6662 54 378
-  raw 8153 20 1607
+  raw 8167 60 473
   raw 8170 210 230
-  raw 8172 15 68
-  raw 8173 15 1987
+  raw 8343 5 2000
   raw 11083 54 277
-  raw 11137 30 1903
   raw 12803 20 957
   raw 14341 15 5000
   raw 279941 1 779
@@ -433,10 +443,10 @@
   train 3 5000
   train 4 50000
 == 171 1-300 
-1-300 stall=nil total=395226
-  mats=283901
+1-300 stall=nil total=402581
+  mats=293939
   matsUnpriced=0
-  patterns=24675
+  patterns=21992
   patternsUnknown=0
   fees=86650
   feesUnknown=0
@@ -444,10 +454,8 @@
   step 7183 12-40 n=28 n90=28 each=1832 need=nil green=nil early=nil pp=nil fee=nil
   step 1249630 40-50 n=10 n90=10 each=1366 need=nil green=nil early=nil pp=nil fee=150
   step 2329 50-55 n=5 n90=5 each=1670 need=nil green=nil early=nil pp=nil fee=50
-  step 3230 55-65 n=10 n90=10 each=1427 need=nil green=nil early=nil pp=1207 fee=nil
-  step 1250794 65-70 n=5 n90=5 each=909 need=nil green=nil early=nil pp=1139 fee=nil
-  step 3230 70-75 n=5 n90=5 each=1427 need=nil green=nil early=nil pp=nil fee=nil
-  step 1250789 75-82 n=8 n90=8 each=496 need=nil green=nil early=nil pp=1544 fee=nil
+  step 3230 55-75 n=20 n90=20 each=1427 need=nil green=nil early=nil pp=1207 fee=nil
+  step 3230 75-82 n=8 n90=8 each=1427 need=nil green=nil early=nil pp=nil fee=nil
   step 2335 82-90 n=8 n90=8 each=2942 need=nil green=nil early=nil pp=1045 fee=nil
   step 7179 90-115 n=25 n90=25 each=644 need=nil green=nil early=nil pp=nil fee=450
   step 1250795 115-122 n=8 n90=8 each=219 need=nil green=nil early=nil pp=1058 fee=nil
@@ -464,14 +472,14 @@
   step 11465 235-270 n=43 n90=46 each=546 need=nil green=nil early=nil pp=nil fee=12000
   step 17553 270-295 n=33 n90=36 each=663 need=nil green=nil early=nil pp=12000 fee=nil
   step 17577 295-300 n=5 n90=5 each=2741 need=nil green=nil early=nil pp=743 fee=nil
-  raw 765 60 35
-  raw 785 13 415
+  raw 765 73 35
+  raw 785 8 415
   raw 2447 28 1793
   raw 2449 5 1631
   raw 2450 8 1550
-  raw 2452 23 1388
-  raw 3355 43 245
-  raw 3356 32 164
+  raw 2452 36 1388
+  raw 3355 33 245
+  raw 3356 8 164
   raw 3357 10 83
   raw 3358 119 5
   raw 3371 124 4
@@ -490,14 +498,14 @@
   train 3 5000
   train 4 50000
   prefer kept 2329 cheaper=nil trip=nil nobetter=true
-  prefer kept 3230 cheaper=nil trip=nil nobetter=nil
+  prefer kept 3230 cheaper=29591 trip=nil nobetter=nil
 == 202 1-300 
-1-300 stall=nil total=615489
-  mats=537517
+1-300 stall=nil total=646230
+  mats=563468
   matsUnpriced=0
-  patterns=13507
+  patterns=14097
   patternsUnknown=0
-  fees=64465
+  fees=68665
   feesUnknown=0
   step 3918 1-20 n=19 n90=19 each=365 need=true green=nil early=nil pp=nil fee=nil
   step 3919 20-40 n=22 n90=23 each=656 need=nil green=nil early=nil pp=nil fee=nil
@@ -516,8 +524,12 @@
   step 3956 163-175 n=12 n90=12 each=1464 need=nil green=nil early=nil pp=nil fee=750
   step 3961 175-190 n=22 n90=25 each=512.6666667 need=nil green=nil early=nil pp=nil fee=900
   step 3967 190-195 n=6 n90=6 each=2000.6 need=nil green=nil early=nil pp=nil fee=1400
-  step 3968 195-225 n=34 n90=35 each=1707 need=nil green=nil early=nil pp=304 fee=nil
-  step 1266919 225-245 n=20 n90=20 each=2719 need=nil green=nil early=nil pp=504 fee=nil
+  step 3968 195-215 n=20 n90=20 each=1707 need=nil green=nil early=nil pp=304 fee=nil
+  step 12603 215-225 n=12 n90=12 each=2294 need=nil green=nil early=nil pp=nil fee=1800
+  step 12603 225-235 n=16 n90=18 each=2294 need=nil green=nil early=nil pp=nil fee=nil
+  step 12619 235-240 n=6 n90=6 each=3948 need=nil green=nil early=nil pp=nil fee=2400
+  step 1266921 240-242 n=3 n90=3 each=1092 need=nil green=nil early=nil pp=342 fee=nil
+  step 12620 242-245 n=3 n90=3 each=4017 need=nil green=nil early=nil pp=752 fee=nil
   step 12758 245-260 n=15 n90=15 each=6253 need=nil green=nil early=nil pp=nil fee=3000
   step 1317270 260-280 n=20 n90=20 each=4140 need=nil green=nil early=nil pp=1530 fee=nil
   step 28327 280-300 n=21 n90=21 each=1618.666667 need=nil green=nil early=nil pp=8000 fee=nil
@@ -530,11 +542,11 @@
   raw 2592 4 48
   raw 2835 22 365
   raw 2836 66 284
-  raw 2838 120 122
+  raw 2838 78 122
   raw 2840 17 1960
   raw 2841 8 1879
   raw 2842 10 1798
-  raw 3575 108 425
+  raw 3575 80 425
   raw 3577 16 263
   raw 3860 60 1340
   raw 4234 3 1046
@@ -542,24 +554,26 @@
   raw 4361 25 759
   raw 4363 31 597
   raw 4368 12 192
-  raw 4389 12 491
-  raw 4397 20 1843
   raw 4399 25 200
   raw 5956 1 18
+  raw 6037 9 1003
+  raw 7910 3 1290
   raw 9061 60 59
+  raw 10505 40 1095
   raw 10543 15 17
-  raw 10560 15 640
-  raw 10561 21 559
+  raw 10559 3 721
+  raw 10560 49 640
+  raw 10561 61 559
   raw 12359 20 921
   raw 14047 40 193
   raw 15992 60 648
   raw 15994 42 486
   raw 18631 20 889
   raw 249430 3 170
-  raw 260804 20 876
+  raw 249431 3 89
   made 4357 3 3 3918
   made 4364 49 49 3929
-  made 4377 106 106 3945
+  made 4377 64 64 3945
   made 4404 0 0 3973
   made 10558 0 0 12584
   tool 162 buy 5956
@@ -568,55 +582,52 @@
   train 3 5000
   train 4 50000
 == 333 1-300 
-1-300 stall=nil total=216584
-  mats=136431
+1-300 stall=nil total=237887
+  mats=157309
   matsUnpriced=0
-  patterns=16503
+  patterns=14128
   patternsUnknown=0
-  fees=63650
+  fees=66450
   feesUnknown=0
   step 1245320 1-3 n=2 n90=2 each=1860 need=true green=nil early=nil pp=nil fee=nil
   step 7418 3-10 n=7 n90=7 each=620 need=nil green=nil early=nil pp=nil fee=nil
-  step 14293 10-60 n=50 n90=50 each=60 need=nil green=nil early=nil pp=nil fee=50
-  step 7766 60-75 n=15 n90=15 each=22 need=nil green=nil early=nil pp=136 fee=nil
-  step 7766 75-105 n=30 n90=30 each=22 need=nil green=nil early=nil pp=nil fee=nil
-  step 1248459 105-120 n=15 n90=15 each=44 need=nil green=nil early=nil pp=525 fee=nil
-  step 7793 120-130 n=10 n90=10 each=88 need=nil green=nil early=nil pp=500 fee=nil
-  step 1248459 130-131 n=2 n90=2 each=44 need=nil green=nil early=nil pp=nil fee=nil
-  step 13501 131-140 n=9 n90=9 each=277 need=nil green=nil early=nil pp=nil fee=1500
-  step 1248460 140-150 n=10 n90=10 each=146 need=nil green=nil early=nil pp=1634 fee=nil
-  step 1248460 150-165 n=15 n90=15 each=146 need=nil green=nil early=nil pp=nil fee=nil
-  step 13642 165-185 n=20 n90=20 each=146 need=nil green=nil early=nil pp=nil fee=2800
+  step 14293 10-75 n=65 n90=65 each=60 need=nil green=nil early=nil pp=nil fee=50
+  step 14807 75-110 n=35 n90=35 each=82 need=nil green=nil early=nil pp=nil fee=200
+  step 7793 110-130 n=20 n90=20 each=88 need=nil green=nil early=nil pp=500 fee=nil
+  step 13501 130-150 n=20 n90=20 each=277 need=nil green=nil early=nil pp=nil fee=1500
+  step 13501 150-155 n=5 n90=5 each=277 need=nil green=nil early=nil pp=nil fee=nil
+  step 13631 155-175 n=20 n90=20 each=146 need=nil green=nil early=nil pp=nil fee=2600
+  step 13642 175-185 n=10 n90=10 each=146 need=nil green=nil early=nil pp=nil fee=2800
   step 13663 185-205 n=20 n90=20 each=146 need=nil green=nil early=nil pp=nil fee=3800
-  step 1248498 205-225 n=20 n90=20 each=292 need=nil green=nil early=nil pp=1391 fee=nil
-  step 1248498 225-236 n=13 n90=14 each=292 need=nil green=nil early=nil pp=nil fee=nil
-  step 13882 236-250 n=15 n90=15 each=906 need=nil green=nil early=nil pp=314 fee=nil
-  step 25127 250-260 n=10 n90=10 each=1933 need=nil green=nil early=nil pp=10000 fee=nil
-  step 1248528 260-265 n=5 n90=5 each=1521 need=nil green=nil early=nil pp=1204 fee=nil
-  step 1249114 265-300 n=39 n90=41 each=1229 need=nil green=nil early=nil pp=799 fee=nil
+  step 13687 205-210 n=5 n90=5 each=292 need=nil green=nil early=nil pp=1473 fee=nil
+  step 13663 210-225 n=22 n90=26 each=146 need=nil green=nil early=nil pp=nil fee=nil
+  step 13882 225-250 n=26 n90=26 each=906 need=nil green=nil early=nil pp=314 fee=nil
+  step 25127 250-262 n=13 n90=13 each=1933 need=nil green=nil early=nil pp=10000 fee=nil
+  step 13947 262-265 n=3 n90=3 each=2070 need=nil green=nil early=nil pp=694 fee=nil
+  step 15596 265-300 n=39 n90=41 each=1391 need=nil green=nil early=nil pp=1147 fee=nil
   raw 1210 1 1990
-  raw 4470 50 38
+  raw 4470 100 38
   raw 5500 1 500
   raw 6217 1 124
   raw 6338 1 622
-  raw 7080 39 520
+  raw 7078 39 682
   raw 7971 1 349
-  raw 8831 10 689
-  raw 8925 10 500
-  raw 10938 173 22
+  raw 8831 13 689
+  raw 8925 13 500
+  raw 10938 219 22
   raw 10940 6 1860
   raw 11082 1 358
-  raw 11083 10 277
+  raw 11083 26 277
   raw 11128 1 632
-  raw 11134 131 146
+  raw 11134 82 146
   raw 11135 1 65
   raw 11137 1 1903
   raw 11144 1 1336
-  raw 11174 15 906
-  raw 11176 20 744
+  raw 11174 26 906
+  raw 11176 19 744
+  raw 11178 3 582
   raw 11382 39 58
   raw 14343 117 217
-  raw 15407 5 33
   raw 247786 1 1334
   made 247786 3 1 1245320
   tool 373 make 6218
@@ -709,15 +720,14 @@
   train 3 10000
   train 4 nil
 == 171 75-275  WARLOCK
-75-275 stall=nil total=259944
-  mats=151908
+75-275 stall=nil total=275026
+  mats=168534
   matsUnpriced=0
-  patterns=21586
+  patterns=20042
   patternsUnknown=0
   fees=86450
   feesUnknown=0
-  step 1250789 75-82 n=8 n90=8 each=496 need=nil green=nil early=nil pp=1544 fee=nil
-  step 2335 82-90 n=8 n90=8 each=2942 need=nil green=nil early=nil pp=1045 fee=nil
+  step 2335 75-90 n=15 n90=15 each=2942 need=nil green=nil early=nil pp=1045 fee=nil
   step 7179 90-115 n=25 n90=25 each=644 need=nil green=nil early=nil pp=nil fee=450
   step 1250795 115-122 n=8 n90=8 each=219 need=nil green=nil early=nil pp=1058 fee=nil
   step 3173 122-130 n=8 n90=8 each=999 need=nil green=nil early=nil pp=nil fee=1500
@@ -733,13 +743,13 @@
   step 11465 235-270 n=43 n90=47 each=546 need=nil green=nil early=nil pp=nil fee=12000
   step 17553 270-275 n=5 n90=5 each=663 need=nil green=nil early=nil pp=12000 fee=nil
   raw 785 8 415
-  raw 2450 8 1550
-  raw 2452 8 1388
+  raw 2450 15 1550
+  raw 2452 15 1388
   raw 3355 33 245
-  raw 3356 32 164
+  raw 3356 8 164
   raw 3357 10 83
   raw 3358 119 5
-  raw 3371 49 4
+  raw 3371 48 4
   raw 3372 112 40
   raw 3820 81 580
   raw 3821 48 499
@@ -751,6 +761,7 @@
   train 2 500
   train 3 5000
   train 4 50000
+  prefer over 3230 with 2335 extra=7916
 == 171 75-275  WARRIOR
 75-275 stall=nil total=274587
   mats=168437
@@ -791,7 +802,6 @@
   train 2 500
   train 3 5000
   train 4 50000
-  prefer over 1250789 with 3230 extra=7391
   prefer over 1250795 with 7179 extra=2473
   prefer over 1250802 with 3177 extra=5284
   prefer kept 3173 cheaper=nil trip=nil nobetter=nil

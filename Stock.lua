@@ -304,6 +304,7 @@ end
 -- bags, where what you buy lands (nothing you already had is planned in, but what you buy now ticks off).
 function St.forRoute(id)
   if ns.settings().noOwn then return St.have(id).bags end
+  if ns.routeNoAlts() then local h = St.have(id) return h.bags + h.bank + (h.mail or 0) end
   return St.usable(id)
 end
 
@@ -312,6 +313,7 @@ end
 function St.owned()
   local out = St.ownedAll()
   if ns.settings().noAlts or ns.settings().noOwn then return out end
+  if ns.routeNoAlts() then return St.ownedAll(true) end
   -- less what the characters left out for an item have of it (St.skip)
   for _, items in pairs(St.skip or {}) do
     for id in pairs(items) do
@@ -326,15 +328,17 @@ function St.owned()
   return out
 end
 
-function St.ownedAll()
+-- here: this character only (one AH trip)
+function St.ownedAll(here)
   local out = {}
   if ns.settings().noOwn then return out end
+  local noAlts = here or ns.settings().noAlts
   local inv = St.shared()
   if inv then
-    local t = try(inv.owned, not ns.settings().noAlts)
+    local t = try(inv.owned, not noAlts)
     return type(t) == "table" and t or out
   end
-  local guid, noAlts, realms = ns.guid(), ns.settings().noAlts, ns.mailRealms()
+  local guid, realms = ns.guid(), ns.mailRealms()
   for g, c in pairs(EverlookCraftDB and EverlookCraftDB.chars or {}) do
     if g == guid or (not noAlts and ns.canMail(c, realms)) then
       for _, t in ipairs({ c.bags or {}, c.bank or {} }) do

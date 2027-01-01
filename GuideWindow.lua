@@ -42,7 +42,7 @@ local function route() local s = skillOf() return s and ns.plans.saved(s) end
 function G.trips(rt, skillNow)
   local Pl, St = ns.plans, ns.stock
   local buffer = settings().buffer
-  local noOwn, noAlts = settings().noOwn, settings().noAlts
+  local noOwn, noAlts = settings().noOwn, ns.routeNoAlts()
   -- every item the route still uses, for the room its stacks in your bags already take
   local need = Pl.remaining(rt, skillNow)
   local free = St.freeSlots and St.freeSlots()
@@ -84,6 +84,20 @@ function G.trips(rt, skillNow)
     nearest = function(ids) return (ns.map.nearest(ids, side)) end,
     laterUse = laterUse,
   }
+  -- the quests before the Discolored potions: their items come on the trip with the first Discolored step
+  local qc = Pl.questChain(rt, skillNow)
+  if qc then
+    -- the first step still ahead from the Discolored one on: the trip with its first part brings them
+    local first
+    for i = qc.at, #rt.steps do
+      if not done[i] and not (skillNow and skillNow >= rt.steps[i].to) then first = i; break end
+    end
+    ctx.extra = function(steps)
+      for _, c in ipairs(steps) do
+        if c.i == first and (c.part or 1) == 1 then return qc.items end
+      end
+    end
+  end
   -- Fetch from a character only when it is worth logging on to: what it saves (its items at what buying them costs,
   -- less postage and a few minutes of your time) is at least the set gold and share of the route's materials. Cheap
   -- vendor goods are bought, never fetched. Planned first with every character, then again without what is left out
@@ -353,7 +367,8 @@ end
 function G.notOnListLines(list)
   local out = { "Vendor goods are bought on the trip; what your alts hold comes by mail. Neither is on the AH list." }
   for _, x in ipairs(list) do
-    out[#out + 1] = x.how == "vendor" and ("%d %s: vendor, on the trip%s"):format(x.n, (ns.itemInfo(x.id)), x.cost and (" (" .. ns.money(x.cost) .. ")") or "")
+    local v = x.how == "vendor" and ns.plans.vendorOf(x.id)
+    out[#out + 1] = x.how == "vendor" and ("%d %s: not on the AH, from %s%s"):format(x.n, (ns.itemInfo(x.id)), v and ns.sources.npcAt(v) or "vendor unknown", x.cost and (" (" .. ns.money(x.cost) .. ")") or "")
       or ("%d %s: %s mails it"):format(x.n, (ns.itemInfo(x.id)), tostring(x.c.name))
   end
   return out
@@ -373,9 +388,111 @@ end
 -- A Gold row in Prep (and per trip in Bring) sets the trips' costs against what you carry; a trip too big for your
 -- bags stays one trip and says how to make room (G.bagWarning).
 -- Then the shopping list of the whole route (folded; click its heading).
+-- The player's answer: "ah" (one AH trip) or "vendor". A route planned the other way (or by an older version) is
+-- planned again from your skill now with that choice; what you already bought counts as yours.
+function G.choose(kind)
+  local rt = route()
+  if not rt then return end
+  local want = kind == "vendor"
+  if rt.vendorStops == want then
+    rt.tripChosen = true
+    G.render()
+    return
+  end
+  local job, err = ns.plans.calculateAsync(rt.skill, rt.to, nil, { vendorStops = want, tripChosen = true })
+  if not job then ns.print(err) end
+end
+
+-- The one question as rows: both options side by side with what each comes to, then the verdict.
+function G.choiceRows(rt, ch)
+  local out, M = {}, ns.moneyIcons or ns.money
+  local v = ch.vendor
+  local onlyTxt
+  if #ch.ah.only > 0 then
+    local parts = {}
+    for k, x in ipairs(ch.ah.only) do
+      if k > 3 then parts[#parts + 1] = ("+%d more"):format(#ch.ah.only - 3) break end
+      parts[#parts + 1] = ("%d %s (%s)"):format(x.n, (ns.itemInfo(x.id)) or "?", x.npc and ns.sources.npcAt(x.npc) or "vendor unknown")
+    end
+    onlyTxt = "Not on the AH, from a vendor either way: " .. table.concat(parts, "; ")
+  end
+  local old = rt.vendorStops ~= false and rt.tripChosen == nil and (ns.plans.skillNow(rt.skill) or 0) > (rt.from or 0)
+  out[#out + 1] = { kind = "head", text = old and "Finish the rest" or "How do you want to buy?", choiceHead = true }
+  out[#out + 1] = { kind = "note", choice = "ah", pick = ch.pick == "ah",
+    text = ("|cffe8eaefAll at the auction house:|r %s%s, one visit, then craft"):format(M(ch.ah.total), ch.unpriced > 0 and (" + %d not priced yet"):format(ch.unpriced) or ""),
+    texts = { ("|cffe8eaefAuction house:|r %s, one visit"):format(M(ch.ah.total)) },
+    act = old and "Finish with one AH trip" or "Buy it all at the AH",
+    tip = { title = "Everything at the auction house", lines = { ("%s for what the rest of the route needs, at today's AH prices (vendor goods too, at the AH price)."):format(ns.money(ch.ah.total)),
+      onlyTxt or "Everything is on the AH.", "Then the guide asks for no other stop but the trainers the route needs." } } }
+  out[#out + 1] = { kind = "note", choice = "vendor", pick = ch.pick == "vendor",
+    text = ("|cffe8eaefVendors where cheaper:|r %s + %s travel, ~%d min, %d stop%s"):format(M(v.goods), M(v.travel), v.minutes, v.stops, v.stops == 1 and "" or "s"),
+    texts = { ("|cffe8eaefVendors:|r %s + %s travel, %d stop%s"):format(M(v.goods), M(v.travel), v.stops, v.stops == 1 and "" or "s") },
+    act = "Plan the vendor route",
+    tip = { title = "Vendors where they are cheaper", lines = { ("Goods and patterns: %s."):format(ns.money(v.goods)),
+      ("Travel: ~%d min to %d stop%s, valued at your time (%s per 10 min, Value my time)."):format(v.minutes, v.stops, v.stops == 1 and "" or "s", ns.money(math.max(0, tonumber(ns.settings().timeGold) or 1) * 10000)),
+      "Flight, boat and portal fares are not in our data: not counted." } } }
+  local d = math.abs(ch.saves)
+  out[#out + 1] = { kind = "note", choiceVerdict = true, warn = ch.unpriced > 0,
+    text = ch.unpriced > 0 and ("%d item%s have no AH price yet: scan the auction house to compare"):format(ch.unpriced, ch.unpriced == 1 and "" or "s")
+      or ch.pick == "ah" and (ch.saves == 0 and "Both come to the same: the auction house saves the trips"
+      or ("The auction house is cheaper once travel is counted (by %s)"):format(M(d)))
+      or ("The vendor route saves %s after travel"):format(M(d)) }
+  return out
+end
+
+-- The quests before the Discolored potions as guide rows (ns.plans.questChain): a heading that says where the rule
+-- comes from, then one row per quest with its giver on Map and what to bring; done ones ticked.
+local function needText(e)
+  local name = e.name or (ns.itemInfo(e.id)) or ("item " .. e.id)
+  local t = ("%d %s"):format(e.n, name)
+  if e.from and #e.from > 0 then
+    local w = {}
+    for _, f in ipairs(e.from) do w[#w + 1] = ("%s %d%%"):format(f.name, math.floor(f.chance * 100 + 0.5)) end
+    t = t .. " (farm: " .. table.concat(w, ", ") .. ")"
+  elseif e.handed then
+    t = t .. " (the quest before gives it)"
+  end
+  return t
+end
+function G.questRows(qc)
+  local out = {}
+  local first = qc.quests[1]
+  local src = "From players' recordings, not in the game data: the characters that have this trainer's recipes had done these quests first."
+  out[#out + 1] = { kind = "note", warn = true, questHead = true,
+    text = qc.side == "a" and "Quests first: Odd Child teaches the Discolored potions only after these"
+      or "Quests first: the Discolored potions come only after these",
+    texts = { "Quests first (players' recordings)" },
+    tip = { title = "Quests before the Discolored potions", lines = { src,
+      "Their items are on the auction house list and the trip: buy them with the rest.",
+      "Allow Discolored potions off (the planner's settings) plans routes without them." } } }
+  for _, q in ipairs(qc.quests) do
+    local need = {}
+    for _, e in ipairs(q.needs) do need[#need + 1] = needText(e) end
+    local zone = ns.map.zoneName and ns.map.zoneName(q.map) or nil
+    local where = q.who .. (zone and (", " .. zone) or "")
+    local text = ("Quest: %s (%s)"):format(q.title, where)
+    local texts = { ("Quest: %s (%s)"):format(q.title, q.who), "Quest: " .. q.title }
+    if #need > 0 and not q.done then
+      local bring = ": bring " .. table.concat(need, ", ")
+      text = ("Quest: %s (%s)"):format(q.title, q.who) .. bring
+      table.insert(texts, 1, q.title .. bring)
+    end
+    local lines = { ("From %s%s %.1f %.1f."):format(q.who, zone and (", " .. zone) or "", q.x or 0, q.y or 0) }
+    if #need > 0 then lines[#lines + 1] = "Asks for: " .. table.concat(need, ", ") .. "." else lines[#lines + 1] = "Asks for no items: accept it and hand it in." end
+    lines[#lines + 1] = src
+    out[#out + 1] = { kind = "note", quest = q, done = q.done, right = q.done and "handed in" or nil,
+      npcs = (not q.done and q.npc and q.npc ~= 0) and { q.npc } or nil, why = "Quest", what = q.title,
+      text = text, texts = texts,
+      tip = { title = q.title, lines = lines } }
+  end
+  return out
+end
+
 function G.rows(rt, skillNow)
   local rows = {}
   if not rt then return rows end
+  -- prices as the route's choice says: one AH trip (the default), or vendor stops
+  ns.routeVendorStops = rt.vendorStops
   G.pcMemo, G.home = nil, nil
   local trips = G.trips(rt, skillNow) -- first: it decides which characters are worth fetching from (St.skip)
   G.tripList = trips
@@ -509,6 +626,18 @@ function G.rows(rt, skillNow)
       tip = { title = "An older route", lines = { "This route was planned before the auction house price of its patterns, the trip to their vendors and a warlock summon were counted.",
         "New route from your skill now plans it again with them (it asks first; this route stays under Earlier routes)." } } }
   end
+  -- the one question before anything is bought: everything at the AH, or vendors with the trips counted
+  if not rt.tripChosen then
+    local ok, ch = pcall(ns.plans.tripChoice, rt, skillNow, pats)
+    if ok and ch and (ch.ah.total > 0 or ch.vendor.total > 0) then
+      G.choice = ch
+      for _, r in ipairs(G.choiceRows(rt, ch)) do rows[#rows + 1] = r end
+    end
+  else
+    rows[#rows + 1] = { kind = "note", done = true, choiceMade = true,
+      text = rt.vendorStops and "Vendor route: vendors where they are cheaper" or "One trip: everything at the auction house",
+      right = "change", tip = { title = "Your choice for this route", lines = { "Click: ask again, with today's prices." } } }
+  end
   -- a route planned by an older version with recipes now left out by default (the Discolored potions): said on top
   local excl = ns.plans.excludedIn(rt)
   if #excl > 0 then
@@ -532,7 +661,7 @@ function G.rows(rt, skillNow)
         if not prepDone then rows[#rows + 1] = { kind = "pat", c = c, done = true, right = G.patternWhere(c) } end
       else
         local ol = ns.sources.optionLines(c)
-        local status = c.pick == "ah" and "buy on the AH" or c.pick == "vendor" and (c.vendorHow == "town" and "at its vendor" or "on the trip")
+        local status = c.pick == "ah" and "buy on the AH" or c.pick == "vendor" and ("at " .. (ns.sources.npcAt(c.vendor) or "vendor unknown"))
           or c.pick == "check" and "|cffffb040check the AH|r" or "|cffe06060no source|r"
         rows[#rows + 1] = { kind = "pat", c = c, head = true, right = status }
         for _, l in ipairs(ol.lines) do rows[#rows + 1] = { kind = "patopt", c = c, opt = l } end
@@ -663,29 +792,24 @@ function G.rows(rt, skillNow)
       -- have / need as the Bring rows count them (what the trips bring in all, and what of it you have on your
       -- characters), then what to do about the rest: "192 / 231, buy 39 (2g 35s for 39)"
       buyRows(nowBuy, trip1Need)
-      -- an item a character has that isn't worth fetching: why the AH part is bigger than the AH list may say (sent
-      -- before this fix, or before the fetch plan changed); one click puts the right count on the list
-      for _, e in ipairs(nw) do
-        if e.it.why ~= "vendor" then
-          local buyN
-          for _, x in ipairs(prep.buy) do if x.id == e.it.id then buyN = x.n end end
-          if buyN then
-            local name = (ns.itemInfo(e.it.id)) or "?"
-            rows[#rows + 1] = { kind = "note", addList = ("Add %d to the list"):format(e.it.n),
-              text = ("|cffffb040%d %s on %s aren't worth fetching:|r buy %d more (%s)"):format(e.it.n, name, tostring(e.c.name), e.it.n, ns.money(e.it.value)),
-              texts = { ("|cffffb040%d %s on %s:|r buy them instead (%s)"):format(e.it.n, name, tostring(e.c.name), ns.money(e.it.value)),
-                ("|cffffb040Buy %d %s more|r"):format(e.it.n, name) } }
-          end
-        end
+      -- one action for everything still to buy: every missing item on the one AH list (never only some of them)
+      local ahN, ahCost = 0, 0
+      for _, x in ipairs(prep.buy) do
+        local p, how = ns.prices.unit(x.id)
+        if how ~= "vendor" then ahN = ahN + 1; ahCost = ahCost + (p or 0) * x.n end
       end
-      if #prep.buy > 0 then rows[#rows + 1] = { kind = "note", text = "Add to shopping list (below) puts the AH part of all trips on EverlookDB Auctions' list.",
-        texts = { "Add to shopping list puts the AH part on your AH list.", "Add to shopping list: the AH part." } } end
+      if ahN > 0 then
+        rows[#rows + 1] = { kind = "note", addList = ("Add all %d to the AH list"):format(ahN),
+          text = ("|cffe8eaef%d item%s to buy at the auction house|r (%s)"):format(ahN, ahN == 1 and "" or "s", ns.money(ahCost)),
+          texts = { ("|cffe8eaef%d to buy at the AH|r"):format(ahN) },
+          tip = { title = "Everything still to buy", lines = { "One click puts every item the route still needs from the auction house on your list in EverlookDB Auctions (its Shopping tab), with the counts above." } } }
+      end
       -- what the AH list doesn't have: vendor goods (bought on the trip) and what your alts mail
       if #prep.buy > 0 and #notOnList > 0 then
         local parts = {}
         for k2, x in ipairs(notOnList) do
           if k2 > 3 then parts[#parts + 1] = ("+%d more"):format(#notOnList - 3) break end
-          parts[#parts + 1] = ("%d %s (%s)"):format(x.n, (ns.itemInfo(x.id)), x.how == "vendor" and "vendor, on the trip" or ("from " .. tostring(x.c.name)))
+          parts[#parts + 1] = ("%d %s (%s)"):format(x.n, (ns.itemInfo(x.id)), x.how == "vendor" and ("from " .. (ns.plans.vendorOf(x.id) and ns.sources.npcAt((ns.plans.vendorOf(x.id))) or "vendor unknown")) or ("from " .. tostring(x.c.name)))
         end
         rows[#rows + 1] = { kind = "note", notOnList = notOnList, text = "Not on the AH list: " .. table.concat(parts, ", "),
           texts = { ("Not on the AH list: %d item%s (vendor, your alts)"):format(#notOnList, #notOnList == 1 and "" or "s") },
@@ -742,6 +866,13 @@ function G.rows(rt, skillNow)
     -- the bags, handed out trip by trip: what the first trip carries isn't there for the next
     local bagsUsed, madeFromOf = {}, {}
     local function bagsLeft(id) return math.max(0, ns.stock.have(id).bags - (bagsUsed[id] or 0)) end
+    -- the quests before the Discolored potions: once, before the first row that learns or crafts one
+    local qc, questShown = ns.plans.questChain(rt, skillNow), false
+    local function questRows()
+      if questShown or not qc then return end
+      questShown = true
+      for _, r in ipairs(G.questRows(qc)) do rows[#rows + 1] = r end
+    end
     for k, t in ipairs(trips) do
       local key = ("%d-%d"):format(t.from, t.to)
       local open = not G.collapsed[key]
@@ -980,7 +1111,7 @@ function G.rows(rt, skillNow)
             elseif r.how == "vendor" then
               npc = G.vendorFor(r.id, t)
               local u = ns.prices.unit(r.id)
-              how = ("buy at %s%s"):format(npc and ns.DATA.npcs[npc] and ns.DATA.npcs[npc][1] or "a vendor", u and (", " .. ns.money(u * short)) or "")
+              how = ("buy at %s%s"):format(npc and ns.sources.npcAt(npc) or "vendor unknown", u and (", " .. ns.money(u * short)) or "")
             else
               local alt, bank
               for _, f in ipairs(r.fetch or {}) do if f.where == "alt" and not alt then alt = f.c elseif f.where == "bank" then bank = true end end
@@ -1089,10 +1220,10 @@ function G.rows(rt, skillNow)
             rows[#rows + 1] = { kind = "note", buyAll = toBuy, npcs = v and not (ns.merchant and ns.merchant.sells and ns.merchant.sells(toBuy[1].id)) and { v } or nil,
               why = "Buy", what = ("this trip's %d item%s"):format(n, s),
               text = vn and ("|cffe8eaefAt %s:|r buy what this trip needs (%d item%s)"):format(vn, n, s)
-                or ("|cffe8eaefAt the vendor:|r buy what this trip needs (%d item%s)"):format(n, s),
+                or ("|cffe8eaefVendor unknown:|r what this trip needs from a merchant (%d item%s)"):format(n, s),
               texts = { vn and ("|cffe8eaefAt %s:|r buy this trip's %d item%s"):format(vn, n, s) or nil,
                 vshort and ("|cffe8eaefAt %s:|r buy %d item%s"):format(vshort, n, s) or nil,
-                ("|cffe8eaefAt the vendor:|r buy this trip's %d item%s"):format(n, s) } }
+                ("|cffe8eaefVendor unknown:|r %d item%s"):format(n, s) } }
           end
         end
         for _, m in ipairs(t.make) do
@@ -1144,7 +1275,10 @@ function G.rows(rt, skillNow)
         local craftAt = #rows
         local ti = 1
         local function trainUpTo(s)
-          while train[ti] and (s == nil or train[ti].at <= s) do rows[#rows + 1] = train[ti]; ti = ti + 1 end
+          while train[ti] and (s == nil or train[ti].at <= s) do
+            if train[ti].l and ns.plans.isDiscolored(train[ti].l.r) then questRows() end
+            rows[#rows + 1] = train[ti]; ti = ti + 1
+          end
         end
         local allDone = true
         local tls, ki = rt.tools or {}, 1
@@ -1181,6 +1315,7 @@ function G.rows(rt, skillNow)
           end
           local isDone = done[c.i] or (skillNow and skillNow >= st.to) or false
           if not isDone then allDone = false end
+          if not isDone and ns.plans.isDiscolored(rec) then questRows() end
           rows[#rows + 1] = { kind = "step", i = c.i, st = st, done = isDone, current = (c.i == cur and k == 1) or c.i == G.viewStep, part = c.part, parts = c.parts,
             chunkTo = c.part and c.to or nil, trainer = t.trainer }
           -- where the step's products go, and when: sold at the vendor nearest the trainer, or mailed to an enchanter
@@ -1542,8 +1677,8 @@ function G.outRow(o, t)
     row.text = ("|cffe8eaefSell|r %d %s at the auction house%s"):format(o.n, name, every)
     row.texts = { ("|cffe8eaefSell|r %d %s at the AH"):format(o.n, name), ("|cffe8eaefSell|r %d %s"):format(o.n, name) }
   else
-    row.text = ("|cffe8eaefSell|r %d %s at %s%s"):format(o.n, name, vname or "a vendor", every)
-    row.texts = { ("|cffe8eaefSell|r %d %s at %s"):format(o.n, name, vname or "a vendor"), ("|cffe8eaefSell|r %d %s"):format(o.n, name) }
+    row.text = ("|cffe8eaefSell|r %d %s at %s%s"):format(o.n, name, vname or "any merchant", every)
+    row.texts = { ("|cffe8eaefSell|r %d %s at %s"):format(o.n, name, vname or "any merchant"), ("|cffe8eaefSell|r %d %s"):format(o.n, name) }
     if vendor then row.npcs, row.why, row.what = { vendor }, "Sell", ("%d %s"):format(o.n, name) end
   end
   if o.every then tip.lines[#tip.lines + 1] = ("Your bags keep %d slots for them: clear them out every %d crafts."):format(t.outRoom or 0, o.every) end
@@ -1704,9 +1839,8 @@ function G.buyAll(list)
 end
 
 -- send what the route still has to buy at the auction house to EverlookDB Auctions (else Auctionator)
-function G.send()
-  local rt = route()
-  if not rt then return end
+-- what "Add to the AH list" puts on it: { { id, n[, planned] } }
+function G.sendItems(rt)
   local items = ns.plans.auctionItems(ns.plans.shopping(rt, ns.plans.skillNow(rt.skill)))
   -- the prep's auction house list, when there is one: the whole route's, less what your alts mail over
   if G.prep and #G.prep.buy > 0 then
@@ -1720,6 +1854,21 @@ function G.send()
   for _, c in ipairs(G.pats or {}) do
     if not c.owned and c.pick == "ah" and c.ah then items[#items + 1] = { c.item, 1, planned = { count = 1, each = c.ah.price, at = time() } } end
   end
+  return items
+end
+
+-- the button's words: exactly what it adds ("Add 4 Goldthorn +2 more to the AH list")
+function G.sendLabel(items)
+  if not items or #items == 0 then return "Nothing to buy at the AH" end
+  local first = items[1]
+  local more = #items > 1 and (" +%d more"):format(#items - 1) or ""
+  return ("Add %d %s%s to the AH list"):format(first[2], (ns.itemInfo(first[1])) or "?", more)
+end
+
+function G.send()
+  local rt = route()
+  if not rt then return end
+  local items = G.sendItems(rt)
   local name = ns.profName(rt.skill) .. " skill-up"
   local total = 0
   for _, it in ipairs(items) do
@@ -2070,9 +2219,9 @@ function G.learnAction(rec)
       return { kind = "ah", item = c.item, text = ("Buy pattern on the AH (%s)"):format(ns.money(c.ah.price, true)),
         why = ("%s is on the auction house for %s. At the auction house this button searches for it."):format(pn, ns.money(c.ah.price)) }
     elseif c.vendor then
-      local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "its vendor"
+      local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "vendor unknown"
       return { kind = "vendor", npc = c.vendor, text = ("Buy pattern: %s%s"):format(who, c.vprice and (" (" .. ns.money(c.vprice, true) .. ")") or ""),
-        why = ("%s sells %s: %s. The button pins it on your map."):format(who, pn, ns.sources.npcPlace(c.vendor) or "?") }
+        why = ("%s sells %s: %s. The button pins it on your map."):format(who, pn, ns.sources.npcAt(c.vendor) or "place not known") }
     end
     return { kind = "none", text = "Find the pattern first", why = ("No vendor of %s is known and the auction house has none today."):format(pn) }
   end
@@ -2082,9 +2231,9 @@ function G.learnAction(rec)
   local fee = rec.fee and (" (" .. ns.money(rec.fee, true) .. ")") or ""
   if who then
     return { kind = "trainer", npc = id, npcs = npcs, text = ("Learn from %s%s"):format(who, fee),
-      why = ("%s teaches %s: %s. The button pins the trainer on your map."):format(who, rec.name, ns.sources.npcPlace(id) or "?") }
+      why = ("%s teaches %s: %s. The button pins the trainer on your map."):format(who, rec.name, ns.sources.npcAt(id) or "place not known") }
   end
-  return { kind = "trainer", text = "Learn it from your trainer" .. fee, why = ("A %s trainer teaches %s."):format(ns.profName(rec.skill), rec.name) }
+  return { kind = "trainer", text = "Learn it (trainer unknown)" .. fee, why = ("Which %s trainer teaches %s isn't in our data."):format(ns.profName(rec.skill), rec.name) }
 end
 
 -- the main button's click on a learn action
@@ -2126,7 +2275,10 @@ function G.paintCraft()
   local rec, n = stepRecipe()
   if G.curPacked == false then
     G.craftState = nil
-    card.go:SetText("Fill shopping list")
+    local rt = route()
+    local ok, items = pcall(G.sendItems, rt)
+    G.sendNow = ok and items or nil
+    card.go:SetText(G.sendLabel(G.sendNow))
     setBlocked(card.go, false)
     card.one:Hide()
   elseif rec then
@@ -2164,14 +2316,23 @@ function G.paintCraft()
 end
 
 function G.goTip()
-  if G.curPacked == false then return "Fill shopping list" end
+  if G.curPacked == false then return G.sendLabel(G.sendNow) end
   local st = G.craftState
   if not st then return nil end
   return st.key == "missing" and "Missing materials" or st.text
 end
 
 function G.goBody()
-  if G.curPacked == false then return "The trip you are on isn't packed yet: puts what it still needs on your shopping list." end
+  if G.curPacked == false then
+    local items = G.sendNow or {}
+    if #items == 0 then return "The trip you are on isn't packed, and nothing of it is on the auction house: the Bring list says where the rest comes from." end
+    local parts = {}
+    for k, it in ipairs(items) do
+      if k > 8 then parts[#parts + 1] = ("+%d more"):format(#items - 8) break end
+      parts[#parts + 1] = ("%d %s"):format(it[2], (ns.itemInfo(it[1])) or "?")
+    end
+    return "Puts these on your auction house list (EverlookDB Auctions: its Shopping tab): " .. table.concat(parts, ", ") .. "."
+  end
   local st = G.craftState
   if not st then return nil end
   local rec = stepRecipe()
@@ -2239,7 +2400,7 @@ function G.bringStatus(row)
         or (only and "in mailbox" or ("%d in mailbox"):format(mail))) .. "|r"
     end
     if vend > 0 then
-      local at = vname and (" at " .. vname) or " at a vendor"
+      local at = vname and (" at " .. vname) or " (vendor unknown)"
       out[#out + 1] = gold .. (long == 2 and (("buy %d%s on the way"):format(vend, at) .. (cost and (" \194\183 " .. cost) or ""))
         or long == 1 and (("buy %d on the way"):format(vend) .. (cost and (" \194\183 " .. cost) or ""))
         or ("buy %d"):format(vend)) .. "|r"
@@ -2529,6 +2690,7 @@ local function makeRow(f, i)
     if pc and G.patternClick(pc.item, button) then G.render() return end
     if row.patSearch and button ~= "RightButton" and G.ahOpen then G.searchPattern(row.patSearch.item); G.render() return end
     if row.oldCosts and button ~= "RightButton" then G.confirmNew = true; G.render() return end
+    if row.choiceMade and button ~= "RightButton" then local rt = route(); if rt then rt.tripChosen = nil end; G.render() return end
     if row.undo or row.doneStep then
       G.markDone(route().skill, row.undo or row.doneStep, false)
       return
@@ -2832,6 +2994,12 @@ function paintRow0(r, row, rt, skillNow)
       end
       withButton(r, r.act)
     end
+    if row.choice then
+      r.act:SetText(row.act)
+      r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+      r.act.fn = function() G.choose(row.choice) end
+      withButton(r, r.act)
+    end
     if row.oldCosts then
       r.act:SetText("New route from your skill now")
       r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
@@ -2849,7 +3017,7 @@ function paintRow0(r, row, rt, skillNow)
       r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
     end
     r.name:SetText(row.text)
-    r.name:SetTextColor(rgba(row.warn and T.danger or T.muted))
+    r.name:SetTextColor(rgba(row.warn and T.danger or (row.pick or row.choiceVerdict) and T.text or T.muted))
     -- a character to mail from: how many items are still to send, ticked when all of them are here
     if row.right then r.right:SetText(row.right) end
     r.tick:SetShown(row.done or false)
@@ -2926,7 +3094,7 @@ function paintRow0(r, row, rt, skillNow)
         r.tick:SetShown(true); r.tick:SetVertexColor(rgba(T.gold))
         r.right:SetText("|cfff5c657\226\128\148 / 1|r")
         if c.vendor then G.setMap(r, { c.vendor }, "Buy", c.name) end
-        local who = c.vendor and ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "its vendor"
+        local who = c.vendor and ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "vendor unknown"
         local place = c.vendor and ns.sources.place(c.vendor)
         fitText(r.name, nameRoom(r), {
           label .. ("  |cfff5c657buy at %s, %s on the way (%s)|r"):format(who, place or "?", ns.money(c.vprice)),
@@ -2988,7 +3156,8 @@ function paintRow0(r, row, rt, skillNow)
         return
       end
       -- where the rest is, then what to buy: "18 in bank, 10 on Isa; buy 12 at a vendor"
-      local buy = row.buyN > 0 and (row.how == "vendor" and ("buy %d at a vendor"):format(row.buyN)
+      local vn = row.how == "vendor" and G.vendorFor and G.vendorFor(row.id) or nil
+      local buy = row.buyN > 0 and (row.how == "vendor" and ("buy %d at %s"):format(row.buyN, vn and ns.sources.npcAt(vn) or "a merchant (vendor unknown)")
         or row.how == "ah" and ("buy %d at the AH"):format(row.buyN) or ("find %d"):format(row.buyN)) or nil
       if buy and row.how == "vendor" and ns.merchant and ns.merchant.sells(row.id) then
         r.buy.id, r.buy.n = row.id, row.buyN
@@ -3099,7 +3268,7 @@ function paintRow0(r, row, rt, skillNow)
     local price = c.owned and "" or c.pick == "ah" and c.ah and ns.money(c.ah.price) or c.vprice and ns.money(c.vprice) or ""
     r.right:SetText(c.owned and (G.patternWhere(c) or "") or price)
     if not c.owned and c.pick == "vendor" and c.vendor then G.setMap(r, { c.vendor }, "Buy", c.name) end
-    local what = c.owned and nil or c.pick == "ah" and "on the AH" or c.pick == "vendor" and ("from " .. (ns.sources.npcPlace(c.vendor) or "its vendor"))
+    local what = c.owned and nil or c.pick == "ah" and "on the AH" or c.pick == "vendor" and ("from " .. (ns.sources.npcAt(c.vendor) or "vendor unknown"))
       or c.pick == "check" and "|cffffb040check the AH first|r" or "|cffe06060no source|r"
     fitText(r.name, nameRoom(r), { what and (label .. "  |cff8d94a3" .. what .. "|r") or nil, label })
     r.tick:SetShown(c.owned)

@@ -263,6 +263,9 @@ function T.build(rt, ctx)
     if not trip or #trip.steps == 0 then return end
     trip.why = why
     local peak, raw, make, sell, keep, later, at = load(trip.steps)
+    -- what else the trip brings (the items the quests before the Discolored potions ask for): ctx.extra(steps)
+    local extra = ctx.extra and ctx.extra(trip.steps)
+    for id, n in pairs(extra or {}) do raw[id] = (raw[id] or 0) + n end
     trip.slots, trip.make, trip.sell, trip.keep, trip.makeLater = peak, make, sell, keep, later
     trip.matSlots, trip.outRoom, trip.outs = at.mat, at.out, at.outs
     -- more than the bags hold: still one trip (one trainer, one place); the guide warns and says how to make room
