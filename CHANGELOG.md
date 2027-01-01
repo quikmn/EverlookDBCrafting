@@ -1,5 +1,14 @@
 # EverlookDB Crafting
 
+## v0.31.1 (2027-01-01)
+
+- Merchant's Favor recipes worth buying: a bind-on-pickup item now counts only when it is still useful at level 60. That means required level 52 or higher, or a place on a spec's BiS list on everlookdb.com (in a set, or among the 3 best choices for its slot). The level-50 sets (item level 55 belts, sandals and maces) no longer count: 13 of those 20 items are on no BiS list, and the rest rank 4th or lower in their slot. Seven lower pieces count now because they are on a BiS list: Talons of Wrath, Libram of Invocation, Warder's Wristguards, Warder's Sabatons, Warder's Waistguard, Sentinel's Waistguard and Skulker's Leather Waistguard. Tailoring keeps only the two reagent bags. For Tailoring and Alchemy that is 19 recipes and 3,060 Favor, and Honored is enough.
+- Customize selection in the goal step: every Merchant's Favor recipe for your professions, with its Favor, the standing it needs and a short reason ("levelling gear, BoP level 45", "on 9 specs' BiS lists", "enchant, skill 250"). Each recipe has a Want / Don't want button. The goals, the Favor, the AH list and the steps then count only what you want. Your choices are saved per character. Back to suggested undoes them.
+- The recipes goal is now called "Only the recipes worth buying" (or "Only your chosen recipes"). The verdict line says "no pet or mount". It never adds the pet or the mount.
+- Crate Return in the plan: when a goal needs more reputation than the writs give at a good price, the plan uses Forged Delivery Receipts. Each receipt costs 15 Favor from Dianne Softstep (Redridge Mountains 9.0 76.6) or Kurvelk Shadowhoof (The Barrens 49.8 30.0). Used on an empty Waylaid Crate and handed to Marcy Baker or Dokimi, it gives +50 reputation, as many times as you like. The step names the vendor and has a Map button. It shows the cost per 1,000 reputation next to the writs' cost, and it says that Favor spent on receipts doesn't go to recipes. The empty crates go on the AH list.
+- The crates step now says why there are so many: crates are the only source of Merchant's Favor (writs give reputation). It also says what the Favor is for (the recipes, the pet or mount, the receipts) and that fewer recipes means fewer crates. Crates give Favor and no reputation; hand-ins recorded up to 31 Dec match our data. The 40 Favor for an Artisan crafted crate comes from AllTheThings and no one has recorded it at a hand-in yet; the step says so.
+- The Shipping Label, You're Hired! and Special Deliveries now say "once per character". This explains why they show again on another character. The quest you can repeat is Crate Return.
+
 ## v0.31.0 (2027-01-01)
 
 - /ecraft trade and /ecraft writs open on the Merchant's Favor plan: one thing to do now, the next 3 steps, and the old lists behind Show details.
