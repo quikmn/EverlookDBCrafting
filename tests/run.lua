@@ -1414,7 +1414,10 @@ step("trips written out: a Bring row per item, ticked when in your bags, 1 / 2 w
   -- nothing in the bags: every row short, the heading counts them
   local trips = tripRows()
   check(#trips >= 1 and trips[1].head.current, "the current trip first")
-  eq(plainText(trips[1].head.right), ("Not packed: %d missing"):format(#t1.bring), "nothing in the bags")
+  -- (vendor goods the gold you carry pays for are bought on the way: not missing)
+  local missing = 0
+  for _, x in ipairs(t1.bring) do local _, how = ns.prices.unit(x.id); if how ~= "vendor" then missing = missing + 1 end end
+  eq(plainText(trips[1].head.right), ("Not packed: %d missing"):format(missing), "nothing in the bags")
   -- one item partly in the bags: "1 / n"
   local b = t1.bring[1]
   for _, x in ipairs(t1.bring) do if x.n >= 2 then b = x break end end
@@ -1441,7 +1444,8 @@ step("trips written out: a Bring row per item, ticked when in your bags, 1 / 2 w
     end
   end
   check(said and plainText(said):find(("^%d x "):format(b.n)), "bring row: " .. tostring(said))
-  eq(plainText(right), "in bags", "the count")
+  eq(plainText(right), ("%d / %d"):format(b.n, b.n), "the count")
+  check(plainText(said):find("ready in your bags", 1, true) or plainText(said):find("in bags", 1, true), "the status: " .. plainText(said))
   -- partly in the bags on screen: "1 / n"
   me.bags[b.id] = 1
   G.render()
@@ -1743,6 +1747,134 @@ step("packing is the gate: an unpacked trip shows what to pack and where it woul
   check(t3.packed and #t3.bring == 0, "the Bring list folds")
   check(t3.steps > 0 and not t3.start and not t3.stall, "packed: the steps open")
   eq(G.curPacked, true, "the card shows the recipe")
+  G.openSteps, G.started = true, {}
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+  EverlookCraftChar.routes[197] = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("packed counts the mailbox and the vendor: all in the mailbox is ready with a note; vendor goods the gold pays for aren't missing; short of gold they are", function()
+  local G, St = ns.guide, ns.stock
+  local me = ns.me()
+  local keepBags, keepBank, keepFree, keepHave, keepMoney = me.bags, me.bank, St.freeSlots, St.have, MOCK.money
+  me.bags, me.bank = {}, {}
+  local mail = {}
+  St.have = function(id) local h = keepHave(id); h.mail = (h.mail or 0) + (mail[id] or 0) return h end
+  St.freeSlots = function() return 60 end
+  G.openSteps, G.started = nil, {}
+  local rt = ns.plans.calculate(197, 200, 120)
+  check(rt, "no route")
+  local function trip1()
+    local out = { bring = {}, steps = 0 }
+    local n = 0
+    for _, r in ipairs(G.rows(rt, 120)) do
+      if r.tripHead then n = n + 1; if n == 1 then out.head = r end end
+      if n == 1 then
+        if r.kind == "item" and r.mode == "bring" then out.bring[#out.bring + 1] = r end
+        if r.kind == "step" then out.steps = out.steps + 1 end
+        if r.stall then out.stall = r end
+        if r.kind == "note" and r.text == "All packed" then out.packed = r end
+      end
+    end
+    return out
+  end
+  local t = trip1()
+  local vendorIds, others = {}, {}
+  for _, r in ipairs(t.bring) do
+    check(not r.mix and not r.pickup, "a plain route: " .. tostring(r.id))
+    if r.how == "vendor" then vendorIds[r.id] = r.need else others[r.id] = r.need end
+  end
+  check(next(vendorIds) and next(others), "the trip needs vendor goods and other materials")
+  -- 1. everything in this character's mailbox: ready, with the mailbox note; the Bring list stays open
+  for id, n in pairs(vendorIds) do mail[id] = n end
+  for id, n in pairs(others) do mail[id] = n end
+  local t1 = trip1()
+  check(t1.head.packed, "all in the mailbox: not packed (" .. tostring(t1.head.right) .. ")")
+  local things = 0
+  for _ in pairs(vendorIds) do things = things + 1 end
+  for _ in pairs(others) do things = things + 1 end
+  check(t1.head.right:find(("Ready to go|r |cff5aa9ff\194\183 pick up %d things from your mailbox first"):format(things), 1, true), "heading: " .. t1.head.right)
+  check(not t1.packed and #t1.bring > 0, "the Bring list stays open")
+  for _, r in ipairs(t1.bring) do
+    eq(r.inMail, r.need, "in the mailbox: " .. r.id)
+    check(G.bringStatus(r).full == "ready for pickup in your mailbox", "status: " .. G.bringStatus(r).full)
+  end
+  check(t1.steps > 0 and not t1.stall, "ready: the steps open, no stall line")
+  -- mixed: part in the bags, the rest in the mailbox
+  local anyId = next(others)
+  me.bags[anyId] = 1
+  local mixed
+  for _, r in ipairs(trip1().bring) do if r.id == anyId then mixed = r end end
+  if mixed.need > 1 then
+    eq(G.bringStatus(mixed).full, ("1 ready in your bags, %d ready for pickup in your mailbox"):format(mixed.need - 1), "mixed status")
+  end
+  me.bags[anyId] = nil
+  -- 2. the other materials in the bags, the vendor goods not: bought on the way with the gold you carry
+  mail = {}
+  for id, n in pairs(others) do me.bags[id] = n end
+  local t2 = trip1()
+  check(t2.head.packed, "vendor goods with gold: not packed (" .. tostring(t2.head.right) .. ")")
+  eq(t2.head.right, "|cff62cf88Ready to go|r", "no mailbox note")
+  for _, r in ipairs(t2.bring) do
+    if vendorIds[r.id] then
+      eq(r.onVendor, r.need, "bought on the way: " .. r.id)
+      local st = G.bringStatus(r)
+      check(st and st.full:find(("^buy %d at .+ on the way"):format(r.need)) and st.full:find(" for " .. r.need, 1, true), "vendor status: " .. tostring(st and st.full))
+    end
+  end
+  check(not t2.stall, "no stall with the gold for the vendor")
+  eq(ns.trips.stall(t2.head.trip, function(id) return me.bags[id] or 0 end, ns.matsOf, ns.planner.chance,
+    { gold = MOCK.money, spend = t2.head.trip.spend.list }), nil, "T.stall buys the vendor goods at the start")
+  -- 3. no gold: the vendor rows are missing, and the trip stops at the first step that needs one
+  MOCK.money = 0
+  local t3 = trip1()
+  check(not t3.head.packed, "packed without the gold")
+  local missing = 0
+  for _, r in ipairs(t3.bring) do
+    if vendorIds[r.id] then check(not r.covered and (r.onVendor or 0) == 0, "unpaid vendor row covered: " .. r.id); missing = missing + 1 end
+  end
+  check(t3.head.right:find(("Not packed: %d missing"):format(missing + 1), 1, true), "missing: the vendor rows and the gold row: " .. t3.head.right)
+  check(t3.stall, "no stall line without the gold")
+  MOCK.money = keepMoney
+  -- T.stall: the vendor goods bought at the start as far as the gold goes, the mailbox taken; it stops at the
+  -- first item it couldn't pay for
+  local V1, V2 = 91001, 91002
+  local A = { spell = 1, creates = 0, mats = { { V1, 1 } } }
+  local B = { spell = 2, creates = 0, mats = { { V2, 1 } } }
+  local trip = { steps = { { i = 1, r = A, n = 10, from = 10, to = 20 }, { i = 2, r = B, n = 10, from = 20, to = 30 } }, make = {}, makeLater = {} }
+  local spend = { { kind = "vendor", id = V1, n = 10, cost = 100, first = true }, { kind = "vendor", id = V2, n = 10, cost = 100, first = true } }
+  local none = function() return 0 end
+  local chance = function() return 1 end
+  eq(ns.trips.stall(trip, none, ns.matsOf, chance, { gold = 200, spend = spend }), nil, "gold for both: all the way")
+  local stop = ns.trips.stall(trip, none, ns.matsOf, chance, { gold = 100, spend = spend })
+  check(stop and stop.id == V2 and stop.short == 10 and stop.at == 20, "gold for the first: stops at the second: " .. tostring(stop and stop.id))
+  stop = ns.trips.stall(trip, none, ns.matsOf, chance, { gold = 150, spend = spend })
+  check(stop and stop.id == V2 and stop.short == 5, "half the second: 5 short: " .. tostring(stop and stop.short))
+  stop = ns.trips.stall(trip, none, ns.matsOf, chance, { gold = 0, spend = spend })
+  check(stop and stop.id == V1 and stop.at == 10, "no gold: stops at the first")
+  eq(ns.trips.stall(trip, none, ns.matsOf, chance, { gold = 100, spend = { spend[2] }, mail = function(id) return id == V1 and 10 or 0 end }), nil,
+    "the first in the mailbox, the second bought: all the way")
+  -- where the trip goes: in the heading, and the vendor line names the vendor
+  local t4 = trip1()
+  check(t4.head.trip.destFull, "a destination")
+  local vline, dest, after
+  for _, r in ipairs(G.rows(rt, 120)) do
+    if r.buyAll and not vline then vline = r.text end
+    if after == nil and r.tripHead then after = true elseif after == true then dest = r; after = false end
+  end
+  check(dest and dest.dest and dest.npcs and dest.text:find("^|cffe8eaefGo to|r .+, .+ %((%a+)%)$"), "the line under the heading: " .. tostring(dest and dest.text))
+  check(vline and vline:find("^|cffe8eaefAt [^:]+, [^:]+:|r buy what this trip needs"), "vendor line: " .. tostring(vline))
+  -- two cities: vendor first, then trainer
+  local npcs, zones = ns.DATA.npcs, ns.DATA.zones
+  local zA, zB
+  for id, n in pairs(npcs) do if n[3] and n[3] ~= 0 and zones[n[3]] then if not zA then zA = id elseif npcs[zA][3] ~= n[3] then zB = id break end end end
+  local keepVF = G.vendorFor
+  G.vendorFor = function() return zA end
+  local _, texts, full = G.tripPlaces({ trainer = zB }, { 2320 })
+  G.vendorFor = keepVF
+  eq(texts[1], ("to %s (vendor), then %s (trainer)"):format(zones[npcs[zA][3]][1], zones[npcs[zB][3]][1]), "two places")
+  eq(full, ("%s, %s (vendor), then %s, %s (trainer)"):format(npcs[zA][1], zones[npcs[zA][3]][1], npcs[zB][1], zones[npcs[zB][3]][1]), "in full")
+  St.have = keepHave
   G.openSteps, G.started = true, {}
   me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
   EverlookCraftChar.routes[197] = nil

@@ -495,15 +495,38 @@ function T.carryLater(t, matsOf, stack, over)
   return out, freed
 end
 
--- Where a trip stops with only what is in your bags now: the intermediates made first (as far as the bags go), then
--- the steps in order, each as far as its materials last (what earlier steps make counts). bags(id) -> n.
--- pay = { gold (copper you carry), spend (T.spend's list) }: a step also stops when you can't pay for the rank or
--- recipe it needs (vendor goods count as their materials).
+-- Where a trip stops with what you take along: your bags, this character's mailbox (taken before you go), the
+-- vendor goods bought at the start as far as the gold goes (in the spend list's order; the first one you can't pay
+-- in full is bought as far as the gold goes, the rest not), then the intermediates made first, then the steps in
+-- order, each as far as its materials last (what earlier steps make counts). bags(id) -> n.
+-- pay = { gold (copper you carry), spend (T.spend's list), mail(id) -> n (nil: none) }: a step also stops when you
+-- can't pay for the rank or recipe it needs.
 -- -> nil when it goes all the way, else { at (the skill you'd reach), id (the material that runs out), short } or
 -- { at, money = true, short (copper), what (the spend entry) }
 function T.stall(t, bags, matsOf, chance, pay)
   local inv = {}
-  local function has(id) if inv[id] == nil then inv[id] = bags(id) or 0 end return inv[id] end
+  local mail = pay and pay.mail
+  local function has(id)
+    if inv[id] == nil then inv[id] = (bags(id) or 0) + (mail and mail(id) or 0) end
+    return inv[id]
+  end
+  local gold = pay and pay.gold
+  if gold then
+    for _, e in ipairs(pay.spend or {}) do
+      if e.kind == "vendor" and e.id and (e.n or 0) > 0 then
+        if not e.cost or e.cost <= gold then
+          inv[e.id] = has(e.id) + e.n
+          gold = gold - (e.cost or 0)
+        else
+          local each = e.cost / e.n
+          local n = each > 0 and math.floor(gold / each + 1e-6) or 0
+          inv[e.id] = has(e.id) + n
+          gold = gold - math.floor(n * each + 0.5)
+          break
+        end
+      end
+    end
+  end
   local function craft(r, n)
     local can = n
     for _, m in ipairs(matsOf(r)) do can = math.min(can, math.floor(has(m[1]) / m[2] + 1e-6)) end
@@ -513,7 +536,6 @@ function T.stall(t, bags, matsOf, chance, pay)
     return can
   end
   for _, m in ipairs(t.make or {}) do craft(m.r, m.crafts) end
-  local gold = pay and pay.gold
   for _, c in ipairs(t.steps or {}) do
     if gold then
       for _, e in ipairs(pay.spend or {}) do

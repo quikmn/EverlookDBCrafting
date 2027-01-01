@@ -169,6 +169,38 @@ step("tooltip, crafted: you can make this (skill, in colour), your alts on this 
   eq(ns.colorAt(r, low) ~= "gray", true, "orange at its learn skill")
 end)
 
+step("tooltip, crafted: EverlookDB Auctions 0.59.2+ draws who can make it, so ours are left out; Used in stays", function()
+  local keepApi, keepMeta, keepC, keepDb = EverlookDBAuctionsAPI, GetAddOnMetadata, C_AddOns, EverlookAuctionsDB
+  local version = "v0.59.2"
+  C_AddOns = nil
+  GetAddOnMetadata = function(name, key) if name == "EverlookDBAuctions" and key == "Version" then return version end end
+  EverlookDBAuctionsAPI = { version = 9 }
+  EverlookAuctionsDB = { tip = {} }
+  local function whoLines(id)
+    local n = 0
+    for _, l in ipairs(tip(id, false)) do if l:find("can make this", 1, true) then n = n + 1 end end
+    return n
+  end
+  eq(whoLines(BOLT), 0, "0.59.2: Auctions draws them")
+  check(has(tip(LINEN, false), "^Used in"), "Used in stays")
+  version = "v0.59.1"
+  check(whoLines(BOLT) > 0, "0.59.1: ours are drawn")
+  version = "v0.60.0"
+  EverlookAuctionsDB.tip.craft = false
+  check(whoLines(BOLT) > 0, "its Crafting section off: ours are drawn")
+  EverlookAuctionsDB.tip.craft = nil
+  eq(whoLines(BOLT), 0, "0.60.0: Auctions draws them")
+  -- its API says, per item, when it has the flag
+  local asked
+  EverlookDBAuctionsAPI = { version = 10, drawsCraftWho = function(id) asked = id return false end }
+  check(whoLines(BOLT) > 0 and asked == BOLT, "the flag says no: ours are drawn")
+  EverlookDBAuctionsAPI = { version = 10, drawsCraftWho = function() return true end }
+  eq(whoLines(BOLT), 0, "the flag says yes")
+  EverlookDBAuctionsAPI = nil
+  check(whoLines(BOLT) > 0, "no Auctions: ours are drawn")
+  EverlookDBAuctionsAPI, GetAddOnMetadata, C_AddOns, EverlookAuctionsDB = keepApi, keepMeta, keepC, keepDb
+end)
+
 step("guide step tooltip: says whether you know the recipe, and where to get it if not", function()
   local r = recipeRow
   local lines = ns.options.rowTooltip({ kind = "step", st = { spell = r.spell } }, r.skill)

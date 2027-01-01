@@ -273,8 +273,30 @@ function TT.listNeed(id)
   return listCache and listCache.totals and listCache.totals[id] or nil
 end
 
+-- EverlookDB Auctions 0.59.2 and later draw who can make an item in their own Crafting section (CraftTip.lua: You,
+-- Your alt can make it, Guild can make this): ours are then left out, so nothing shows twice. Asked of its API when it
+-- says (drawsCraftWho(id)); else by its version, with its Crafting section on (its tooltip setting "craft").
+function TT.auctionsDrawsWho(id)
+  local api = rawget(_G, "EverlookDBAuctionsAPI")
+  if api == nil then return false end
+  local okF, f = pcall(function() return api.drawsCraftWho end)
+  if okF and type(f) == "function" then
+    local ok, r = pcall(f, id)
+    return ok and r == true
+  end
+  local meta = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+  local okM, v = pcall(meta or error, "EverlookDBAuctions", "Version")
+  local a, b, c = tostring(okM and v or ""):match("(%d+)%.(%d+)%.?(%d*)")
+  if not a or tonumber(a) * 10000 + tonumber(b) * 100 + (tonumber(c) or 0) < 5902 then return false end
+  local db = rawget(_G, "EverlookAuctionsDB")
+  local tip = type(db) == "table" and db.tip
+  if type(tip) == "table" and tip.craft == false then return false end
+  return true
+end
+
 function TT.craftedLines(t, id)
   if not on("tipCrafted") then return end
+  if TT.auctionsDrawsWho(id) then return end
   local info = TT.craftedInfo(id)
   if not info then return end
   if info.me then
