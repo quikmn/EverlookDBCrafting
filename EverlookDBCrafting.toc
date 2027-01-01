@@ -31,6 +31,7 @@ TradePlan.lua
 Widgets.lua
 Options.lua
 GuideWindow.lua
+Asks.lua
 CraftListWindow.lua
 FavorWindow.lua
 WritsWindow.lua

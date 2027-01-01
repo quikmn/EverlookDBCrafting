@@ -74,6 +74,8 @@ ctx = {
 }
 a trip = { n, from, to, steps = { { i, st, r, n, from, to, part, parts } }, bring = { { id, n, bags, bank, mail, alts =
   { { c, n } }, buy } }, make = { { id, n, r } } (made before you go: from materials in `bring`), learn = { r },
+  makeLater = { { id, n, crafts, r, before (the step that needs it), at (the skill it can be made at), learn (true: not
+  known yet, learn it first) } } (made on the trip: the recipe isn't known or the skill too low at its start),
   patterns = { r }, ranks = { tr }, trainer (npc id), trainers = { ids }, sell = { { id, n } }, keep = { { id, n } },
   slots (the most it carries), why = "bags" | "trainer" | nil (the end of the route) }
   learn, patterns and ranks entries have .at: the skill to learn them at (the trip's start: now)
@@ -111,9 +113,16 @@ function T.build(rt, ctx)
     return n
   end
   local learned, ranked = {}, {}
+  local before = {} -- recipes learned on earlier trips: known at the start of this one
+  -- an intermediate's recipe you can use at skill s with what you know then (before the trip: nothing it learns)
+  local function canMake(r, s, set)
+    if not r or (r.learn or 0) > (s or 0) then return false end
+    return r.auto or (ctx.knows and ctx.knows(r.spell)) or (set and set[r.spell]) or false
+  end
   -- a trip's load: what to carry and make first, and the most bag slots it takes. chunks in order.
   local function load(chunks)
-    local carry, make, made = {}, {}, {}
+    local carry, make, made, later = {}, {}, {}, {}
+    local start = chunks[1] and chunks[1].from or 0
     local free = {} -- what you own, used by this trip only (a peek, not counted off)
     local function avail(id)
       if free[id] == nil then free[id] = ownTotal(id) end
@@ -136,12 +145,24 @@ function T.build(rt, ctx)
           local maker = ctx.makerOf(m[1])
           local short = maker and want(m[1], n) or 0
           raw[m[1]] = (raw[m[1]] or 0) + (n - short)
+          -- made before you go only with a recipe you know and the skill for it now; else made on the trip once it is
+          -- learned (carry its material), or bought when the step needs it before then
+          local when = "now"
+          if short > 0 and not canMake(maker, start, before) then
+            when = (maker.learn or 0) <= c.from and "later" or "buy"
+          end
+          if short > 0 and when == "buy" then
+            raw[m[1]] = (raw[m[1]] or 0) + short
+            short = 0
+          end
           if short > 0 then
             -- an intermediate you don't have: made before you go (bolts take a quarter of the cloth's room)
             local y = maker.yield or 1
             local crafts = math.ceil(short / y - 1e-6)
-            make[m[1]] = make[m[1]] or { id = m[1], n = 0, crafts = 0, r = maker }
-            make[m[1]].n, make[m[1]].crafts = make[m[1]].n + crafts * y, make[m[1]].crafts + crafts
+            local into = when == "now" and make or later
+            into[m[1]] = into[m[1]] or { id = m[1], n = 0, crafts = 0, r = maker, before = c.i, at = math.max(start, maker.learn or 0),
+              learn = not (maker.auto or (ctx.knows and ctx.knows(maker.spell)) or before[maker.spell]) or nil }
+            into[m[1]].n, into[m[1]].crafts = into[m[1]].n + crafts * y, into[m[1]].crafts + crafts
             for _, mm in ipairs(ctx.matsOf(maker)) do
               want(mm[1], crafts * mm[2])
               raw[mm[1]] = (raw[mm[1]] or 0) + crafts * mm[2]
@@ -181,18 +202,20 @@ function T.build(rt, ctx)
       if n >= 1 - 1e-6 and ctx.laterUse and ctx.laterUse(id, chunks[#chunks].i) then keep[#keep + 1] = { id = id, n = math.floor(n + 1e-6) } end
     end
     table.sort(keep, function(x, y) return x.id < y.id end)
-    local makeList = {}
+    local makeList, laterList = {}, {}
     for _, m in pairs(make) do makeList[#makeList + 1] = m end
     table.sort(makeList, function(x, y) return x.id < y.id end)
-    return peak, raw, makeList, sell, keep
+    for _, m in pairs(later) do laterList[#laterList + 1] = m end
+    table.sort(laterList, function(x, y) return x.id < y.id end)
+    return peak, raw, makeList, sell, keep, laterList
   end
 
   local trip
   local function close(why)
     if not trip or #trip.steps == 0 then return end
     trip.why = why
-    local peak, raw, make, sell, keep = load(trip.steps)
-    trip.slots, trip.make, trip.sell, trip.keep = peak, make, sell, keep
+    local peak, raw, make, sell, keep, later = load(trip.steps)
+    trip.slots, trip.make, trip.sell, trip.keep, trip.makeLater = peak, make, sell, keep, later
     -- bring: from your bags, the bank, the mail, your alts, the rest bought; counted off for the next trips
     trip.bring = {}
     local ids = {}
@@ -228,6 +251,7 @@ function T.build(rt, ctx)
     for _, x in ipairs(keep) do local o = own(x.id); o.bank = o.bank + x.n end
     trips[#trips + 1] = trip
     trip = nil
+    for spell in pairs(learned) do before[spell] = true end
   end
   local function open(from)
     trip = { n = #trips + 1, from = from, to = from, steps = {}, learn = {}, patterns = {}, ranks = {} }
@@ -355,6 +379,77 @@ function T.prep(trips, skillNow, how)
   table.sort(buy, function(x, y) return x.id < y.id end)
   table.sort(make, function(x, y) return x.id < y.id end)
   return { mail = alts, buy = buy, make = make, left = #alts + #buy + #make }
+end
+
+-- Where a trip stops with only what is in your bags now: the intermediates made first (as far as the bags go), then
+-- the steps in order, each as far as its materials last (what earlier steps make counts). bags(id) -> n.
+-- -> nil when it goes all the way, else { at (the skill you'd reach), id (the material that runs out), short }
+function T.stall(t, bags, matsOf, chance)
+  local inv = {}
+  local function has(id) if inv[id] == nil then inv[id] = bags(id) or 0 end return inv[id] end
+  local function craft(r, n)
+    local can = n
+    for _, m in ipairs(matsOf(r)) do can = math.min(can, math.floor(has(m[1]) / m[2] + 1e-6)) end
+    can = math.max(0, can)
+    for _, m in ipairs(matsOf(r)) do inv[m[1]] = has(m[1]) - can * m[2] end
+    if r.creates and r.creates ~= 0 then inv[r.creates] = has(r.creates) + can * (r.yield or 1) end
+    return can
+  end
+  for _, m in ipairs(t.make or {}) do craft(m.r, m.crafts) end
+  for _, c in ipairs(t.steps or {}) do
+    for _, m in ipairs(t.makeLater or {}) do
+      if m.before == c.i then craft(m.r, m.crafts) end
+    end
+    local need = {}
+    for _, m in ipairs(matsOf(c.r)) do need[#need + 1] = { id = m[1], q = m[2] } end
+    local did = craft(c.r, c.n)
+    if did < c.n then
+      local id, short = nil, 0
+      for _, x in ipairs(need) do
+        local miss = (c.n - did) * x.q - math.max(0, has(x.id))
+        if miss > short then id, short = x.id, math.ceil(miss - 1e-6) end
+      end
+      local at = reach(c.r, c.from, did, c.to, chance)
+      return { at = at, id = id, short = short, step = c }
+    end
+  end
+  return nil
+end
+
+-- The characters not worth a trip: everything the trips would take from one character, at what it costs to buy
+-- (price(id): the vendor's, else the auction house's; nil: nobody sells it). When that is below `limit` (copper), the
+-- character is left out for the items that have a price: logging on and postage cost more. Items nobody sells are
+-- still fetched. Per character, not per item. keyOf(c) -> a character's key.
+-- -> { { key, c, cost, items = { { id, n, price } }, ids = { [id] = true } } }, most expensive first
+function T.cheapAlts(trips, price, limit, keyOf)
+  local by, list = {}, {}
+  for _, t in ipairs(trips) do
+    for _, b in ipairs(t.bring or {}) do
+      for _, a in ipairs(b.alts or {}) do
+        local k = keyOf(a.c)
+        local x = by[k]
+        if not x then x = { key = k, c = a.c, cost = 0, items = {}, by = {}, unpriced = false }; by[k] = x; list[#list + 1] = x end
+        local p = price(b.id)
+        if p then
+          x.cost = x.cost + p * a.n
+          if x.by[b.id] then x.by[b.id].n = x.by[b.id].n + a.n
+          else x.by[b.id] = { id = b.id, n = a.n, price = p }; x.items[#x.items + 1] = x.by[b.id] end
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, x in ipairs(list) do
+    if #x.items > 0 and x.cost < limit then
+      x.ids = {}
+      for _, it in ipairs(x.items) do x.ids[it.id] = true end
+      table.sort(x.items, function(p, q) return p.n > q.n end)
+      x.by = nil
+      out[#out + 1] = x
+    end
+  end
+  table.sort(out, function(p, q) return p.cost > q.cost end)
+  return out
 end
 
 -- items: how many materials to name (default 2, the rest counted)

@@ -48,6 +48,14 @@ setting("ahpatterns", "ahPatterns", "Patterns from the auction house",
 setting("noalts", "noAlts", "Don't count my alts' materials",
   "Only this character's bags and bank count as owned; materials on your other characters are bought.",
   { "alts", "twinks", "other characters", "bank", "stock" }, routeChanged)
+setting("cheapfetch", "cheapFetch", "Buy instead of fetching from another character when it's cheap",
+  "When all the route would take from one of your other characters costs less than the amount below to buy, that character is left out: its part is on the shopping list, and you don't log on to it to mail a few coppers' worth. Your own bank and mailbox always count; items no vendor or auction sells are always fetched.",
+  { "alts", "mail", "cheap", "fetch", "buy", "log on" }, routeChanged)
+app:Setting({ key = "cheapfetch.gold", type = "number", label = "Cheap: less than (gold)", min = 0, max = 20, step = 0.25,
+  fmt = "%.2fg", desc = "A character whose part of the route costs less than this to buy isn't fetched from.",
+  keywords = { "alts", "cheap", "fetch", "gold", "amount" }, default = ns.DEFAULTS.settings.cheapFetchGold,
+  get = function() return S().cheapFetchGold end, set = function(v) S().cheapFetchGold = math.floor(v * 100 + 0.5) / 100 end,
+  after = routeChanged })
 setting("noown", "noOwn", "Buy everything for the route",
   "What you already have isn't planned in: every material is on the shopping list, and only your bags count as bought. Tools you have still count.",
   { "own", "bags", "bank", "stock", "buy all", "fresh" }, routeChanged)

@@ -57,6 +57,9 @@ end
 -- choice(id) (optional): "buy" never crafts it, "craft" crafts it even when buying is cheaper (the player's pick).
 P.CRAFT_MARGIN = 0.9
 P.BULK_MARGIN = 0.6
+-- ... or at the usual margin when it saves at least this much on each one (5s: a Bolt of Mageweave made for 1g 75s
+-- instead of 1g 97s is worth the crafts; 3 scraps for 63c instead of an 84c leather is not)
+P.BULK_SAVE = 500
 
 local function costing(pool, base, matsOf, choice, hassle)
   local makers = {}
@@ -88,7 +91,9 @@ local function costing(pool, base, matsOf, choice, hassle)
           local items = 0
           for _, m in ipairs(matsOf(r)) do items = items + m[2] end
           local margin = not hassle and 1 or items > r.yield and P.BULK_MARGIN or P.CRAFT_MARGIN
-          if e < best.e * margin or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
+          local worth = e < best.e * margin
+            or (hassle and items > r.yield and e < best.e * P.CRAFT_MARGIN and best.e - e >= P.BULK_SAVE)
+          if worth or (forced and not best.via) then best = { e = e, gold = gold / r.yield, est = est, via = r } end
         end
       end
       stack[id], depth = nil, depth - 1

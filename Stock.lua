@@ -128,7 +128,7 @@ end
 -- mail is only known with EverlookDB Auctions or EverlookDB Inventory. With EverlookDB Inventory, alts on your other
 -- WoW account count too: their byChar entries have other = true, and res.other is how many of alts are there.
 -- St.who(c) names one: "Isa (other account)".
-function St.have(id)
+local function rawHave(id)
   local inv = St.shared()
   if inv then
     local r = try(inv.count, id)
@@ -164,6 +164,37 @@ function St.have(id)
   return res
 end
 
+-- Characters left out for some items: St.skip = { [St.charKey(c)] = { [id] = true } } (nil: none). The guide sets it
+-- for the route: a character the route would only fetch a few coppers' worth from is bought instead (GuideWindow,
+-- "buy instead of fetching when it's cheap"), so have / need, the shopping list and the planner all agree.
+St.skip = nil
+function St.charKey(c)
+  return tostring(c and c.name) .. "\1" .. tostring(c and c.account or "") .. (c and c.other and "\1o" or "")
+end
+
+function St.have(id)
+  local res = rawHave(id)
+  -- mail an alt sent for this character's route, not seen here yet (Asks.lua); EverlookDB Inventory counts it itself
+  if ns.asks and ns.asks.incoming and not St.shared() then
+    local n = ns.asks.incoming(id, res.bags + res.bank + (res.mail or 0))
+    if n > 0 then res.mail = (res.mail or 0) + n end
+  end
+  local skip = St.skip
+  if not skip then return res end
+  local keep = {}
+  for _, c in ipairs(res.byChar) do
+    local sk = skip[St.charKey(c)]
+    if sk and sk[id] then
+      res.alts = res.alts - c.n
+      if c.other then res.other = (res.other or 0) - c.n end
+    else
+      keep[#keep + 1] = c
+    end
+  end
+  res.byChar = keep
+  return res
+end
+
 -- a character of St.have's byChar as a name: "Isa (other account)" for one on your other WoW account
 function St.who(c)
   if type(c) ~= "table" then return "?" end
@@ -186,6 +217,23 @@ end
 -- every item you have, for the planner: { [id] = n } (your alts on this realm or a connected one, as St.have);
 -- empty with "Buy everything for the route" on
 function St.owned()
+  local out = St.ownedAll()
+  if ns.settings().noAlts or ns.settings().noOwn then return out end
+  -- less what the characters left out for an item have of it (St.skip)
+  for _, items in pairs(St.skip or {}) do
+    for id in pairs(items) do
+      if out[id] then
+        local h = rawHave(id)
+        local n = 0
+        for _, c in ipairs(h.byChar) do local sk = St.skip[St.charKey(c)]; if sk and sk[id] then n = n + c.n end end
+        out[id] = math.max(0, out[id] - n)
+      end
+    end
+  end
+  return out
+end
+
+function St.ownedAll()
   local out = {}
   if ns.settings().noOwn then return out end
   local inv = St.shared()

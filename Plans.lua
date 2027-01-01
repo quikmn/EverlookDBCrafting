@@ -422,7 +422,7 @@ function Pl.shopping(route, s)
   for _, e in ipairs(out.items) do
     if not e.make then
       local r = Pl.makerHere(route, e.id)
-      if r then e.buying, e.craftU = true, Pl.craftUnit(r) end
+      if r then e.buying, e.craftU, e.makeR = true, Pl.craftUnit(r), r end
     end
   end
   local order = { ah = 1, vendor = 2 }
