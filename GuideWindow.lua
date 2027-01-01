@@ -1839,6 +1839,7 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- The card's craft buttons and cast bar (CraftNow.lua does the crafting and follows the cast)
 
+local MORE_H = 18   -- the "N more below" strip under the list: its own room, over no row
 local CAST_H = 44   -- the cast rows' height in the card, while they show: the whole run, then this craft
 
 -- a button that can't act now: dimmed but still hoverable, so its tooltip says why
@@ -1860,7 +1861,27 @@ function G.placeCard(card, casting)
   card.left:ClearAllPoints()
   card.left:SetPoint("LEFT", card, "BOTTOMLEFT", 10, 19 + extra)
   card.left:SetPoint("RIGHT", card.show, "LEFT", -8, 0)
-  card:SetHeight(92 + extra)
+  if math.abs((card:GetHeight() or 0) - (92 + extra)) >= 0.5 then
+    card:SetHeight(92 + extra)
+    -- the list under the card moves with it in the same frame: one anchor, no redraw (the bars appear at once when a
+    -- craft starts, the redraw comes later)
+    if G.placeList then G.placeList() end
+  end
+end
+
+-- The list's top under the card (its height: the bars while crafting), the "N more below" strip under the list, and
+-- the window's height: set from the last redraw's numbers whenever one of them changes, so nothing is ever drawn over
+-- anything else
+function G.placeList()
+  local f = G.frame
+  if not (f and f.list and G.listBase) then return end
+  local card = f.card
+  local top = G.listBase - (card:IsShown() and math.floor((card:GetHeight() or 92) - 92 + 0.5) or 0)
+  f.list:ClearAllPoints()
+  f.list:SetPoint("TOPLEFT", PAD, top)
+  f.list:SetPoint("RIGHT", -PAD, 0)
+  local strip = f.more:IsShown() and MORE_H or 0
+  f:SetHeight(-top + (G.listShown or 0) * ROW + strip + 56)
 end
 
 -- Two bars that never share: on top the whole run of Craft N ("19 of 22 · ~10 s left", a thin gold bar that fills a
@@ -3286,22 +3307,15 @@ local function makeFrame()
     f.thumb:Hide()
   end
   f.track:Hide()
-  -- "12 more below": a chevron and the count in the accent colour, centred on a soft fade over the last row (the
-  -- same hint as EverlookDB Auctions' lists); a click scrolls a page down
+  -- "12 more below": a chevron and the count in the accent colour, in a strip of its own under the list (no row under
+  -- it, nothing see-through); a click scrolls a page down
   f.more = CreateFrame("Button", nil, f)
-  f.more:SetHeight(24)
-  f.more:SetPoint("BOTTOMLEFT", f.list, "BOTTOMLEFT", 0, 0)
+  f.more:SetHeight(MORE_H)
+  f.more:SetPoint("TOPLEFT", f.list, "BOTTOMLEFT", 0, 0)
   f.more:SetPoint("RIGHT", f.list, "RIGHT", 0, 0)
   f.more:SetFrameLevel(f.list:GetFrameLevel() + 20)
-  f.more.fade = f.more:CreateTexture(nil, "BACKGROUND")
-  f.more.fade:SetAllPoints()
-  local bg = T.surface or T.bg or { 0.08, 0.09, 0.11 }
-  if not (CreateColor and f.more.fade.SetGradient and pcall(function()
-    f.more.fade:SetColorTexture(1, 1, 1, 1)
-    f.more.fade:SetGradient("VERTICAL", CreateColor(bg[1], bg[2], bg[3], 0.96), CreateColor(bg[1], bg[2], bg[3], 0))
-  end)) then f.more.fade:SetColorTexture(bg[1], bg[2], bg[3], 0.85) end
   f.more.text = text(f.more, T.fontSmall + 1, ns.ACCENT)
-  f.more.text:SetPoint("CENTER", 8, -3)
+  f.more.text:SetPoint("CENTER", 8, 0)
   f.more.icon = f.more:CreateTexture(nil, "ARTWORK")
   f.more.icon:SetSize(12, 12)
   f.more.icon:SetPoint("RIGHT", f.more.text, "LEFT", -4, 0)
@@ -3661,10 +3675,7 @@ function G.render()
   local maxOff = #rows - max
   if maxOff > 0 then maxOff = maxOff + 1 end
   G.offset = math.max(0, math.min(G.offset, maxOff))
-  local top = (card:IsShown() and -(182 + (vst and STEPBAR + 6 or 0) + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80) - bh
-  f.list:ClearAllPoints()
-  f.list:SetPoint("TOPLEFT", PAD, top)
-  f.list:SetPoint("RIGHT", -PAD, 0)
+  G.listBase = (card:IsShown() and -(182 + (vst and STEPBAR + 6 or 0)) or -80) - bh
   local shown = math.min(max, #rows)
   local view, first = {}, G.offset + 1
   if G.offset > 0 and rows[first] and rows[first].kind ~= "head" then
@@ -3708,7 +3719,8 @@ function G.render()
   else
     f.more:Hide()
   end
-  f:SetHeight(-top + shown * ROW + 56)
+  G.listShown = shown
+  G.placeList()
   local items = G.shop and ns.plans.auctionItems(G.shop) or {}
   f.send:SetShown(ns.craftList.shoppingTarget() ~= nil)
   -- the bottom bar: each button as wide as its label, so the three never overlap; the hint above in its shorter

@@ -210,6 +210,21 @@ step("the cast bar: 3 of 9 with this cast's time and the batch's, then done", fu
   check(math.abs(vv.batchFrac - (2 + vv.frac) / 9) < 0.001, "the run's bar: 2 done and this one's part")
   check(cast:GetScript("OnUpdate"), "ticks while casting")
   eq(G.frame.card:GetHeight(), 92 + 44, "the card makes room")
+  -- the list moves with the card in the same frame, with no redraw: never drawn under the bars
+  do
+    local f = G.frame
+    local r0 = G.renders
+    local _, _, _, _, y1 = f.list:GetPoint(1)
+    local h1 = f:GetHeight()
+    G.placeCard(f.card, false)
+    local _, _, _, _, y0 = f.list:GetPoint(1)
+    eq(y0 - y1, 44, "bars gone: the list moves up by their height")
+    eq(h1 - f:GetHeight(), 44, "and the window shrinks by as much")
+    G.placeCard(f.card, true)
+    local _, _, _, _, y2 = f.list:GetPoint(1)
+    eq(y2, y1, "bars back: the list under them again")
+    eq(G.renders, r0, "no redraw for it")
+  end
   check(G.frame.card.go.blocked, "Craft blocked while casting")
   for i = 3, 9 do
     if i > 3 then MOCK.Fire("UNIT_SPELLCAST_START", "player", "Cast-" .. i, CLOAK) end

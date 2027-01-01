@@ -1,5 +1,10 @@
 # EverlookDB Crafting
 
+## v0.28.7 (2027-01-01)
+
+- Skill-up guide: when a craft starts and the cast bars appear in the step card, the list under the card moves down in the same frame. Before, the list's first rows were drawn under the bars until the next redraw.
+- "12 more below" has a strip of its own under the list. Before, it was drawn over the last row, see-through. The window is taller by the strip while it shows.
+
 ## v0.28.6 (2027-01-01)
 
 - Data from everlookdb.com of today, with the trainer windows players recorded: the Discolored healing potions (Lesser to Major) are trainer recipes with their fees, taught by Odd Child in Moonbrook (Alliance) and Apothecary Renferrel in The Sepulcher (Horde).

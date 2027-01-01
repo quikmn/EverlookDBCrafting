@@ -2256,10 +2256,15 @@ step("more rows below: \"N more below\" at the bottom of the list, a click scrol
   G.open(197); G.offset = 0; ns.settings().guideRows = 8; G.render()
   local f = EverlookCraftGuide
   check(f.more:IsShown() and f.more.text:GetText():find("^%d+ more below$"), "the hint: " .. tostring(f.more.text:GetText()))
+  -- its own strip under the list, over no row; the window is taller by it
+  local p, rel, relP = f.more:GetPoint(1)
+  check(p == "TOPLEFT" and rel == f.list and relP == "BOTTOMLEFT", "under the list: " .. tostring(p) .. " " .. tostring(relP))
+  local hWith = f:GetHeight()
   f.more:GetScript("OnClick")(f.more)
   check(G.offset > 0, "scrolled")
   G.offset = G.maxOff; G.render()
   check(not f.more:IsShown(), "gone at the end")
+  eq(hWith - f:GetHeight(), 18, "the strip's room goes with it")
   ns.settings().guideRows, G.tripsOpen = nil, nil
   EverlookCraftChar.routes[197] = nil
   f:Hide()
