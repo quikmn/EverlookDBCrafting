@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.25.1 (2027-01-01)
 
 - Skill-up guide: when a trip makes something on the way (Bolts of Runecloth once you learn them at 205), its bag room now counts the cloth you carry until then, not the bolts, and the trip is split when the cloth doesn't fit. The Bring list has one row that takes either: "76 x Bolt of Runecloth  35 bolts + 205 Runecloth, make at 205". It counts the bolts and the cloth in your bags together, 5 cloth for one bolt.
 ## v0.25.0 (2027-01-01)
