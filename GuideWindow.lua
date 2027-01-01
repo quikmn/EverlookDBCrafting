@@ -216,6 +216,11 @@ function G.rows(rt, skillNow)
           madeFrom[m.id][#madeFrom[m.id] + 1] = { id = mm[1], n = m.crafts * mm[2] }
         end
       end
+      -- made on the way (the recipe comes later in the trip): one row for the product that takes either, "58 x Bolt
+      -- of Runecloth: 35 bolts + 115 Runecloth, make at 205", ticked by the bolts and the cloth in your bags together
+      for _, m in ipairs(t.makeLater or {}) do
+        for _, mm in ipairs(ns.matsOf(m.r)) do use[mm[1]] = (use[mm[1]] or 0) + m.crafts * mm[2] end
+      end
       local list, byBring = {}, {}
       for _, b in ipairs(t.bring) do
         local n = b.n - (use[b.id] or 0)
@@ -226,6 +231,18 @@ function G.rows(rt, skillNow)
         local x
         for _, y in ipairs(list) do if y.id == m.id then x = y end end
         if x then x.n = x.n + m.n else list[#list + 1] = { id = m.id, n = m.n, made = true } end
+      end
+      for _, m in ipairs(t.makeLater or {}) do
+        local x
+        for _, y in ipairs(list) do if y.id == m.id then x = y end end
+        if not x then x = { id = m.id, n = 0 }; list[#list + 1] = x end
+        x.own = x.n -- the product you bring as it is
+        x.n = x.n + m.n
+        x.later = m
+        x.mix = {}
+        for _, mm in ipairs(ns.matsOf(m.r)) do
+          x.mix[#x.mix + 1] = { id = mm[1], q = mm[2], n = m.crafts * mm[2], b = byBring[mm[1]] }
+        end
       end
       local bring, toBring = {}, 0
       for _, x in ipairs(list) do
@@ -238,7 +255,22 @@ function G.rows(rt, skillNow)
         end
         local have = math.min(bagsLeft(x.id), x.n)
         bagsUsed[x.id] = (bagsUsed[x.id] or 0) + have
+        if x.mix and have < x.n then
+          -- the rest as its material: as many as the cloth in your bags makes
+          local y = x.later.r.yield or 1
+          local crafts = math.ceil((x.n - have) / y - 1e-6)
+          for _, mm in ipairs(x.mix) do crafts = math.min(crafts, math.floor(bagsLeft(mm.id) / mm.q + 1e-6)) end
+          crafts = math.max(0, crafts)
+          for _, mm in ipairs(x.mix) do bagsUsed[mm.id] = (bagsUsed[mm.id] or 0) + crafts * mm.q end
+          have = math.min(x.n, have + crafts * y)
+        end
         left = x.n - have
+        if x.mix then
+          -- where the rest is: the material's places (the bolts you own are in your bags or bank already)
+          for _, mm in ipairs(x.mix) do
+            if mm.b then add("bank", mm.b.bank); add("mail", mm.b.mail); for _, a in ipairs(mm.b.alts or {}) do add("alt", a.n, a.c) end end
+          end
+        end
         if b and not x.made then
           add("bank", b.bank); add("mail", b.mail)
           for _, a in ipairs(b.alts or {}) do add("alt", a.n, a.c) end
@@ -248,7 +280,7 @@ function G.rows(rt, skillNow)
         local buy = (b and not x.made and how == "vendor") and math.min(b.buy, x.n) or 0
         bring[#bring + 1] = { kind = "item", mode = "bring", id = x.id, need = x.n, have = have, short = x.n - have,
           b = b, e = byId[x.id] or { id = x.id, price = price, how = how }, fetch = fetch, where = G.whereText(fetch),
-          buyN = buy, how = how, price = price, made = x.made } -- the auction house part is the prep's
+          buyN = buy, how = how, price = price, made = x.made, mix = x.mix, own = x.own, later = x.later } -- the auction house part is the prep's
       end
       for id, from in pairs(madeFrom) do
         -- the Make row says from what and where: "from 800 Silk Cloth in your bank"
@@ -772,6 +804,14 @@ local function itemTooltip(self, row)
     GameTooltip:AddLine(row.short > 0 and ("You have %d: only the %d short %s."):format(row.have, row.short,
       e.make and "are made" or "are priced") or "You have them all: nothing to buy.", 0.4, 0.81, 0.53, true)
   end
+  if row.mix then
+    -- bolts or their cloth: either counts in your bags
+    local parts = {}
+    if (row.own or 0) > 0 then parts[#parts + 1] = ("%d %s"):format(row.own, (ns.itemInfo(row.id))) end
+    for _, mm in ipairs(row.mix) do parts[#parts + 1] = ("%d %s"):format(mm.n, (ns.itemInfo(mm.id))) end
+    GameTooltip:AddLine(("Bring %s. You make the rest at %d on this trip; in your bags, each %d %s count as one."):format(
+      table.concat(parts, " + "), row.later.at or 0, row.mix[1].q, (ns.itemInfo(row.mix[1].id))), 0.8, 0.8, 0.8, true)
+  end
   if settings().noOwn then GameTooltip:AddLine("\"Buy everything for the route\" is on: only your bags count.", 0.7, 0.7, 0.7, true) end
   local e = row.e or {}
   if e.make then
@@ -1087,6 +1127,20 @@ local function paintRow(r, row, rt, skillNow)
       -- "2 x Bolt of Mageweave": ticked when that many are in your bags, else "1 / 2"
       r.right:SetText(ok and "|cff62cf88in bags|r" or count)
       label = ("%d x %s"):format(row.need, label)
+      if row.mix then
+        -- bolts or their cloth: "35 bolts + 115 Runecloth, make at 205"
+        local parts, short = {}, {}
+        if (row.own or 0) > 0 then parts[#parts + 1] = ("%d bolts"):format(row.own); short[#short + 1] = tostring(row.own) end
+        for _, mm in ipairs(row.mix) do
+          parts[#parts + 1] = ("%d %s"):format(mm.n, (ns.itemInfo(mm.id)))
+          short[#short + 1] = parts[#parts]
+        end
+        local how, howShort = table.concat(parts, " + "), table.concat(short, " + ")
+        local at = ("make at %d"):format(row.later.at or 0)
+        fitText(r.name, nameRoom(r), { label .. "  |cff8d94a3" .. how .. ", " .. at .. "|r", label .. "  |cff8d94a3" .. howShort .. ", " .. at .. "|r",
+          label .. "  |cff8d94a3" .. howShort .. "|r", label .. "  |cff8d94a3or cloth, " .. at .. "|r", label })
+        return
+      end
       -- where the rest is, then what to buy: "18 in bank, 10 on Isa; buy 12 at a vendor"
       local buy = row.buyN > 0 and (row.how == "vendor" and ("buy %d at a vendor"):format(row.buyN)
         or row.how == "ah" and ("buy %d at the AH"):format(row.buyN) or ("find %d"):format(row.buyN)) or nil

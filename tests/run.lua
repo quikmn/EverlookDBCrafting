@@ -1675,6 +1675,13 @@ step("trips: Bolts of Runecloth at 152 (learned at 205, after Artisan) are made 
   end
   check(not inBring, "made before the trip")
   check(inCraft, "no Make row on the trip")
+  -- Bring: one row for the bolts, taking bolts or Runecloth (35 bolts + 115 cloth = 58 bolts' worth), ticked by both
+  local mixRow
+  for _, r in ipairs(G.rows(rt, 152)) do if r.kind == "item" and r.mode == "bring" and r.id == 14048 and r.mix then mixRow = r end end
+  check(mixRow, "no bolts-or-cloth row")
+  eq(mixRow.mix[1].id, 14047, "its material: Runecloth")
+  -- (Runecloth other steps of the trip use is counted for them first)
+  check(mixRow.have > 35 and mixRow.have <= mixRow.need, ("bolts and cloth in the bags count together: %d of %d"):format(mixRow.have, mixRow.need))
   me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
   EverlookCraftChar.routes[197] = nil
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
@@ -1799,6 +1806,39 @@ step("asks: the route's character asks an alt; on the alt a toast and a list, Fi
   me.bags, me.bank = keepBags, keepBank
   EverlookCraftDB.asks = nil
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("trips: what is made on the way is carried as its material, the bags checked at their fullest, the trip split when it doesn't fit", function()
+  local P, C = 90001, 90002
+  local maker = { spell = 801, name = "Bolt", creates = P, yield = 1, learn = 15, trained = true, mats = { { C, 5 } }, yellow = 30, green = 40, gray = 50, tier = {} }
+  local user = { spell = 802, name = "Vest", creates = 90003, yield = 1, learn = 10, trained = true, mats = { { P, 1 } }, yellow = 30, green = 40, gray = 50, tier = {} }
+  local function build(knownBolt)
+    local rt = { skill = 197, steps = { { spell = 802, from = 15, to = 25, n = 100, n90 = 100 } }, trainings = {} }
+    return ns.trips.build(rt, {
+      skillNow = 15, free = 18, stack = function() return 20 end,
+      recipe = function(spell) return spell == 802 and user or nil end,
+      knows = function(spell) return spell == 802 or (knownBolt and spell == 801) end,
+      matsOf = function(r) return r.mats end, makerOf = function(id) return id == P and maker or nil end,
+      have = function() return { bags = 0, bank = 0, mail = 0, byChar = {} } end,
+      crafts = function(st) return st.n end, chance = function() return 0.1 end, -- 10 crafts a point
+    })
+  end
+  -- the bolt recipe not known at the start: 500 cloth (25 slots) don't fit 16: split, each part within the bags
+  local trips = build(false)
+  check(#trips >= 2, ("one trip for 25 slots of cloth: %d trip, %s slots, %d later, %d make"):format(#trips, tostring(trips[1] and trips[1].slots), #(trips[1] and trips[1].makeLater or {}), #(trips[1] and trips[1].make or {})))
+  local later = false
+  for _, t in ipairs(trips) do
+    check(t.slots <= 16, ("trip %d carries %d slots"):format(t.n, t.slots))
+    check(#t.make == 0, "made before the trip without the recipe")
+    if t.makeLater and #t.makeLater > 0 then later = true end
+  end
+  check(later, "made on the way")
+  check(trips[1].slots > 5, "the cloth's room is counted, not the bolts': " .. trips[1].slots)
+  -- known: made before you go, 100 bolts in 5 slots, one trip
+  trips = build(true)
+  eq(#trips, 1, "bolts made first fit one trip")
+  eq(#trips[1].make, 1, "made before the trip")
+  eq(trips[1].slots, 5, "5 slots of bolts")
 end)
 
 step("Refresh in the guide counts the bags again at once, keeps the route; a bag change updates it by itself", function()

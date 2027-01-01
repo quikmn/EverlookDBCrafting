@@ -166,7 +166,10 @@ function T.build(rt, ctx)
             for _, mm in ipairs(ctx.matsOf(maker)) do
               want(mm[1], crafts * mm[2])
               raw[mm[1]] = (raw[mm[1]] or 0) + crafts * mm[2]
+              -- made on the way: until then the bags hold its material, not the product
+              if when == "later" then carry[mm[1]] = (carry[mm[1]] or 0) + crafts * mm[2] end
             end
+            if when == "later" then carry[m[1]] = carry[m[1]] - short end
           end
         end
       end
@@ -179,6 +182,13 @@ function T.build(rt, ctx)
     local peak = slots(inv, stack)
     local sell, keep = {}, {}
     for k, c in ipairs(chunks) do
+      -- what is made on the way before this step: its material becomes the product (the peak is checked before)
+      for _, m in pairs(later) do
+        if m.before == c.i then
+          for _, mm in ipairs(ctx.matsOf(m.r)) do inv[mm[1]] = math.max(0, (inv[mm[1]] or 0) - m.crafts * mm[2]) end
+          inv[m.id] = (inv[m.id] or 0) + m.n
+        end
+      end
       for _, m in ipairs(ctx.matsOf(c.r)) do inv[m[1]] = math.max(0, (inv[m[1]] or 0) - c.n * m[2]) end
       local id = c.r.creates
       if id and id ~= 0 then inv[id] = (inv[id] or 0) + c.n * (c.r.yield or 1) end
