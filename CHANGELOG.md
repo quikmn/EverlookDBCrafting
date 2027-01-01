@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.27.1 (2027-01-01)
 
 - Skill-up guide: a step marked done by accident can be taken back. Right-click still marks a step done, and now a line on top of the list says so: "Marked done: Black Mageweave Shoulders  Undo" (for the session). Undo puts that exact step back where it was. Before, the step disappeared with no way back, and the guide jumped to the next one.
 - Skill-up guide: "Done steps (3)" at the bottom, folded, lists every step you marked done, each with "Not done". Undo and Not done only change the marks: the route stays, nothing is worked out again.
