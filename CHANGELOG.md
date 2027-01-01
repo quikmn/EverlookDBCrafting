@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## Unreleased
+## v0.25.0 (2027-01-01)
 
 - Skill-up guide: an intermediate is made before a trip only when you know its recipe and have the skill for it now. Otherwise the trip brings its material and makes it on the way, right before the step that needs it: "Make Bolt of Runecloth at 205, learn it first". Before, a trip at 152 said to make Bolts of Runecloth first, which you can't do before 205.
 - Skill-up guide: a trip's steps and what to learn are one list in skill order: "150-160 ...", "at 160: Learn Crimson Silk Pantaloons", "160-190 ...", "at 200: Train Artisan". A row to learn stays grey, without a Map button, until your skill gets there. The trainer is named once, on the Craft heading.
