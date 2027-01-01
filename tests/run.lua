@@ -1040,6 +1040,50 @@ step("the guide says where the rest is: bank, mail, alts by name (+N more), in t
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("Refresh in the guide counts the bags again at once, keeps the route; a bag change updates it by itself", function()
+  local G = ns.guide
+  local rt = ns.plans.calculate(197, 200, 120)
+  local e
+  for _, x in ipairs(ns.plans.shopping(rt, 120).items) do if not x.make and x.need >= 6 then e = x break end end
+  check(e, "no material to buy")
+  local me = ns.me()
+  local keepBags, keepC = me.bags, C_Container
+  me.bags = {}
+  local slots = {}
+  C_Container = {
+    GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
+    GetContainerItemInfo = function(bag, slot) local s = bag == 0 and slots[slot]; return s and { itemID = s[1], stackCount = s[2] } or nil end,
+  }
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
+  local function shopText()
+    for i, v in ipairs(G.view) do
+      if v.kind == "item" and v.mode ~= "bags" and v.id == e.id then return EverlookCraftGuide.rows[i].right:GetText() or "" end
+    end
+    return ""
+  end
+  check(shopText():find("0 / " .. e.need, 1, true), "before: " .. shopText())
+  check(EverlookCraftGuide.refresh and EverlookCraftGuide.refresh:GetParent() == EverlookCraftGuide.titleBar, "Refresh not in the title bar")
+  slots[1] = { e.id, e.need }                     -- picked up what the route needs
+  local at, renders = rt.at, G.renders
+  EverlookCraftGuide.refresh:GetScript("OnClick")(EverlookCraftGuide.refresh, "LeftButton")
+  check(shopText():find(e.need .. " / " .. e.need, 1, true), "after Refresh: " .. shopText())
+  eq(G.renders, renders + 1, "Refresh redraws once")
+  check(ns.plans.saved(197) == rt and rt.at == at, "Refresh kept the route")
+  -- by itself: a bag change, counted 2 seconds later (one count for a burst of changes), the guide follows
+  slots[1] = { e.id, 2 }
+  local read, counts = ns.stock.readBags, 0
+  ns.stock.readBags = function(...) counts = counts + 1; return read(...) end
+  MOCK.Fire("BAG_UPDATE_DELAYED"); MOCK.Fire("BAG_UPDATE_DELAYED")
+  eq(counts, 0, "not counted at once")
+  MOCK.RunTimers()
+  ns.stock.readBags = read
+  eq(counts, 1, "one count for a burst of bag changes")
+  check(shopText():find("2 / " .. e.need, 1, true), "after a bag change: " .. shopText())
+  ns.settings().guideRows = nil
+  C_Container, me.bags = keepC, keepBags
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("owned intermediates: their materials aren't bought, and two steps share the ones you have", function()
   -- the planner: owned bolts take the cloth for them off the list (all or part of them)
   local function rawOf(res, id) for _, x in ipairs(res.shop.raw) do if x.id == id then return x.n, x.need end end return 0, 0 end

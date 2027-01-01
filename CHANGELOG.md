@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up guide: a Refresh button in the title bar (next to the planner cog) counts your bags again at once and updates have / need, the errands and the costs. The route stays; Start over plans a new one. The guide still updates by itself 2 seconds after your bags change.
+- Skill-up guide: "Made 10 · ~5 crafts left" showed broken characters between the two; it shows a dot again, and the line gets shorter instead of running under Show recipe.
+- Skill-up guide: a shopping row never runs under its count and cost. When "make it: save ..." doesn't fit it becomes a green "make" (the tooltip says how much it saves), then "AH" or "vendor" goes.
+
 ## v0.23.1 (2027-01-01)
 
 - Skill-up guide: "In your bags" says where the rest of what you own is, on each row ("18 in bank, 45 on Isa") and in short errands above them ("Get from your bank: 3 items", "Mail from Isa: Silk Cloth 45"). Hover for every item; the bank count is from your last visit there, other characters' from their last login.

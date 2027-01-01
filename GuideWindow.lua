@@ -14,7 +14,7 @@ local U = UI.Util
 local rgba = U.rgba
 local try, plain = ns.try, ns.plain
 
-local G = { offset = 0 }
+local G = { offset = 0, renders = 0 }
 ns.guide = G
 
 local W, ROW, PAD = 380, 22, 14
@@ -288,6 +288,25 @@ local function text(parent, size, color, justify)
   return fs
 end
 
+local function textWidth(fs)
+  return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+end
+
+-- the first of the texts (nils skipped) that fits in room; the last one otherwise (the string cuts it off)
+local function fitText(fs, room, texts)
+  local last
+  for k = 1, table.maxn(texts) do
+    local t = texts[k]
+    if t then
+      last = t
+      fs:SetText(t)
+      if room <= 0 or textWidth(fs) <= room then return t end
+    end
+  end
+  return last
+end
+G.fitText = fitText
+
 local function smallButton(parent, label, onClick, width)
   local b = UI.Button(parent, label, onClick, width or 44)
   b:SetHeight(18)
@@ -454,6 +473,16 @@ local function withButton(r, b)
   r.right:SetPoint("RIGHT", b, "LEFT", -6, 0)
 end
 
+-- the room a row's name has: from right of the icon to left of the right text (and the Map or Buy button)
+local function nameRoom(r)
+  local edge = (r:GetWidth() or 0) - 4
+  for _, b in ipairs({ r.map, r.buy }) do
+    if b:IsShown() then edge = (r:GetWidth() or 0) - 2 - (b:GetWidth() or 0) - 6 end
+  end
+  local rw = (r.right:GetText() or "") ~= "" and (textWidth(r.right) + 6) or 0
+  return edge - rw - (18 + 16 + 6)
+end
+
 local function paintRow(r, row, rt, skillNow)
   r.row = row
   -- rows are reused while scrolling: the highlight is set fresh every time (the current step, or the row under the mouse)
@@ -499,25 +528,20 @@ local function paintRow(r, row, rt, skillNow)
     local count = ("%s%d / %d|r"):format(ok and "|cff62cf88" or "|cffe8eaef", math.min(row.have, row.need), row.need)
     local label = ("|cff%s%s|r"):format(ns.qualityColor(q), name)
     if row.mode == "make" then
+      r.right:SetText(count)
       r.name:SetText("Make " .. label)
-      r.right:SetText(count)
     elseif row.mode == "bags" then
-      -- where the rest is, so you know to visit the bank or mail it over: "18 in bank, 10 on Isa"
-      r.name:SetText(row.where and (label .. "  |cff8d94a3" .. row.where .. "|r") or label)
-      -- too long for the row: fewer characters by name ("+2 more"), so the line never cuts off mid-word
-      local room = r.name:GetWidth() or 0
-      local wide = r.name.GetUnboundedStringWidth and function() return r.name:GetUnboundedStringWidth() end
-      for k = 1, 0, -1 do
-        if not (row.where and wide and room > 0 and wide() > room) then break end
-        r.name:SetText(label .. "  |cff8d94a3" .. G.whereText(row.fetch, k) .. "|r")
-      end
       r.right:SetText(count)
+      -- where the rest is, so you know to visit the bank or mail it over: "18 in bank, 10 on Isa"; too long for the
+      -- row: fewer characters by name ("+2 more"), so the line never cuts off mid-word
+      local function at(k) local t = G.whereText(row.fetch, k) return t and (label .. "  |cff8d94a3" .. t .. "|r") or nil end
+      if row.where then fitText(r.name, nameRoom(r), { label .. "  |cff8d94a3" .. row.where .. "|r", at(1), at(0) })
+      else r.name:SetText(label) end
     else
       local e = row.e
       local where = row.mode == "ah" and "AH" or row.mode == "vendor" and "vendor" or "find"
       -- bought, but you could make it for less: offered, your call (a click switches it)
       local save = G.saving(e)
-      r.name:SetText(label .. "  |cff8d94a3" .. where .. "|r" .. (save and ("  |cff62cf88make it: save %s|r"):format(ns.money(save)) or ""))
       r.right:SetText(ok and count or ("%s  %s"):format(count, e.price and ns.money(e.price * row.short) or ns.money(nil)))
       if not ok and row.mode == "vendor" then
         if ns.merchant and ns.merchant.sells(row.id) then
@@ -528,6 +552,16 @@ local function paintRow(r, row, rt, skillNow)
           if it and #it[7] > 0 then r.map.npcs = it[7]; withButton(r, r.map) end
         end
       end
+      -- never under the right column: the saving shrinks to a green "make" (the tooltip says how much), then the
+      -- where goes, then the name is cut off
+      local w = "  |cff8d94a3" .. where .. "|r"
+      fitText(r.name, nameRoom(r), {
+        label .. w .. (save and ("  |cff62cf88make it: save %s|r"):format(ns.money(save)) or ""),
+        save and (label .. w .. "  |cff62cf88make|r") or nil,
+        save and (label .. "  |cff62cf88make|r") or nil,
+        label .. w,
+        label,
+      })
     end
     return
   end
@@ -576,7 +610,7 @@ local function paintRow(r, row, rt, skillNow)
   if row.done then r.name:SetTextColor(rgba(T.muted)) end
   local left, left90 = ns.plans.craftsLeft(rt, st, skillNow)
   local made = not row.done and G.made(rt, st) or 0
-  r.right:SetText(row.done and "done" or made > 0 and ("made %d 9483 ~%d left"):format(made, left)
+  r.right:SetText(row.done and "done" or made > 0 and ("made %d \194\183 ~%d left"):format(made, left)
     or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) or ("craft ~%dx"):format(left))
   r.tick:SetShown(row.done)
   r.tick:SetVertexColor(rgba(T.ok))
@@ -607,6 +641,11 @@ local function makeFrame()
   UI.TitleBar(f, { title = "Skill-up guide", icon = "hammer", onGear = function() ns.app:Open("planner") end,
     gearTip = "Planner", gearDesc = "The route, its costs and the guide's settings." })
   f.gear = f.eluiGear
+  -- count again now: your bags (and, with EverlookDB Auctions, its store), then the guide redrawn. The route stays;
+  -- Start over plans a new one
+  f.refresh = UI.IconButton(f, "refresh", "Refresh", function() G.refresh() end, 22, "R")
+  f.refresh.tipBody = "Counts your bags again and updates have / need now. The route stays the same (Start over plans a new one). The guide also updates by itself a moment after your bags change."
+  f.titleBar:AddRight(f.refresh, 2)
   f.sub = text(f, T.fontSmall + 1, T.muted)
   f.sub:SetPoint("TOPLEFT", PAD + 2, -34)
   f.sub:SetPoint("RIGHT", -PAD, 0)
@@ -756,6 +795,7 @@ end
 function G.render()
   local f = G.frame
   if not f or not f:IsShown() then return end
+  G.renders = G.renders + 1
   local rt = route()
   if not rt then
     f.titleBar:SetTitle("Skill-up guide")
@@ -809,8 +849,15 @@ function G.render()
     card.bar:Set(s, cst.from, cst.to)
     local n, n90 = ns.plans.craftsLeft(rt, cst, skillNow)
     local made = G.made(rt, cst)
-    card.left:SetText((made > 0 and ("|cffffffffMade %d|r  9483  "):format(made) or "")
-      .. ((n90 > n and settings().buffer) and ("~%d crafts left, buy for %d to be safe"):format(n, n90) or ("~%d crafts left"):format(n)))
+    -- one line left of Show recipe: the long wording while it fits, then shorter ones (never under the button)
+    local pre = made > 0 and ("|cffffffffMade %d|r  \194\183  "):format(made) or ""
+    local safe = n90 > n and settings().buffer
+    fitText(card.left, (card:GetWidth() or 0) - 10 - 8 - (card.go:GetWidth() or 0) - 8, {
+      pre .. (safe and ("~%d crafts left, buy for %d to be safe"):format(n, n90) or ("~%d crafts left"):format(n)),
+      safe and (pre .. ("~%d crafts left, buy %d"):format(n, n90)) or nil,
+      safe and (pre .. ("~%d left, buy %d"):format(n, n90)) or nil,
+      pre .. ("~%d left"):format(n),
+    })
   else
     card:Hide()
   end
@@ -876,6 +923,15 @@ function G.open(skill)
   local f = makeFrame()
   f:Show()
   G.render()
+end
+
+-- Refresh: count this character's bags now (the 2 second wait after a bag change skipped) and redraw. With a shared
+-- inventory (EverlookDB Auctions or Inventory) its own count is used, already kept up to date. Have / need, the
+-- errands and the costs follow; the route is kept.
+function G.refresh()
+  local n = G.renders
+  if ns.stock and ns.stock.readBags then ns.stock.readBags() end -- redraws through ns.onStock when it counted
+  if G.renders == n then G.render() end
 end
 
 function G.toggle()
