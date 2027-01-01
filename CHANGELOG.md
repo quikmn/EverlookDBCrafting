@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.28.4 (2027-01-01)
+
+- Skill-up guide: when the list has more rows than fit, a line at its bottom says "12 more below" in the accent colour, with a down chevron. Clicking it scrolls a page down. It goes away at the end of the list.
+
 ## v0.28.3 (2027-01-01)
 
 - The rank cap can't be missed. At 75/75 (150, 225) with a route that goes on, a red banner on top of the guide says "Your Alchemy is capped at 75/75 · crafting gives no skill now · Train Journeyman at <trainer>, <city>", with Map (and the level it needs when you are too low). Craft and Craft 1 are dimmed and say why. A craft at the cap from the profession window, with or without a route, shows a red card with a warning sound and a red chat line: on the first craft, then every 5th. Five points before the cap a yellow note says "4 points to your cap (150): train Expert at <trainer> before then", with Map.

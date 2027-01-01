@@ -3252,6 +3252,32 @@ local function makeFrame()
     f.thumb:Hide()
   end
   f.track:Hide()
+  -- "12 more below": a chevron and the count in the accent colour, centred on a soft fade over the last row (the
+  -- same hint as EverlookDB Auctions' lists); a click scrolls a page down
+  f.more = CreateFrame("Button", nil, f)
+  f.more:SetHeight(24)
+  f.more:SetPoint("BOTTOMLEFT", f.list, "BOTTOMLEFT", 0, 0)
+  f.more:SetPoint("RIGHT", f.list, "RIGHT", 0, 0)
+  f.more:SetFrameLevel(f.list:GetFrameLevel() + 20)
+  f.more.fade = f.more:CreateTexture(nil, "BACKGROUND")
+  f.more.fade:SetAllPoints()
+  local bg = T.surface or T.bg or { 0.08, 0.09, 0.11 }
+  if not (CreateColor and f.more.fade.SetGradient and pcall(function()
+    f.more.fade:SetColorTexture(1, 1, 1, 1)
+    f.more.fade:SetGradient("VERTICAL", CreateColor(bg[1], bg[2], bg[3], 0.96), CreateColor(bg[1], bg[2], bg[3], 0))
+  end)) then f.more.fade:SetColorTexture(bg[1], bg[2], bg[3], 0.85) end
+  f.more.text = text(f.more, T.fontSmall + 1, ns.ACCENT)
+  f.more.text:SetPoint("CENTER", 8, -3)
+  f.more.icon = f.more:CreateTexture(nil, "ARTWORK")
+  f.more.icon:SetSize(12, 12)
+  f.more.icon:SetPoint("RIGHT", f.more.text, "LEFT", -4, 0)
+  UI.SetIcon(f.more.icon, "chevron")
+  f.more.icon:SetVertexColor(ns.ACCENT[1], ns.ACCENT[2], ns.ACCENT[3])
+  f.more:SetScript("OnClick", function()
+    G.offset = math.min(G.maxOff or 0, G.offset + math.max(1, (G.shown or 1) - 1))
+    G.render()
+  end)
+  f.more:Hide()
   f.hint = text(f, T.fontSmall + 1, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
@@ -3638,6 +3664,13 @@ function G.render()
   end
   for i = shown + 1, #f.rows do f.rows[i]:Hide() end
   f.list:SetHeight(shown * ROW)
+  local below = #rows - (G.offset + shown)
+  if below > 0 and (G.maxOff or 0) > 0 then
+    f.more.text:SetText(("%d more below"):format(below))
+    f.more:Show()
+  else
+    f.more:Hide()
+  end
   f:SetHeight(-top + shown * ROW + 56)
   local items = G.shop and ns.plans.auctionItems(G.shop) or {}
   f.send:SetShown(ns.craftList.shoppingTarget() ~= nil)

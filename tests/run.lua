@@ -2249,6 +2249,22 @@ step("a recipe learned at a trainer ticks its Learn row at once (the chat line; 
   EverlookCraftChar.routes[197] = nil
 end)
 
+step("more rows below: \"N more below\" at the bottom of the list, a click scrolls a page", function()
+  local G = ns.guide
+  ns.plans.calculate(197, 225, 120)
+  G.tripsOpen = true
+  G.open(197); G.offset = 0; ns.settings().guideRows = 8; G.render()
+  local f = EverlookCraftGuide
+  check(f.more:IsShown() and f.more.text:GetText():find("^%d+ more below$"), "the hint: " .. tostring(f.more.text:GetText()))
+  f.more:GetScript("OnClick")(f.more)
+  check(G.offset > 0, "scrolled")
+  G.offset = G.maxOff; G.render()
+  check(not f.more:IsShown(), "gone at the end")
+  ns.settings().guideRows, G.tripsOpen = nil, nil
+  EverlookCraftChar.routes[197] = nil
+  f:Hide()
+end)
+
 step("owned intermediates: their materials aren't bought, and two steps share the ones you have", function()
   -- the planner: owned bolts take the cloth for them off the list (all or part of them)
   local function rawOf(res, id) for _, x in ipairs(res.shop.raw) do if x.id == id then return x.n, x.need end end return 0, 0 end
