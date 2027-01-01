@@ -1,5 +1,12 @@
 # EverlookDB Crafting
 
+## v0.27.2 (2027-01-01)
+
+- Skill-up guide: a step is done only when your skill has passed its end. Right-click no longer marks a step done: marking one early only hid a step you still had to level through. If you level past a step with another recipe (gloves instead of the planned shoulders), the guide follows your skill as before.
+- Skill-up guide: right-click a step for a small menu: "Show recipe" and "Find another recipe for this step" (Shift+right-click still does the second). The hint at the bottom says "Right-click a step: other recipe / show recipe".
+- Skill-up guide: steps marked done by v0.27.1 or older that your skill hasn't passed are open again at login, with one line in chat: "Steps you had marked done are open again". Marks on steps you have passed stay under Done steps, each with Not done.
+- Skill-up guide: a step bar above the card, full width: "< Previous step", "Step 5 of 12" and "Next step >". Both buttons are always there, greyed out at the first and last step with a tooltip that says so. Next to "Step 5 of 12" it says "You are here", or "Back to where you are" when you look at another step. The small arrows beside the recipe name and the link at the card's top right are gone.
+
 ## v0.27.1 (2027-01-01)
 
 - Skill-up guide: a step marked done by accident can be taken back. Right-click still marks a step done, and now a line on top of the list says so: "Marked done: Black Mageweave Shoulders  Undo" (for the session). Undo puts that exact step back where it was. Before, the step disappeared with no way back, and the guide jumped to the next one.
