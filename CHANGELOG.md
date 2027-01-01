@@ -1,5 +1,14 @@
 # EverlookDB Crafting
 
+## v0.27.4 (2027-01-01)
+
+- Skill-up guide: a trip is "Ready to go" when everything it brings is in your bags or in this character's mailbox, and you carry the gold for the vendor goods it buys on the way. With items in the mailbox the heading says "Ready to go · pick up 3 things from your mailbox first". Before, it said "Not packed" until all of it was in the bags, even vendor goods you buy on the trip.
+- Skill-up guide: each Bring row says where its count is: "ready in your bags", "ready for pickup in your mailbox" (ticked in blue), or both: "150 ready in your bags, 81 ready for pickup in your mailbox". Have / need still counts your bags.
+- Skill-up guide: vendor goods say "buy 100 at Outfitter Eric on the way · 25s for 100", ticked in gold when the trip's gold pays for them. They count as missing only when you are short of gold.
+- Skill-up guide: "With what you carry you'd stop at ..." now takes the mailbox and the vendor goods your gold pays for into account, so it only names real shortages. Short of gold, it stops at the first item you can't pay for.
+- Skill-up guide: every trip says where it goes, on a line under its heading with a Map button: "Go to Jormund Stonebrow, Ironforge", or "Go to Ironforge (vendor), then Stormwind City (trainer)" when it needs two cities. The vendor line names the vendor: "At Outfitter Eric, Ironforge: buy what this trip needs". The trip's tooltip says what a trip is, where it goes, and how long it takes.
+- Item tooltips: with EverlookDB Auctions v0.59.2 or later, which shows who can make an item in its own Crafting section, "You can make this", "Your alt can make this" and "Guild can make this" are left out here, so nothing shows twice. "Used in" and the skill-up route stay. With its Crafting section turned off, these lines show as before.
+
 ## v0.27.3 (2027-01-01)
 
 - Item tooltips are narrower and easier to read. Lines from EverlookDB addons never make a tooltip wider than about 300 pixels; a long list of names or a long note wraps on its own line under its label.
