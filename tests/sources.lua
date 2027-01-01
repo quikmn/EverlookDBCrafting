@@ -319,7 +319,7 @@ step("the AH check is a must: no AH price keeps Prep and the trip open until you
   ns.guide.send()
   local got
   for _, it in ipairs(sent or {}) do if it[1] == AZURE_PATTERN then got = it end end
-  check(got and got[2] == 1 and got.planned[2] == 18000, "on the AH list at 1g 80c")
+  check(got and got[2] == 1 and got.planned.each == 18000, "on the AH list at 1g 80s")
   EverlookDBAuctionsAPI.addShoppingList, EverlookDBAuctionsAPI.version = nil, 2
   -- the pattern in your bags: ticked, the Learn row says so, the trip is packed for it
   local me = ns.me()
@@ -458,6 +458,75 @@ step("a pin that can't be set: the card says why, in red", function()
   check(card.place:GetText():find("can't put a pin", 1, true), card.place:GetText())
   check(not card.remove:IsShown(), "nothing to remove")
   C_Map, UiMapPoint = nil, nil
+end)
+
+step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; routes steer clear, Never suggest removes them", function()
+  local ALCH, DISC = 171, 1244646
+  local r = ns.plans.recipe(ALCH, DISC)
+  check(r and r.special == 249713, "Discolored Healing Potion is Odd Child's")
+  eq(r.learn, 110, "learn 110, as its trainer window asked")
+  eq(r.tier.a, 0, "Alliance can learn it")
+  eq(r.fee, 500, "5s")
+  eq(ns.specialWhere(249713), "Odd Child, Westfall 42.5 71.5", "where")
+  eq(ns.DATA.npcs[249713][1], "Odd Child", "pinnable")
+  -- Healing Potion (1244433) is First Aid's, never Alchemy's
+  check(ns.plans.recipe(129, 1244433) and not ns.plans.recipe(ALCH, 1244433), "Healing Potion is First Aid")
+  -- the trip there from Stormwind: counted; with "avoid", only when nothing else works
+  local home = ns.sources.home("a")
+  local extra = ns.sources.planExtra(r, { side = "a", home = home, goldPer10 = 1, avoid = true })
+  check(extra >= ns.sources.AVOID, "avoided: " .. tostring(extra))
+  local extra2 = ns.sources.planExtra(r, { side = "a", home = home, goldPer10 = 1, avoid = false })
+  check(extra2 > 0 and extra2 < ns.sources.AVOID, "counted as a trip: " .. tostring(extra2))
+  MOCK.skills = { { "Professions", true }, { "Alchemy", false, 110, 150 } }
+  ns.scan.updateSkills()
+  local function uses(rt, spells)
+    for _, st in ipairs(rt.steps) do if spells[st.spell] then return st.spell end end
+  end
+  local odd = ns.SPECIAL_TRAINERS[249713].spells
+  local S = ns.settings()
+  S.avoidFarPatterns = true
+  local rt = ns.plans.calculate(ALCH, 150)
+  check(rt, "no Alchemy route")
+  eq(uses(rt, odd), nil, "avoid on: no Odd Child recipe")
+  -- Never suggest: the set is left out even with avoid off
+  S.avoidFarPatterns = false
+  S.neverSpells = {}
+  for spell in pairs(odd) do S.neverSpells[spell] = true end
+  rt = ns.plans.calculate(ALCH, 150)
+  eq(uses(rt, odd), nil, "never: none of Odd Child's")
+  S.neverSpells, S.avoidFarPatterns = nil, true
+  -- kept (forced): the Learn row names Odd Child, the landmark, in orange, with Map
+  local G = ns.guide
+  rt = { skill = ALCH, side = "a", from = 110, to = 135, tools = {}, trainings = {}, key = ns.plans.keyOf(S), at = time(),
+    steps = { { spell = DISC, from = 110, to = 135, n = 30, n90 = 30 } } }
+  EverlookCraftChar.routes[ALCH], EverlookCraftChar.done[ALCH] = rt, {}
+  G.tripsOpen = true
+  G.open(ALCH); G.offset = 0; S.guideRows = 60; G.render()
+  local said, mapTo
+  for i, v in ipairs(G.view) do
+    if v.kind == "learn" and v.l.special then
+      local row = EverlookCraftGuide.rows[i]
+      said = row.name:GetText()
+      mapTo = row.map:IsShown() and row.map.npcs and row.map.npcs[1]
+    end
+  end
+  check(said and said:find("Learn Discolored Healing Potion at Odd Child, Westfall 42.5 71.5", 1, true), tostring(said))
+  eq(mapTo, 249713, "Map pins Odd Child")
+  -- the step menu: Never suggest this recipe, ...or any other from Odd Child
+  local items
+  local keepPopup = LibStub("EverlookUI-1").OpenPopup
+  LibStub("EverlookUI-1").OpenPopup = function(_, list) items = list end
+  G.stepMenu(UIParent, { st = rt.steps[1] })
+  LibStub("EverlookUI-1").OpenPopup = keepPopup
+  local texts = {}
+  for _, it in ipairs(items) do texts[#texts + 1] = it.text end
+  local joined = table.concat(texts, "|")
+  check(joined:find("Never suggest this recipe", 1, true) and joined:find("...or any other from Odd Child", 1, true), joined)
+  S.guideRows, G.tripsOpen = nil, nil
+  EverlookCraftChar.routes[ALCH] = nil
+  EverlookCraftGuide:Hide()
+  MOCK.skills = { { "Professions", true }, { "Tailoring", false, 140, 150 } }
+  ns.scan.updateSkills()
 end)
 
 print(("%d passed, %d failed"):format(passes, #failures))

@@ -53,12 +53,17 @@ end
 local clock = os.clock
 debugprofilestop = debugprofilestop or function() return clock() * 1000 end
 
+-- timers in time order, with the game's clock moving to each (the mock runs them all at once, in no order)
+local now, queue = 100, {}
+GetTime = function() return now end
+C_Timer.After = function(d, fn) queue[#queue + 1] = { at = now + (tonumber(d) or 0), fn = fn, n = #queue } end
 local function flush()
-  for _ = 1, 20 do
-    local t = MOCK.timers
-    if #t == 0 then return end
-    MOCK.timers = {}
-    for _, fn in ipairs(t) do fn() end
+  for _ = 1, 500 do
+    if #queue == 0 then return end
+    table.sort(queue, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.n < b.n end)
+    local t = table.remove(queue, 1)
+    now = math.max(now, t.at)
+    t.fn()
   end
 end
 

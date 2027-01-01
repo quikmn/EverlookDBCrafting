@@ -91,8 +91,10 @@ ns.DEFAULTS = {
     vendorPatterns = true,   -- recipes whose pattern a vendor sells (the site's main route has them too)
     ahPatterns = false,      -- recipes whose pattern is on the auction house right now (a drop you can buy today)
     noAlts = false,          -- don't count materials on your other characters
-    cheapFetch = true,       -- buy instead of fetching from another character when all it would send is cheap
-    cheapFetchGold = 1,      -- "cheap": below this many gold at what buying it costs
+    cheapFetch = true,       -- fetch from another character only when logging on to it is worth it (Trips.fetchPlan)
+    fetchGold = 2,           -- ... when it saves at least this many gold
+    fetchShare = 10,         -- ... and this share (%) of the route's materials
+    fetchCheap = false,      -- also take cheap vendor goods from a character you log on to anyway
     timeGold = 1,            -- value my time: gold per 10 minutes of crafting (0: off), to choose between close recipes
     avoidFarPatterns = true, -- never a pattern only its vendor sells (binds on pickup, or none on the AH) 10 min or more away, unless nothing else works
     summonGold = 3,          -- what a warlock summon to a pattern's vendor costs, about (gold)
@@ -331,6 +333,7 @@ function ns.recipes(skill)
   end
   for twin, spell in pairs(p.alias or {}) do bySpell[twin] = bySpell[spell] end
   out.bySpell = bySpell
+  if ns.patchSpecials then ns.patchSpecials(out, skill) end
   recipesCache[skill] = out
   return out
 end

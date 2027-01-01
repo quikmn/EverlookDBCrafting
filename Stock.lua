@@ -22,7 +22,7 @@ local function fromInventory(api)
   -- Inventory copies its record on each count: the guide asks for the same items many times per redraw, so the
   -- answers are kept until Inventory says something changed (St.listen); without that signal nothing is kept
   local memo = {}
-  St.dropCounts = function() memo = {} end
+  St.dropCounts = function() memo = {}; St.charList = nil end
   adapter = {
     api = api,
     count = function(item)
@@ -206,6 +206,32 @@ function St.have(id)
   return res
 end
 
+-- How old what we know of a character's bags is: { bagsAt, at (last seen), live, stale } or nil when not known.
+-- Stale: older than St.STALE (30 min), or the character was played after its bags were read; a live peer (EverlookDB
+-- Inventory with both clients online) is never stale. Our own record (no Inventory): its bagsAt, the same way.
+St.STALE = 1800
+function St.ageOf(c)
+  if type(c) ~= "table" then return nil end
+  local inv = St.shared()
+  local rec
+  if inv and type(inv.characters) == "function" then
+    local list = St.charList
+    if not list then list = try(inv.characters) or {}; if listening then St.charList = list end end
+    for _, x in ipairs(list) do
+      if x.name == c.name and (not c.account or x.account == c.account) and (not x.other) == (not c.other) then rec = x break end
+    end
+  else
+    for _, x in pairs(EverlookCraftDB and EverlookCraftDB.chars or {}) do if x.name == c.name then rec = x break end end
+  end
+  if not rec then return nil end
+  local bagsAt = tonumber(rec.bagsAt) or tonumber(rec.at)
+  if not bagsAt then return nil end
+  local at = tonumber(rec.lastSeen) or tonumber(rec.at)
+  local live = rec.live and true or false
+  local stale = not live and ((time() - bagsAt > St.STALE) or (at ~= nil and at > bagsAt + 300))
+  return { bagsAt = bagsAt, at = at, live = live, stale = stale }
+end
+
 -- Gold on your characters that can mail you: { { name, money, me, other, account } }, the most first. EverlookDB
 -- Inventory's (your other WoW account too), else EverlookDB Auctions' inventory, else this addon's own record (the
 -- gold each character had when last played here).
@@ -355,7 +381,8 @@ local pending = false
 ns.on("BAG_UPDATE_DELAYED", function()
   if not EverlookCraftDB or pending then return end
   pending = true
-  C_Timer.After(2, function()
+  -- half a second: what you just bought or took from the mail ticks off right away (a burst of bag events counts once)
+  C_Timer.After(0.5, function()
     pending = false
     St.readBags()
     if St.bankOpen then St.readBank() end

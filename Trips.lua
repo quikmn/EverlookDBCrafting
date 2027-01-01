@@ -600,6 +600,61 @@ function T.cheapAlts(trips, price, limit, keyOf)
   return out
 end
 
+-- Which of your other characters are worth logging on to, by what they would save (v0.28.2; replaces the flat
+-- "cheap alt" rule). Per character, per item it holds for the trips: value = how many x what buying it costs now
+-- (price(id); how(id) == "vendor" when a vendor sells it). A vendor good worth less than o.gold is always bought
+-- (unless o.takeCheap); an item nobody sells is always fetched (and then the log-on is paid anyway). A character is
+-- worth it when what it saves (its items' value less the detour: o.postage a mail of T.MAIL_ITEMS, and o.logonMin
+-- minutes of your time at o.per10 copper per 10 minutes) is at least o.gold and o.share of the route's materials
+-- (what the trips bring, at the same prices); then everything it holds rides along but the cheap vendor goods.
+-- -> { { key, c, worth, value, saves, share (of the route's materials, 0-1), detour, fetch = { { id, n, price, value } }
+--   (the most valuable first), skip = { { id, n, price, value, why = "vendor" | "alt" } }, ids = { [id] = true } (skip) } },
+--   matTotal. Characters with nothing for the trips aren't listed.
+T.MAIL_ITEMS = 12
+function T.fetchPlan(trips, o)
+  local by, list, matTotal = {}, {}, 0
+  for _, t in ipairs(trips) do
+    for _, b in ipairs(t.bring or {}) do
+      local p = o.price(b.id)
+      if p then matTotal = matTotal + p * b.n end
+      for _, a in ipairs(b.alts or {}) do
+        local k = o.keyOf(a.c)
+        local x = by[k]
+        if not x then x = { key = k, c = a.c, items = {}, order = {} }; by[k] = x; list[#list + 1] = x end
+        if not x.items[b.id] then x.items[b.id] = 0; x.order[#x.order + 1] = b.id end
+        x.items[b.id] = x.items[b.id] + a.n
+      end
+    end
+  end
+  local out = {}
+  for _, x in ipairs(list) do
+    local fetch, skip, cand, forced, value = {}, {}, {}, false, 0
+    for _, id in ipairs(x.order) do
+      local n, p = x.items[id], o.price(id)
+      local v = p and p * n or nil
+      local e = { id = id, n = n, price = p, value = v }
+      if not p then forced = true; fetch[#fetch + 1] = e
+      elseif o.how(id) == "vendor" and v < o.gold and not o.takeCheap then e.why = "vendor"; skip[#skip + 1] = e
+      else cand[#cand + 1] = e; value = value + v end
+    end
+    local mails = math.ceil((#fetch + #cand) / T.MAIL_ITEMS - 1e-9)
+    local detour = (o.postage or 30) * mails + math.floor((o.logonMin or 3) / 10 * (o.per10 or 10000) + 0.5)
+    local saves = value - detour
+    local bar = math.max(o.gold or 0, (o.share or 0) * matTotal)
+    local worth = forced or saves >= bar
+    for _, e in ipairs(cand) do
+      if worth then fetch[#fetch + 1] = e else e.why = "alt"; skip[#skip + 1] = e end
+    end
+    table.sort(fetch, function(a, b) return (a.value or math.huge) > (b.value or math.huge) end)
+    local ids = {}
+    for _, e in ipairs(skip) do ids[e.id] = true end
+    out[#out + 1] = { key = x.key, c = x.c, worth = worth, value = value, saves = saves, detour = detour, bar = bar,
+      share = matTotal > 0 and value / matTotal or 0, fetch = fetch, skip = skip, ids = ids, forced = forced }
+  end
+  table.sort(out, function(a, b) return a.value > b.value end)
+  return out, matTotal
+end
+
 -- items: how many materials to name (default 2, the rest counted)
 function T.summary(t, nameOf, npcName, rankName, items)
   items = items or 2

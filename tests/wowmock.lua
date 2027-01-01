@@ -188,7 +188,8 @@ function impl:GetVerticalScroll() return 0 end
 function impl:GetFrameLevel() return self.__level end
 function impl:SetFrameLevel(l) self.__level = l end
 function impl:GetEffectiveScale() return 1 end
-function impl:GetScale() return 1 end
+function impl:GetScale() return self.__scale or 1 end
+function impl:SetScale(v) self.__scale = v end
 function impl:GetLeft() return 100 end
 function impl:GetTop() return 500 end
 function impl:GetBottom() return 400 end

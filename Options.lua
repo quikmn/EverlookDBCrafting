@@ -48,14 +48,20 @@ setting("ahpatterns", "ahPatterns", "Patterns from the auction house",
 setting("noalts", "noAlts", "Don't count my alts' materials",
   "Only this character's bags and bank count as owned; materials on your other characters are bought.",
   { "alts", "twinks", "other characters", "bank", "stock" }, routeChanged)
-setting("cheapfetch", "cheapFetch", "Buy instead of fetching from another character when it's cheap",
-  "When all the route would take from one of your other characters costs less than the amount below to buy, that character is left out: its part is on the shopping list, and you don't log on to it to mail a few coppers' worth. Your own bank and mailbox always count; items no vendor or auction sells are always fetched.",
+setting("cheapfetch", "cheapFetch", "Fetch from alts only when it's worth it",
+  "Logging on to another character and mailing costs time and postage. A character is asked for its part only when that saves at least the gold and the share of the route's materials set below (what it holds, at what buying it costs now, less 30c a mail and 3 minutes of your time). Then everything it holds for the route comes along, except cheap vendor goods, which are always bought. Off: every character is asked for everything.",
   { "alts", "mail", "cheap", "fetch", "buy", "log on" }, routeChanged)
-app:Setting({ key = "cheapfetch.gold", type = "number", label = "Cheap: less than (gold)", min = 0, max = 20, step = 0.25,
-  fmt = "%.2fg", desc = "A character whose part of the route costs less than this to buy isn't fetched from.",
-  keywords = { "alts", "cheap", "fetch", "gold", "amount" }, default = ns.DEFAULTS.settings.cheapFetchGold,
-  get = function() return S().cheapFetchGold end, set = function(v) S().cheapFetchGold = math.floor(v * 100 + 0.5) / 100 end,
-  after = routeChanged })
+app:Setting({ key = "fetch.gold", type = "number", label = "Fetch only when it saves at least (gold)", min = 0, max = 50, step = 0.5,
+  fmt = "%.1fg", desc = "A character whose part saves less than this isn't asked; it is bought instead. A vendor good worth less than this is always bought.",
+  keywords = { "alts", "cheap", "fetch", "gold", "amount" }, default = ns.DEFAULTS.settings.fetchGold,
+  get = function() return S().fetchGold end, set = function(v) S().fetchGold = math.floor(v * 10 + 0.5) / 10 end, after = routeChanged })
+app:Setting({ key = "fetch.share", type = "number", label = "... and at least this share of the materials (%)", min = 0, max = 100, step = 1,
+  fmt = "%d%%", desc = "A character is asked only when its part is at least this share of what the route's materials cost.",
+  keywords = { "alts", "share", "percent", "fetch" }, default = ns.DEFAULTS.settings.fetchShare,
+  get = function() return S().fetchShare end, set = function(v) S().fetchShare = math.floor(v + 0.5) end, after = routeChanged })
+setting("fetchcheap", "fetchCheap", "Also take cheap vendor goods from alts",
+  "When you log on to a character anyway, also mail the cheap vendor goods it holds (dyes, thread) instead of buying them.",
+  { "alts", "vendor", "cheap", "dye", "thread" }, routeChanged)
 app:Setting({ key = "timegold", type = "number", label = "Value my time (gold per 10 min of crafting)", min = 0, max = 10, step = 0.25,
   fmt = "%.2fg", desc = "Crafting takes long on WoW Forever (a 36 s cast is six minutes for ten). When two recipes cost about the same, the route takes the faster one: each craft's time counts at this much gold per 10 minutes. It only breaks close choices and is never in the costs shown. 0: off. Applies to the next route you calculate.",
   keywords = { "time", "cast", "minutes", "faster", "value" }, default = ns.DEFAULTS.settings.timeGold,
@@ -536,6 +542,10 @@ app:Section("planner", "Skill-up planner", function(stack)
   app:Widget(stack, "avoidfar")
   app:Widget(stack, "summongold")
   app:Widget(stack, "noalts")
+  app:Widget(stack, "cheapfetch")
+  app:Widget(stack, "fetch.gold")
+  app:Widget(stack, "fetch.share")
+  app:Widget(stack, "fetchcheap")
   app:Widget(stack, "noown")
   app:Widget(stack, "buffer")
   app:Widget(stack, "sellback")

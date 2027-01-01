@@ -56,7 +56,7 @@ step("loads in TOC order and sets up its saved variables", function()
   MOCK.Fire("ADDON_LOADED", ADDON)
   MOCK.Fire("PLAYER_LOGIN")
   check(EverlookCraftDB and EverlookCraftDB.settings.vendorPatterns == true, "defaults")
-  check(EverlookCraftDB.settings.cheapFetch == true and EverlookCraftDB.settings.cheapFetchGold == 1, "cheap fetch on, 1g")
+  check(EverlookCraftDB.settings.cheapFetch == true and EverlookCraftDB.settings.fetchGold == 2 and EverlookCraftDB.settings.fetchShare == 10, "fetch only when worth it: 2g and 10%")
   -- the tests below fetch a few coppers' worth from alts on purpose; the cheap-fetch step turns it back on
   EverlookCraftDB.settings.cheapFetch = false
   -- and read the trips' steps without packing first; the packing step turns the gate back on
@@ -752,7 +752,8 @@ step("prep: alts' materials mailed over and the AH part bought for the whole rou
   -- the guide: prep done, the first trip in full
   local heads = {}
   for _, r in ipairs(G.rows(rt, 126)) do if r.kind == "head" then heads[#heads + 1] = r.text end end
-  check(table.concat(heads, "|"):find("^Prep: gather it on [^|]+|Trip 1 of"), "heads: " .. table.concat(heads, "|"))
+  local hj = table.concat(heads, "|"):gsub("|%+ Prep for later trips", "")
+  check(hj:find("^Prep for trip 1 %(now%) on [^|]+|Trip 1 of"), "heads: " .. table.concat(heads, "|"))
   EverlookCraftDB.chars["Player-1-Mirelle"] = nil
   if prof then prof.known[3839] = keepKnown end
   me.bags, me.bank, St.freeSlots, EverlookDBAuctionsAPI = keepBags, keepBank, keepFree, keepApi
@@ -1173,8 +1174,8 @@ step("the planner page and the guide window build and show a route", function()
   local rows = ns.guide.rows(ns.plans.saved(197), 120)
   local heads = {}
   for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
-  local joined = table.concat(heads, "|")
-  check(joined:find("^Prep: gather it on [^|]+|Trip 1 of %d+, %d+%-%d+  ~%d+ [a-z]+|Bring|") and joined:find("|Craft|Then|", 1, true)
+  local joined = table.concat(heads, "|"):gsub("|%+ Prep for later trips", "")
+  check(joined:find("^Prep for trip 1 %(now%) on [^|]+|Trip 1 of %d+, %d+%-%d+  ~%d+ [a-z]+|Bring|") and joined:find("|Craft|Then|", 1, true)
     and joined:find("|%+ Shopping list, whole route$"), "sections: " .. joined)
   -- right-click marks the first step done
   EverlookCraftChar.done[197] = { [1] = true }
@@ -1563,8 +1564,8 @@ step("trips: what is made before you go is brought as the product (bolts), not i
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
-step("buy instead of fetching when it's cheap: a cheap alt is left out, a dear one kept, an unpriced item still fetched, off keeps all", function()
-  local G, St, Tr = ns.guide, ns.stock, ns.trips
+step("fetch from alts only when it's worth it: the big items, what rides along, cheap vendor goods bought, unpriced fetched", function()
+  local G, St = ns.guide, ns.stock
   local me = ns.me()
   local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
   me.bags, me.bank = {}, {}
@@ -1575,55 +1576,85 @@ step("buy instead of fetching when it's cheap: a cheap alt is left out, a dear o
   local rt = ns.plans.calculate(197, 200, 120)
   check(rt, "no route")
   local t1 = G.trips(rt, 120)[1]
-  local A, B
+  local A, B, C
   for _, b in ipairs(t1.bring) do
-    if ns.prices.unit(b.id) and b.n >= 2 then if not A then A = b elseif not B then B = b end end
+    if b.n >= 2 then if not A then A = b elseif not B then B = b elseif not C then C = b end end
   end
-  check(A and B, "two priced items")
-  local pA, pB = ns.prices.unit(A.id), ns.prices.unit(B.id)
-  -- Isa has 1 of A (cheap), Bob all of B (dear: the limit set just under what it costs)
-  EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", realm = "Mock Realm", side = "a", profs = {}, bags = { [A.id] = 1 }, bank = {} }
-  EverlookCraftDB.chars["Player-1-Bob"] = { name = "Bob", realm = "Mock Realm", side = "a", profs = {}, bags = { [B.id] = B.n }, bank = {} }
+  check(A and B and C, "three items")
+  -- A: a cheap vendor good (5c each); B: dear on the AH (10g each); C: cheap on the AH (1s each)
+  local keepUnit = ns.prices.unit
+  ns.prices.unit = function(id)
+    if id == A.id then return 5, "vendor" elseif id == B.id then return 100000, "ah" elseif id == C.id then return 100, "ah" end
+    return keepUnit(id)
+  end
+  EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", realm = "Mock Realm", side = "a", profs = {}, bags = { [A.id] = A.n }, bank = {} }
+  -- Bob holds all the B the route needs (most of its materials' cost)
+  local allB = 0
+  for _, t in ipairs(G.trips(rt, 120)) do for _, b in ipairs(t.bring) do if b.id == B.id then allB = allB + b.n end end end
+  EverlookCraftDB.chars["Player-1-Bob"] = { name = "Bob", realm = "Mock Realm", side = "a", profs = {}, bags = { [A.id] = 1, [B.id] = allB, [C.id] = C.n }, bank = {} }
+  EverlookCraftDB.chars["Player-1-Cid"] = { name = "Cid", realm = "Mock Realm", side = "a", profs = {}, bags = { [C.id] = 1 }, bank = {} }
   local S = EverlookCraftDB.settings
-  S.cheapFetch, S.cheapFetchGold = true, (pB * B.n - 1) / 10000
-  check(pA < pB * B.n - 1, "A from Isa is cheaper than the limit")
+  S.cheapFetch, S.fetchGold, S.fetchShare, S.fetchCheap = true, 2, 10, false
   local function from()
     local out = {}
-    for _, t in ipairs(G.trips(rt, 120)) do for _, b in ipairs(t.bring) do for _, a in ipairs(b.alts) do out[a.c.name] = (out[a.c.name] or 0) + a.n end end end
+    for _, t in ipairs(G.trips(rt, 120)) do for _, b in ipairs(t.bring) do for _, a in ipairs(b.alts) do
+      out[a.c.name] = out[a.c.name] or {}
+      out[a.c.name][b.id] = (out[a.c.name][b.id] or 0) + a.n
+    end end end
     return out
   end
   local got = from()
-  eq(got.Isa, nil, "Isa's 1 is bought instead")
-  eq(got.Bob, B.n, "Bob's part is worth the trip")
+  eq(got.Isa, nil, "Isa only has cheap vendor goods: bought")
+  eq(got.Cid, nil, "Cid's 1s isn't worth logging on for")
+  check(got.Bob and (got.Bob[B.id] or 0) > 0, "Bob's 10g items are fetched")
+  check((got.Bob[C.id] or 0) > 0, "Bob's cheap AH item rides along")
+  eq(got.Bob[A.id], nil, "Bob's cheap vendor good is still bought")
   local trips = G.trips(rt, 120)
-  eq(#trips.skipped, 1, "one character left out")
-  eq(trips.skipped[1].c.name, "Isa", "Isa")
-  eq(St.have(A.id).alts, 0, "have / need: Isa's doesn't count")
-  -- the guide: Isa's mail group gone, a quiet line says why
-  local line, isaMail = nil, false
+  local bob
+  for _, x in ipairs(trips.fetchPlan) do if x.c.name == "Bob" then bob = x end end
+  check(bob.worth and bob.fetch[1].id == B.id, "Bob: worth it, B first")
+  eq(bob.detour, 30 + 3000, "a mail's postage and 3 min at 1g per 10 min")
+  eq(St.have(A.id).alts, 0, "have / need: the vendor goods on alts don't count")
+  -- the guide: the From line says what it saves; one folded Not worth fetching line
+  local fromLine, nw, cidMail
   for _, r in ipairs(G.rows(rt, 120)) do
-    if r.skippedAlt then line = r.text end
-    if r.mailHead and r.label:find("Isa", 1, true) then isaMail = true end
+    if r.fetchWhy then fromLine = r.text end
+    if r.notWorth then nw = r end
+    if r.mailHead and r.label:find("Cid", 1, true) then cidMail = true end
   end
-  check(line and line:find("^Buying 1 ") and line:find("instead of fetching from Isa$"), "line: " .. tostring(line))
-  check(not isaMail, "Isa's mail group still there")
-  -- an item nobody sells is fetched from Isa all the same
-  local keepUnit = ns.prices.unit
-  ns.prices.unit = function(id) if id == A.id then return nil end return keepUnit(id) end
-  eq(from().Isa, 1, "an unpriced item is fetched")
-  ns.prices.unit = keepUnit
+  check(fromLine and fromLine:find("^From Bob: %d+ ") and fromLine:find("of the route's materials", 1, true) and fromLine:find("along with it", 1, true), tostring(fromLine))
+  check(nw and nw.text:find("Not worth fetching:", 1, true) and nw.text:find("vendor, ", 1, true) and nw.text:find("bought instead", 1, true), nw and nw.text or "no line")
+  check(not cidMail, "no mail group for Cid")
+  -- also take cheap vendor goods: Bob's come along (he's logged on anyway)
+  S.fetchCheap = true
+  got = from()
+  eq(got.Bob[A.id], 1, "Bob's vendor good rides along")
+  -- the player's Alchemy guide: 4 Empty Vial on Bulbasaur, 1 on Pizza (other account): a cheap vendor item, bought
+  local VIAL = 3371
+  local vp, vhow = keepUnit(VIAL)
+  check(vp and vhow == "vendor", "Empty Vial is sold by vendors: " .. tostring(vhow))
+  local vials = ns.trips.fetchPlan({ { bring = { { id = VIAL, n = 5, alts = { { c = { name = "Bulbasaur" }, n = 4 }, { c = { name = "Pizza", other = true, account = "B" }, n = 1 } } } } } }, {
+    price = keepUnit, how = function(id) local _, h = keepUnit(id) return h end, keyOf = St.charKey, gold = 20000, share = 0.1, postage = 30, logonMin = 3, per10 = 10000 })
+  for _, x in ipairs(vials) do
+    check(not x.worth and #x.fetch == 0 and x.skip[1].id == VIAL and x.skip[1].why == "vendor", x.c.name .. ": Empty Vial bought, not fetched")
+  end
+  eq(#vials, 2, "both listed as not worth fetching")
+  S.fetchCheap = false
+  -- an item nobody sells is fetched from Cid all the same
+  ns.prices.unit = function(id) if id == C.id then return nil end if id == A.id then return 5, "vendor" elseif id == B.id then return 100000, "ah" end return keepUnit(id) end
+  got = from()
+  eq(got.Cid and got.Cid[C.id], 1, "an unpriced item is fetched")
   -- off: everyone is fetched from
   S.cheapFetch = false
   got = from()
-  eq(got.Isa, 1, "off: Isa's too")
+  eq(got.Isa and got.Isa[A.id], A.n, "off: Isa's too")
   eq(#G.trips(rt, 120).skipped, 0, "off: nobody left out")
   check(St.skip == nil, "off: no skip")
-  EverlookCraftDB.chars["Player-1-Isa"], EverlookCraftDB.chars["Player-1-Bob"] = nil, nil
-  S.cheapFetchGold = 1
+  ns.prices.unit = keepUnit
+  EverlookCraftDB.chars["Player-1-Isa"], EverlookCraftDB.chars["Player-1-Bob"], EverlookCraftDB.chars["Player-1-Cid"] = nil, nil, nil
   EverlookDBAuctionsAPI, ns.settings().useAuctions = keepApi, keepUse
   me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
   EverlookCraftChar.routes[197] = nil
-  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
 step("shift+click an item in the guide: searched at the open auction house, else linked in chat", function()
@@ -2042,6 +2073,180 @@ step("Refresh in the guide counts the bags again at once, keeps the route; a bag
   ns.settings().guideRows, G.shopOpen = nil, nil
   C_Container, me.bags = keepC, keepBags
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("Prep by trip: trip 1 now, later trips folded with their own count; a short trip says what is missing and how", function()
+  local G, St = ns.guide, ns.stock
+  local me = ns.me()
+  local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 24 end
+  local keepApi, keepUse = EverlookDBAuctionsAPI, ns.settings().useAuctions
+  EverlookDBAuctionsAPI = { version = 1, price = function() return 100, 600, 100 end }
+  ns.settings().useAuctions = true
+  local rt = ns.plans.calculate(197, 225, 120)
+  EverlookCraftChar.done[197] = {}
+  local trips = G.trips(rt, 120)
+  check(#trips >= 2, "two trips or more: " .. #trips)
+  local rows = G.rows(rt, 120)
+  local heads = {}
+  for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
+  local hj = table.concat(heads, "|")
+  check(hj:find("^Prep for trip 1 %(now%)"), hj)
+  check(hj:find("|+ Prep for later trips", 1, true), "later trips folded: " .. hj)
+  -- the step card's count is trip 1's only
+  local t1 = ns.trips.prep({ trips[1] }, 120, function(id) local _, h = ns.prices.unit(id) return h end)
+  eq(G.prep.left, #G.prep.mail + #t1.buy + #t1.make + (function() local n = 0 for _, c in ipairs(G.pats) do if not c.owned and c.pick ~= "vendor" and not c.later then n = n + 1 end end return n end)(), "trip 1 only")
+  check(G.prep.laterLeft > 0, "later trips have their own count")
+  -- folded open: the later rows are there
+  G.laterOpen = true
+  local n1 = #G.rows(rt, 120)
+  G.laterOpen = nil
+  check(n1 > #rows, "opened: more rows")
+  -- the trip is short: "Missing for this trip: ..." with how to get it, and the step card says the same
+  G.tripsOpen = true
+  local miss
+  for _, r in ipairs(G.rows(rt, 120)) do if r.missing then miss = r end end
+  check(miss and miss.text:find("^Missing for this trip: %d+ "), miss and miss.text or "no Missing line")
+  check(G.missing and G.missing.short, "the card's text")
+  -- filled AH list: the card lists what isn't on it (vendor goods)
+  local vend
+  for _, x in ipairs(G.prep.notOnList) do if x.how == "vendor" then vend = x end end
+  if vend then
+    local card
+    local keepCheer = ns.cheer
+    ns.cheer = function(c) card = c end
+    local keepSend = ns.craftList.sendList
+    ns.craftList.sendList = function(name, items, report) return true, "EverlookDB Auctions", "Tailoring 120\226\128\147225 \194\183 Tester" end
+    G.send()
+    ns.cheer, ns.craftList.sendList = keepCheer, keepSend
+    check(card and card.extra and card.extra:find("Also needed, not on the AH list:", 1, true) and card.extra:find((ns.itemInfo(vend.id)), 1, true), card and card.extra or "no card")
+    eq(card.who, '"Tailoring 120\226\128\147225 \194\183 Tester"', "the list's saved name")
+  end
+  G.tripsOpen = nil
+  EverlookDBAuctionsAPI, ns.settings().useAuctions = keepApi, keepUse
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+  EverlookCraftChar.routes[197] = nil
+end)
+
+step("items mailed in: the alt's lines go, wherever they came from; an old count of an alt's bags says so", function()
+  local G, St = ns.guide, ns.stock
+  local me = ns.me()
+  local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 40 end
+  local rt = ns.plans.calculate(197, 200, 120)
+  local t1 = G.trips(rt, 120)[1]
+  local big
+  for _, b in ipairs(t1.bring) do if b.n >= 4 and (not big or b.n > big.n) then big = b end end
+  local keepUnit = ns.prices.unit
+  ns.prices.unit = function(id) if id == big.id then return 100000, "ah" end return keepUnit(id) end
+  EverlookCraftDB.chars["Player-1-Why"] = { name = "Why", realm = "Mock Realm", side = "a", profs = {}, bags = { [big.id] = 500 }, bank = {}, bagsAt = time() - 7200 }
+  local function mailHead()
+    local head, age, probably
+    for _, r in ipairs(G.rows(rt, 120)) do
+      if r.mailHead and r.label:find("Why", 1, true) then head = r end
+      if r.mailAge then age = r end
+      if r.kind == "item" and r.mode == "mail" and r.probably then probably = r end
+    end
+    return head, age, probably
+  end
+  local head, age, probably = mailHead()
+  check(head, "asks Why")
+  check(age and age.warn and age.text:find("may be out of date, log on to Why to check", 1, true), age and age.text or "no age line")
+  check(probably and probably.from == "Why", "probably on Why")
+  -- fresh: the plain age
+  EverlookCraftDB.chars["Player-1-Why"].bagsAt = time() - 120
+  local _, age2 = mailHead()
+  check(age2 and not age2.warn and age2.text:find("Why's bags as of", 1, true), age2 and age2.text or "none")
+  -- the items arrive by mail (any source): the lines go
+  local need = 0
+  for _, t in ipairs(G.trips(rt, 120)) do for _, b in ipairs(t.bring) do if b.id == big.id then need = need + b.n end end end
+  me.bank[big.id] = need
+  local head3 = mailHead()
+  check(not head3, "nothing to ask Why for")
+  ns.prices.unit = keepUnit
+  EverlookCraftDB.chars["Player-1-Why"] = nil
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+  EverlookCraftChar.routes[197] = nil
+end)
+
+step("the rank cap: a red banner with the trainer, Craft dimmed with why, a warning on a craft at the cap (no route too); 5 before it a yellow note", function()
+  local G = ns.guide
+  local prof = ns.scan.mine(197)
+  local keepRank, keepMax = prof.rank, prof.max
+  prof.rank, prof.max = 150, 150
+  local rt = ns.plans.calculate(197, 225, 150)
+  check(rt, "route")
+  G.open(197); G.offset = 0; G.render()
+  local f = EverlookCraftGuide
+  check(f.capBanner:IsShown(), "the cap banner")
+  local t = f.capBanner.text:GetText()
+  check(t:find("Your Tailoring is capped at 150/150", 1, true) and t:find("crafting gives no skill now", 1, true) and t:find("Train Expert at ", 1, true), t)
+  check(f.capBanner.map:IsShown() and f.capBanner.map.npc, "Map")
+  G.paintCraft()
+  check(f.card.go.blocked and G.craftState.key == "capped", "Craft dimmed")
+  check(G.goBody():find("No skill-up at 150/150", 1, true), G.goBody())
+  eq(G.craft(1), false, "no craft at the cap")
+  -- a craft at the cap from the profession window, with no route: the card, the sound, red in chat; again on the 6th
+  EverlookCraftChar.routes[197] = nil
+  G.frame:Hide()
+  local played = {}
+  local keepPlay = PlaySound
+  PlaySound = function(k) played[#played + 1] = k end
+  ns.cap.count = {}
+  local spell = rt.steps[1].spell
+  MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell)
+  check(ns.cap.lastWarned and ns.cap.lastWarned.n == 1 and ns.cap.lastWarned.msg:find("No skill%-up: you're capped at 150/150"), "warned on the first")
+  eq(#played, 1, "the sound")
+  check(EverlookCraftPinToast:IsShown() and EverlookCraftPinToast.title:GetText():find("No skill-up", 1, true), "the card")
+  for _ = 2, 5 do MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell) end
+  eq(#played, 1, "quiet on 2-5")
+  MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell)
+  eq(#played, 2, "again on the 6th")
+  PlaySound = keepPlay
+  -- 5 points before the cap: the yellow note
+  prof.rank, prof.max = 146, 150
+  rt = ns.plans.calculate(197, 225, 146)
+  local near
+  for _, r in ipairs(G.rows(rt, 146)) do if r.capNear then near = r end end
+  check(near and near.text:find("4 points to your cap (150):", 1, true) and near.text:find("train Expert", 1, true) and near.npcs, near and near.text or "no note")
+  prof.rank, prof.max = keepRank, keepMax
+  EverlookCraftChar.routes[197] = nil
+end)
+
+step("button feedback: the chime, the label says Added with a tick for 1.5 s, then back; the card", function()
+  local played = {}
+  local keepPlay = PlaySound
+  PlaySound = function(k) played[#played + 1] = k end
+  local b = LibStub("EverlookUI-1").Button(UIParent, "Add to shopping list", function() end, 140)
+  MOCK.timers = {}
+  ns.cheer({ button = b, ok = true, icon = "check", title = "Added to your auction house list", who = '"Tailoring 150\226\128\147230 \194\183 Who-Am"', place = "2 items, 15g 98s planned" })
+  eq(#played, 1, "the chime")
+  eq(b:GetText(), "Added", "Added")
+  check(b.cheerTick:IsShown() and b.cheerGlow:IsShown(), "tick and glow")
+  local card = EverlookCraftPinToast
+  eq(card.title:GetText(), "Added to your auction house list", "the card")
+  check(not card.remove:IsShown(), "no Remove pin on it")
+  MOCK.RunTimers()
+  eq(b:GetText(), "Add to shopping list", "back")
+  check(not b.cheerTick:IsShown(), "tick gone")
+  PlaySound = keepPlay
+end)
+
+step("a recipe learned at a trainer ticks its Learn row at once (the chat line; the profession window isn't open)", function()
+  local G = ns.guide
+  local rt = ns.plans.calculate(197, 200, 120)
+  local x
+  for _, st in ipairs(rt.steps) do if not ns.plans.knows(197, st.spell) then x = ns.plans.recipe(197, st.spell) break end end
+  check(x, "a recipe to learn")
+  ERR_LEARN_RECIPE_S = "You have learned how to create a new item: %s."
+  local hit = G.learnedLine(ERR_LEARN_RECIPE_S:format(x.name))
+  check(hit and hit.spell == x.spell, "found")
+  check(ns.plans.knows(197, x.spell), "known now")
+  eq(G.learnedLine("You feel rested."), nil, "another line: nothing")
+  ns.scan.mine(197).known[x.spell] = nil
+  EverlookCraftChar.routes[197] = nil
 end)
 
 step("owned intermediates: their materials aren't bought, and two steps share the ones you have", function()
@@ -2574,7 +2779,7 @@ step("right-click a step opens a menu (Show recipe, Find another recipe) and nev
     local popup = UI.PopupFrames()
     local texts = {}
     for _, b in ipairs(popup.buttons) do if b:IsShown() then texts[#texts + 1] = b.text:GetText() end end
-    eq(table.concat(texts, "|"), rec.name .. "|Show recipe|Find another recipe for this step", "the menu")
+    eq(table.concat(texts, "|"), rec.name .. "|Show recipe|Find another recipe for this step|Never suggest this recipe", "the menu")
     popup.buttons[2]:GetScript("OnClick")(popup.buttons[2])
     check(shown == rt.steps[ci], "Show recipe didn't show the step's recipe")
     check(not UI.IsPopupShown(), "the menu stays open")

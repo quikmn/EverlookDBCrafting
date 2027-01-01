@@ -129,7 +129,7 @@ function V.Build(stack, opts)
     r.cHave = UI.Text(r, T.fontSmall + 1, T.text)
     r.cHave:SetJustifyH("RIGHT")
     r.cHave:SetWordWrap(false)
-    r.btn = ns.widgets.SmallButton(r, "", function(b) if b.run then b.run() end end, 90)
+    r.btn = ns.widgets.SmallButton(r, "", function(b) if b.run then b.run(b) end end, 90)
     r:SetScript("OnEnter", function(self)
       if self.hover then self.bg:SetVertexColor(rgba(T.surfaceHi)) end
       local tip = self.tip and self.tip()
@@ -214,7 +214,7 @@ function V.Build(stack, opts)
       r.left:SetText(("|cffffd100%s|r   |cff8d94a3%s|r"):format(V.TITLES[l.key], V.groupText(l.key, f.g)))
       if l.key == "ah" then
         local target = ns.craftList and ns.craftList.shoppingTarget()
-        button("Add to auction house list", 178, function() V.send(opts) end, target ~= nil)
+        button("Add to auction house list", 178, function(self) V.send(opts, self) end, target ~= nil)
         r.btn.tipText = target and ("Adds these %d items to %s's shopping list \"%s skill-up\", with how many and the price the plan counted on, so you can check the total there before you buy."):format(#f.g.ah.items, target, ns.profName(route.skill))
           or "Needs EverlookDB Auctions (or Auctionator) for a shopping list."
       end
@@ -372,10 +372,25 @@ function V.Build(stack, opts)
 end
 
 -- Add the auction house group to the shopping list (Plans.sendNeeds), saying what happened
-function V.send(opts)
+function V.send(opts, button)
   local route = opts.route()
   if not route then return end
-  local ok = ns.plans.sendNeeds(route, function(_, msg) if opts.print then opts.print(msg) end end)
+  local items, total
+  local ok = ns.plans.sendNeeds(route, function(okSent, msg, saved)
+    if opts.print then opts.print(msg) end
+    -- the chime, the button's flash and the card: what went on the list
+    if ns.cheer then
+      local name = saved or (ns.profName(route.skill) .. " skill-up")
+      local api = rawget(_G, "EverlookDBAuctionsAPI")
+      local openFn = api and (api.openShoppingList or api.openList)
+      ns.cheer({ button = button and button.label and button or nil, ok = okSent, icon = okSent and "check" or "map",
+        title = okSent and "Added to your auction house list" or "Nothing added", who = okSent and ('"%s"'):format(name) or nil,
+        place = okSent and items and ("%d item%s, %s planned"):format(#items, #items == 1 and "" or "s", ns.money(total or 0)) or tostring(msg),
+        err = not okSent and tostring(msg) or nil, dist = okSent and not openFn and "At the auction house: its Shopping tab" or nil,
+        open = okSent and openFn and { label = "Open list", fn = function() pcall(openFn, name) end } or nil,
+        done = okSent and "Added" or "Not added", chime = okSent })
+    end
+  end, function(its, tot) items, total = its, tot end)
   if ok == nil and opts.print then opts.print("loading item names, one moment...") end
 end
 

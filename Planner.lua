@@ -403,7 +403,8 @@ local function learnable(r, o)
     local pattern = r.item and r.item ~= 0 and not r.trained and not r.auto
     if pattern and o.vendorPatterns == false then return nil end
     -- o.travel(r): what the way to its vendor is worth (a far stop), copper to choose by; never in a total
-    local way = pattern and o.travel and o.oneTime ~= false and o.travel(r) or 0
+    -- a recipe only a lone trainer teaches (Specials.lua) counts its trip too
+    local way = (pattern or r.special) and o.travel and o.oneTime ~= false and o.travel(r) or 0
     return t, (pattern and o.patternPrice and o.patternPrice(r) or 0) + (r.fee or 0) + way, pattern and o.patternPrice and o.patternPrice(r) == nil
   end
   if t == 3 and o.ahPatterns and r.item and r.item ~= 0 and o.ahPatternPrice then

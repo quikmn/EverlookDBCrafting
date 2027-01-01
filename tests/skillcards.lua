@@ -82,7 +82,40 @@ step("loads; on by default, the rest off but the fireworks", function()
   eq(S().skillSound, false, "sound off")
   eq(S().skillOther, false, "weapon skills off")
   eq(#K.cards, 0, "the first read of the skill list shows nothing")
+  S().skillTop = false -- the column tests; top centre has its own
+  S().skillAnimate = false -- the tests below read the card as it ends up; the animation has its own test
   check(K.snap.Tailoring and K.snap.Tailoring.rank == 148 and K.snap.Tailoring.header == "Professions", "snapshot")
+end)
+
+step("animated: slides in with a pop, the bar fills from the old value, the rank counts up, the +N glows, then still", function()
+  eq(ns.DEFAULTS.settings.skillAnimate, true, "on by default")
+  S().skillAnimate = true
+  K.snap["Cooking"] = { rank = 60, max = 75, header = "Secondary Skills" }
+  chat("Cooking", 63)
+  local c = K.cards[1]
+  check(c and c.anim, "animating")
+  local up = c:GetScript("OnUpdate")
+  check(math.abs(c:GetScale() - 0.92) < 0.01, "starts at 0.92: " .. c:GetScale())
+  check(c.name:GetText():find("|cff62cf8860|r", 1, true), "counts from 60: " .. c.name:GetText())
+  local w0 = c.bar:GetWidth()
+  up(c, 0.12)
+  check(c:GetScale() > 0.92 and c:GetScale() < 1, "popping")
+  check(c.gainGlow:GetAlpha() > 0, "+3 glows")
+  up(c, 0.2)
+  eq(c:GetScale(), 1, "popped")
+  check(c.bar:GetWidth() > w0, "the bar fills")
+  check(c.glint:IsShown(), "the glint sweeps")
+  up(c, 0.6)
+  check(not c.anim, "done")
+  check(c.name:GetText():find("|cff62cf8863|r", 1, true), "at 63")
+  check(not c.glint:IsShown() and c.gainGlow:GetAlpha() == 0, "still")
+  eq(c.bar:GetWidth(), (300 - 34 - 28) * K.progress(63, 75), "bar at 63 / 75")
+  -- another skill-up while it is up: the same card, from where it is
+  chat("Cooking", 64)
+  eq(#K.cards, 1, "same card")
+  check(c.anim and c.rankFrom == 63, "counts on from 63")
+  S().skillAnimate = false
+  clear()
 end)
 
 step("the chat line in several languages", function()
@@ -131,13 +164,13 @@ step("a skill-up from the skill list, then the chat line of the same rank: one c
   local c = K.cards[1]
   check(c:IsShown(), "shown")
   local plain = function(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-  check(plain(c.name:GetText()):find("Hurray! Tailoring 149  +1", 1, true), "title: " .. c.name:GetText())
-  check(c.name:GetText():find("|cff62cf88149|r", 1, true), "the level in green")
+  check(plain((c.name:GetText() .. "  " .. c.gain:GetText())):find("Hurray! Tailoring 149  +1", 1, true), "title: " .. (c.name:GetText() .. "  " .. c.gain:GetText()))
+  check((c.name:GetText() .. "  " .. c.gain:GetText()):find("|cff62cf88149|r", 1, true), "the level in green")
   eq(c.count:GetText(), "149 / 225", "rank and cap")
   check(c.barBg:IsShown(), "bar")
   chat("Tailoring", 149)
   eq(#K.cards, 1, "the chat line of the same rank adds nothing")
-  check(c.name:GetText():find("+1", 1, true), "still +1")
+  check((c.name:GetText() .. "  " .. c.gain:GetText()):find("+1", 1, true), "still +1")
 end)
 
 step("more while the card is up: merged, +N, stays up", function()
@@ -148,7 +181,7 @@ step("more while the card is up: merged, +N, stays up", function()
   chat("Tailoring", 151)
   MOCK.Fire("SKILL_LINES_CHANGED")
   eq(#K.cards, 1, "one card for all of them")
-  check(c.name:GetText():find("|cff62cf88151|r", 1, true) and c.name:GetText():find("+3", 1, true), "merged: " .. c.name:GetText())
+  check((c.name:GetText() .. "  " .. c.gain:GetText()):find("|cff62cf88151|r", 1, true) and (c.name:GetText() .. "  " .. c.gain:GetText()):find("+3", 1, true), "merged: " .. (c.name:GetText() .. "  " .. c.gain:GetText()))
   check(c.age <= 0.2, "stays another 5 seconds")
   -- a card that is fading: a new one
   c.age = 5.3
@@ -170,9 +203,24 @@ step("a jump the addon didn't see happen (stale list at login): +1, no milestone
   K.snap["Alchemy"] = { rank = 10, max = 75, header = "Professions" }
   chat("Alchemy", 53)
   local c = K.cards[1]
-  check(c and c.name:GetText():find("+1", 1, true) and not c.name:GetText():find("+43", 1, true), "title: " .. (c and c.name:GetText() or "no card"))
+  check(c and (c.name:GetText() .. "  " .. c.gain:GetText()):find("+1", 1, true) and not (c.name:GetText() .. "  " .. c.gain:GetText()):find("+43", 1, true), "title: " .. (c and (c.name:GetText() .. "  " .. c.gain:GetText()) or "no card"))
   check(not K.milestone(c.e.from, c.e.rank, c.e.max), "no fireworks for 10 -> 53")
   clear()
+end)
+
+step("top centre by default, under the top bar", function()
+  S().skillTop = true
+  local keepPos = S().skillPos
+  S().skillPos = nil
+  local x, y, how = K.anchorXY()
+  eq(how, "top", "top")
+  eq(x, -math.floor((UIParent:GetWidth() - 300) / 2), "centred")
+  eq(y, -8, "8 px from the top without a bar")
+  EverlookBarBar1 = { IsShown = function() return true end, GetBottom = function() return UIParent:GetTop() - 22 end }
+  x, y = K.anchorXY()
+  eq(y, -28, "6 px under the bar")
+  EverlookBarBar1 = nil
+  S().skillPos, S().skillTop = keepPos, false
 end)
 
 step("the card fades and goes after 5 seconds", function()

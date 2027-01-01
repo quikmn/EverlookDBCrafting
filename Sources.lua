@@ -375,6 +375,16 @@ end
 -- the cheapest of the AH, the trip and a summon, less the vendor's price; S.AVOID more for a pattern only a far vendor
 -- has when o.avoid. o = { side, home, goldPer10, summon, avoid }. -> copper, the cost (S.cost)
 function S.planExtra(r, o)
+  -- a lone trainer (Odd Child in Westfall): the trip there from your city, valued like your time; a far one only when
+  -- nothing else works, as for a far pattern
+  if r.special and not (r.item and r.item ~= 0) then
+    local m = S.minutesFrom(o.home, r.special) or ns.SPECIAL_MINUTES
+    if m == 0 then return 0 end
+    local per10 = math.max(0, tonumber(o.goldPer10) or 1) * 10000
+    local extra = math.floor(m / 10 * per10 + 0.5)
+    if o.avoid and m >= S.FAR then extra = extra + S.AVOID end
+    return extra
+  end
   if not (r.item and r.item ~= 0) or r.trained then return 0 end
   local bop = S.bop(r.item)
   local ah

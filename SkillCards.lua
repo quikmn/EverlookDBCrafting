@@ -32,6 +32,8 @@ D.skillCards = true        -- a card when a profession rises
 D.skillFireworks = true    -- fireworks every 25 points, at a rank's cap and at 300
 D.skillSound = false       -- a soft sound with each card
 D.skillOther = false       -- weapon, defense and other skills too
+D.skillTop = true          -- at the top centre of the screen (false: in the card column at the right, under EverlookDB Auctions' loot cards)
+D.skillAnimate = true      -- the card slides in with a small pop, its bar fills, the +N glows once
 -- D.skillPos: { x, y } of the newest card's top right corner from the screen's top right; nil = in the column
 
 local function S() return ns.settings() end
@@ -262,9 +264,22 @@ end
 local function auctionsHere() return rawget(_G, "EverlookDBAuctionsAPI") ~= nil end
 
 -- the newest card's top right corner, from the screen's top right
+-- top centre, a few pixels under the top bar (EverlookBar's, when it sits at the top), else 8 px from the top
+function K.topCentre()
+  local x = -math.floor(((UIParent:GetWidth() or 0) - W) / 2)
+  local y = -8
+  local bar = rawget(_G, "EverlookBarBar1")
+  if bar and bar.IsShown and bar:IsShown() and bar.GetBottom and bar:GetBottom() and UIParent:GetTop() then
+    local below = bar:GetBottom() - UIParent:GetTop()
+    if below > -80 then y = math.floor(below) - 6 end
+  end
+  return x, y
+end
+
 function K.anchorXY()
   local p = S().skillPos
   if type(p) == "table" and tonumber(p[1]) and tonumber(p[2]) then return p[1], p[2], "own" end
+  if S().skillTop ~= false then local x, y = K.topCentre() return x, y, "top" end
   local lead, above = nil, 0
   for name, st in pairs(column().stacks) do
     if name ~= ME and type(st) == "table" and (tonumber(st.order) or 0) < ORDER then
@@ -293,8 +308,9 @@ end
 local function layout()
   local x, y = K.anchorXY()
   for i, c in ipairs(cards) do
+    c.ax, c.ay = x, y - (i - 1) * (H + GAP)
     c:ClearAllPoints()
-    c:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", x, y - (i - 1) * (H + GAP))
+    c:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", c.ax, c.ay + (c.slide or 0))
   end
 end
 K.layout = layout
@@ -355,6 +371,20 @@ local function makeCard()
   f.bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
   f.bar:SetHeight(2)
   f.bar:SetPoint("LEFT", f.barBg, "LEFT", 0, 0)
+  -- a light glint that sweeps across the bar once as it fills
+  f.glint = f:CreateTexture(nil, "OVERLAY", nil, 2)
+  f.glint:SetTexture("Interface\\Buttons\\WHITE8x8")
+  f.glint:SetBlendMode("ADD")
+  f.glint:SetVertexColor(1, 0.95, 0.7)
+  f.glint:SetSize(18, 4)
+  f.glint:Hide()
+  -- the "+3", and a bright copy of it that glows once and fades
+  f.gain = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.gain:SetTextColor(0.38, 0.81, 0.53)
+  f.gainGlow = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.gainGlow:SetPoint("CENTER", f.gain, "CENTER", 0, 0)
+  f.gainGlow:SetTextColor(0.85, 1, 0.88)
+  f.gainGlow:SetAlpha(0)
   f.sparks = {}
   for i = 1, SPARKS * 3 do
     local t = f:CreateTexture(nil, "OVERLAY")
@@ -379,6 +409,7 @@ local function makeCard()
         sp:Hide()
       end
     end
+    if self.anim then K.animate(self, a) end
     self:SetAlpha(a < 0.2 and a / 0.2 or (a > SHOW_FOR and math.max(0, 1 - (a - SHOW_FOR) / FADE) or 1))
     if a > SHOW_FOR + FADE then K.drop(self) end
   end)
@@ -403,10 +434,73 @@ function K.drop(card)
     if c == card then table.remove(cards, i); break end
   end
   card:Hide()
-  card.key, card.fireworks = nil, nil
+  card.key, card.fireworks, card.anim, card.popAt, card.slide = nil, nil, nil, nil, 0
+  card:SetScale(1)
   pool[#pool + 1] = card
   layout()
   notifyBelow()
+end
+
+-- The animation, from the card's age: at its first show it slides down 14 px with a pop (scale 0.92 to 1, 0.25 s);
+-- at each fill the bar runs from where it was to the new value (0.6 s, ease-out) with a glint across it, the rank
+-- counts up, the +N glows once and the icon bounces. It runs in the card's OnUpdate, which only runs while the card
+-- is shown; once it is done (about 1 s) nothing is set per frame but the alpha.
+local POP, FILL, COUNT, BOUNCE = 0.25, 0.6, 0.4, 0.35
+local function easeOut(t) t = math.max(0, math.min(1, t)) return 1 - (1 - t) ^ 3 end
+K.easeOut = easeOut
+function K.placeGain(card)
+  local w = math.min(card.name:GetStringWidth() or 0, card.name:GetWidth() or 1000)
+  card.gain:ClearAllPoints()
+  card.gain:SetPoint("LEFT", card.name, "LEFT", math.ceil(w) + 6, 0)
+end
+function K.nameText(e, rank)
+  return ("Hurray! |cffffffff%s|r |cff62cf88%d|r"):format(e.name, rank)
+end
+function K.animate(card, a)
+  local t = a - (card.t0 or 0)
+  -- the pop, first show only
+  if card.popAt then
+    local u = (a - card.popAt) / POP
+    if u >= 1 then card.popAt = nil; card.slide = 0; card:SetScale(1)
+    else
+      local k = easeOut(u)
+      card.slide = 14 * (1 - k)
+      card:SetScale(0.92 + 0.08 * k)
+    end
+    if card.ax then card:ClearAllPoints(); card:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", card.ax, card.ay + (card.slide or 0)) end
+  end
+  -- the bar fills, the glint sweeps
+  local full = (W - ICON - 28)
+  local k = easeOut(t / FILL)
+  local p = (card.barFrom or 0) + ((card.barTo or 0) - (card.barFrom or 0)) * k
+  card.barNow = p
+  card.bar:SetShown(card.e.max ~= nil and p > 0)
+  card.bar:SetWidth(math.max(1, full * p))
+  local g = (t - 0.15) / 0.6
+  if g > 0 and g < 1 and card.e.max then
+    card.glint:ClearAllPoints()
+    card.glint:SetPoint("CENTER", card.barBg, "LEFT", full * g, 0)
+    card.glint:SetAlpha(math.sin(g * math.pi) * 0.8)
+    card.glint:Show()
+  else
+    card.glint:Hide()
+  end
+  -- the rank counts up
+  local r = math.floor((card.rankFrom or card.e.rank) + (card.e.rank - (card.rankFrom or card.e.rank)) * easeOut(t / COUNT) + 0.5)
+  if r ~= card.rankShown then card.rankShown = r; card.name:SetText(K.nameText(card.e, r)); K.placeGain(card) end
+  -- the +N glows once
+  local gl = t / 0.5
+  card.gainGlow:SetAlpha(gl < 1 and (gl < 0.3 and gl / 0.3 or (1 - (gl - 0.3) / 0.7)) or 0)
+  -- the icon bounces
+  local b = t / BOUNCE
+  card.icon:ClearAllPoints()
+  card.icon:SetPoint("LEFT", 8, b < 1 and 5 * math.sin(b * math.pi) or 0)
+  if t >= math.max(FILL, 0.75, COUNT, 0.5, BOUNCE) and not card.popAt then
+    card.anim = nil
+    card.glint:Hide(); card.gainGlow:SetAlpha(0)
+    card.bar:SetWidth(math.max(1, full * (card.barTo or 0)))
+    card.name:SetText(K.nameText(card.e, card.e.rank)); card.rankShown = card.e.rank
+  end
 end
 
 -- the card's text: "Hurray! Tailoring 151  +3", the rank and cap, the hint
@@ -414,7 +508,9 @@ function K.fill(card)
   local e = card.e
   card.icon:SetTexture(K.icon(e.skill, e.name))
   local gain = e.rank - (e.from or e.rank - 1)
-  card.name:SetText(("Hurray! |cffffffff%s|r |cff62cf88%d|r  |cff62cf88+%d|r"):format(e.name, e.rank, math.max(gain, 1)))
+  card.name:SetText(K.nameText(e, e.rank))
+  card.gain:SetText(("+%d"):format(math.max(gain, 1)))
+  card.gainGlow:SetText(card.gain:GetText())
   card.name:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
   card.count:SetText(e.max and ("%d / %d"):format(e.rank, e.max) or "")
   local ok, hint, cap = pcall(K.hint, e)
@@ -424,11 +520,28 @@ function K.fill(card)
   card.sub:SetTextColor(cap and 1 or 0.62, cap and 0.82 or 0.66, cap and 0 or 0.72)
   card.name:ClearAllPoints()
   if hint then card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -1) else card.name:SetPoint("LEFT", card.icon, "RIGHT", 10, 2) end
-  card.name:SetPoint("RIGHT", card.count, "LEFT", -6, 0)
+  -- the +N right after the name's text (the name keeps room for it)
+  local gw = math.ceil(card.gain:GetStringWidth() or 20) + 6
+  card.name:SetPoint("RIGHT", card.count, "LEFT", -6 - gw, 0)
+  K.placeGain(card)
   local p = K.progress(e.rank, e.max)
   card.barBg:SetShown(e.max ~= nil)
-  card.bar:SetShown(e.max ~= nil and p > 0)
-  card.bar:SetWidth(math.max(1, (W - ICON - 28) * p))
+  if S().skillAnimate ~= false then
+    -- from where the bar is now (a card still up: it goes on from there), else from the points before
+    card.barFrom = card.barNow or K.progress(e.from or e.rank, e.max)
+    card.barTo = p
+    card.rankFrom = card.rankShown or e.from or e.rank
+    card.t0 = card.age or 0
+    card.anim = true
+    K.animate(card, card.age or 0)
+  else
+    card.anim, card.slide = nil, 0
+    card:SetScale(1)
+    card.barNow = p
+    card.gainGlow:SetAlpha(0); card.glint:Hide()
+    card.bar:SetShown(e.max ~= nil and p > 0)
+    card.bar:SetWidth(math.max(1, (W - ICON - 28) * p))
+  end
 end
 
 local function sound(big)
@@ -454,6 +567,9 @@ function K.show(e)
   else
     card = table.remove(pool) or makeCard()
     card.key, card.age, card.fireworks = e.name, 0, nil
+    card.barNow, card.rankShown = nil, nil
+    card.popAt = S().skillAnimate ~= false and 0 or nil
+    card.slide = card.popAt and 14 or 0
     card.e = { name = e.name, rank = e.rank, from = first, max = e.max, skill = e.skill, header = e.header }
     table.insert(cards, 1, card)
     while #cards > MAX do K.drop(cards[#cards]) end
@@ -598,7 +714,7 @@ local function setting(key, field, label, desc, keywords)
     default = D[field] })
 end
 setting("skillcards", "skillCards", "Skill-up cards",
-  "A card at the top right when a profession rises: Hurray!, the new skill, a bar toward the rank's cap and what to do next.",
+  "A card at the top of the screen when a profession rises: Hurray!, the new skill, a bar toward the rank's cap and what to do next.",
   { "skill up", "skillup", "hurray", "card", "toast", "level", "profession", "gathering", "fishing", "cooking", "first aid", "popup" })
 setting("skillcards.fireworks", "skillFireworks", "Fireworks at milestones",
   "Every 25 points, a rank's cap and 300 get a short firework on the card.",
@@ -608,10 +724,18 @@ setting("skillcards.sound", "skillSound", "Play a soft sound",
 setting("skillcards.weapons", "skillOther", "Weapon and defense skills too",
   "Cards for weapon skills, Defense and other skills as well, not only professions.",
   { "weapon", "defense", "defence", "sword", "skills" })
+setting("skillcards.top", "skillTop", "At the top centre of the screen",
+  "The cards sit at the top centre, just under the top bar. Off: at the right, under EverlookDB Auctions' loot cards. A spot you drag them to comes first.",
+  { "position", "top", "centre", "center", "where", "move" })
+setting("skillcards.animate", "skillAnimate", "Animate the cards",
+  "The card slides in with a small pop, its bar fills from the old value with a glint, and the +N glows once.",
+  { "animation", "animate", "motion", "pop", "slide" })
 
 app:Section("skillcards", "Skill-up cards", function(stack)
-  UI.Header(stack, "Skill-up cards", "Every profession and secondary skill that rises gets a card at the top right, in the same column as EverlookDB Auctions' loot cards.")
+  UI.Header(stack, "Skill-up cards", "Every profession and secondary skill that rises gets a card at the top centre of the screen (or at the right, in the same column as EverlookDB Auctions' loot cards).")
   app:Widget(stack, "skillcards")
+  app:Widget(stack, "skillcards.top")
+  app:Widget(stack, "skillcards.animate")
   app:Widget(stack, "skillcards.fireworks")
   app:Widget(stack, "skillcards.sound")
   app:Widget(stack, "skillcards.weapons")

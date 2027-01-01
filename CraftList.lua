@@ -681,23 +681,24 @@ function L.sendList(name, items, report, retry, plan)
   local target = L.shoppingTarget()
   if not target then return false, "EverlookDB Auctions (version with shopping lists) isn't installed, nor Auctionator." end
   if #items == 0 then return false, "nothing to buy at the auction house: you have it all, or only vendor goods are missing." end
-  local ok, res, why
+  local ok, res, why, saved
   if target == "EverlookDB Auctions" then
-    ok, res, why = pcall(EverlookDBAuctionsAPI.addShoppingList, name, items, plan)
+    -- the third value (Auctions v0.59.5): the name the list was saved under ("Tailoring 150-230 · Who-Am")
+    ok, res, why, saved = pcall(EverlookDBAuctionsAPI.addShoppingList, name, items, plan)
     if not ok then return false, "EverlookDB Auctions refused the list." end
   else
     ok, res, why = true, toAuctionator(name, items)
     if res then why = nil end
   end
-  if res then return true, target end
+  if res then return true, target, type(saved) == "string" and saved or name end
   -- the game hasn't loaded every item's name yet: ask for them and try again shortly (only the last try speaks)
   if why == "loading" and (retry or 0) < 5 and C_Timer and C_Timer.After then
     for _, it in ipairs(items) do
       if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, it[1]) end
     end
     C_Timer.After(1, function()
-      local ok2, msg = L.sendList(name, items, report, (retry or 0) + 1, plan)
-      if ok2 ~= nil and report then report(ok2, msg) end
+      local ok2, msg, saved2 = L.sendList(name, items, report, (retry or 0) + 1, plan)
+      if ok2 ~= nil and report then report(ok2, msg, saved2) end
     end)
     return nil, "loading"
   end

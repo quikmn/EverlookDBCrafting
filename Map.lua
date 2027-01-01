@@ -222,10 +222,16 @@ local function makeToast()
   f.remove = UI.Button(f, "Remove pin", function() M.unpin(true) end, 96)
   f.remove:SetHeight(20)
   f.remove:SetPoint("BOTTOMRIGHT", -14, 10)
-  f.open = UI.Button(f, "Open map", function() if f.map then M.openMap(f.map) end end, 86, "accent")
+  f.open = UI.Button(f, "Open map", function() if f.onOpen then f.onOpen() elseif f.map then M.openMap(f.map) end end, 86, "accent")
   f.open:SetHeight(20)
   f.open:SetPoint("RIGHT", f.remove, "LEFT", -6, 0)
   f.dist:SetPoint("RIGHT", f.open, "LEFT", -6, 0)
+  -- a longer note that wraps (what isn't on the list), above the buttons
+  f.extra = UI.Text(f, T.fontSmall + 1, T.muted)
+  f.extra:SetPoint("TOPLEFT", f.place, "BOTTOMLEFT", 0, -6)
+  f.extra:SetPoint("RIGHT", -14, 0)
+  f.extra:SetJustifyH("LEFT")
+  f.extra:SetWordWrap(true)
   f:EnableMouse(true)
   f.gen = 0
   local function later(secs)
@@ -251,24 +257,85 @@ local function makeToast()
   return f
 end
 
--- show the card. c = { ok, title, who, place, dist, map, err }
+-- show the card. c = { ok, title, who, place, dist, map, err, icon ("map" | "check"), extra (a wrapping note),
+-- open = { label, fn } (in place of Open map), noRemove }
 function M.toast(c)
   local f = makeToast()
   local T = f.eluiTheme
   f.map = c.map
+  f.onOpen = c.open and c.open.fn or nil
+  f.open:SetText(c.open and c.open.label or "Open map")
+  local UI = LibStub("EverlookUI-1")
+  UI.SetIcon(f.icon, c.icon or "map")
+  local col = c.icon == "check" and T.ok or ns.ACCENT
+  f.icon:SetVertexColor(col[1], col[2], col[3])
+  f.extra:SetText(c.extra or "")
+  f.extra:SetShown(c.extra ~= nil)
+  f:SetHeight(112 + (c.extra and math.ceil((f.extra:GetStringHeight() or 12) + 6) or 0))
   f.title:SetText(c.title)
-  f.title:SetTextColor((c.err and T.danger or T.text)[1], (c.err and T.danger or T.text)[2], (c.err and T.danger or T.text)[3])
+  local tc = (c.err or c.warn) and T.danger or T.text
+  f.title:SetTextColor(tc[1], tc[2], tc[3])
   f.who:SetText(c.who or "")
   f.place:SetText(c.err or c.place or "")
   if c.err then f.place:SetTextColor(T.danger[1], T.danger[2], T.danger[3]) else f.place:SetTextColor(T.text[1], T.text[2], T.text[3]) end
   f.dist:SetText(c.dist or "")
-  f.remove:SetShown(c.ok and true or false)
-  f.open:SetShown(c.map ~= nil)
+  f.remove:SetShown(c.ok and not c.noRemove and true or false)
+  f.open:SetShown(c.map ~= nil or c.open ~= nil)
+  if f.open:IsShown() then
+    f.open:ClearAllPoints()
+    if f.remove:IsShown() then f.open:SetPoint("RIGHT", f.remove, "LEFT", -6, 0) else f.open:SetPoint("BOTTOMRIGHT", -14, 10) end
+  end
+  -- the bottom line runs to the first button shown, else to the edge
+  f.dist:ClearAllPoints()
+  f.dist:SetPoint("BOTTOMLEFT", 14, 14)
+  local right = f.open:IsShown() and f.open or f.remove:IsShown() and f.remove or nil
+  if right then f.dist:SetPoint("RIGHT", right, "LEFT", -6, 0) else f.dist:SetPoint("RIGHT", -14, 0) end
   f:SetAlpha(1)
   f:Show()
   f.later(M.TOAST_SECS)
   return f
 end
+
+-- Feedback for a button that did something (Add to shopping list, Queue next steps): a quiet chime, a short flash
+-- on the button with its label "Added" and a tick for 1.5 s, and the card saying what happened.
+-- c = the card (M.toast), plus button, done ("Added"), chime (false: no sound)
+M.CHIME = 120 -- SOUNDKIT.LOOT_WINDOW_COIN_SOUND, in the 1.x client
+function M.cheer(c)
+  local b = c.button
+  if c.chime ~= false and PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or M.CHIME, "SFX") end
+  if b and b.label and b.GetText then
+    local UI = LibStub("EverlookUI-1")
+    if not b.cheerGlow then
+      b.cheerGlow = b:CreateTexture(nil, "OVERLAY")
+      b.cheerGlow:SetAllPoints(b)
+      b.cheerGlow:SetColorTexture(0.38, 0.81, 0.53, 0.45)
+      b.cheerTick = b:CreateTexture(nil, "OVERLAY")
+      b.cheerTick:SetSize(12, 12)
+      UI.SetIcon(b.cheerTick, "check")
+      b.cheerTick:SetVertexColor(0.38, 0.81, 0.53)
+    end
+    b.cheerGen = (b.cheerGen or 0) + 1
+    local g = b.cheerGen
+    if not b.cheerLabel then b.cheerLabel = b:GetText() end
+    b:SetText(c.done or "Added")
+    b.cheerTick:ClearAllPoints()
+    b.cheerTick:SetPoint("RIGHT", b.label, "LEFT", -3, 0)
+    b.cheerTick:Show()
+    b.cheerGlow:SetAlpha(1)
+    b.cheerGlow:Show()
+    if C_Timer and C_Timer.After then
+      for k = 1, 6 do C_Timer.After(k * 0.08, function() if g == b.cheerGen then b.cheerGlow:SetAlpha(1 - k / 6) end end) end
+      C_Timer.After(1.5, function()
+        if g ~= b.cheerGen then return end
+        b:SetText(b.cheerLabel); b.cheerLabel = nil
+        b.cheerTick:Hide(); b.cheerGlow:Hide()
+      end)
+    end
+  end
+  c.noRemove = true
+  return M.toast(c)
+end
+ns.cheer = M.cheer
 
 -- open the world map on a zone
 function M.openMap(map)

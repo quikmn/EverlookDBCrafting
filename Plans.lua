@@ -233,7 +233,7 @@ local function compute(skill, to, from, opts)
     tools = ns.DATA.tools, hasItem = function(id) return (ns.stock.usable(id) or 0) > 0 end,
     choice = Pl.choice, repOk = s.vendorPatterns ~= false and ns.repOk or nil,
     back = back, worth = worth, timeCost = Pl.timeCost(),
-    banned = opts.banned or (EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill]) or nil,
+    banned = Pl.bannedFor(skill, opts.banned or (EverlookCraftChar.skipped and EverlookCraftChar.skipped[skill]) or nil),
     pulse = opts.pulse, progress = opts.progress,
   })
   local out = {
@@ -501,6 +501,29 @@ function Pl.skip(skill, spell, on, onDone)
   for k, v in pairs(now) do set[k] = v end
   set[spell] = on ~= false or nil
   local old = Pl.saved(skill)
+  return Pl.calculateAsync(skill, old and old.to or nil, nil, { banned = set, skipped = set, onDone = onDone })
+end
+
+-- Recipes you don't want, on every character of this account (settings.neverSpells = { [spell] = true }): never a
+-- step, like the ones left out on this character. -> the set the planner leaves out (nil: none)
+function Pl.bannedFor(skill, charSet)
+  local never = ns.settings().neverSpells
+  if not (never and next(never)) then return charSet end
+  local out = {}
+  for k, v in pairs(charSet or {}) do out[k] = v end
+  for spell in pairs(never) do out[spell] = true end
+  return out
+end
+
+-- Never suggest these (one recipe, or all of a lone trainer's), then plan the rest of the route again from your skill
+-- now to the same target. -> the job, or nil and why
+function Pl.never(skill, spells, onDone)
+  local s = ns.settings()
+  s.neverSpells = s.neverSpells or {}
+  for _, spell in ipairs(spells) do s.neverSpells[spell] = true end
+  local old = Pl.saved(skill)
+  local set = {}
+  for k, v in pairs(EverlookCraftChar.skipped[skill] or {}) do set[k] = v end
   return Pl.calculateAsync(skill, old and old.to or nil, nil, { banned = set, skipped = set, onDone = onDone })
 end
 
@@ -872,7 +895,7 @@ end
 -- { total, at, source, openCmd, char, reason }, so the list says where it came from and what it was meant to cost.
 -- report(ok, msg) is called with the outcome. Returns what L.sendList returns.
 Pl.SOURCE = "EverlookDB Crafting \194\183 Skill-up planner"
-function Pl.sendNeeds(route, report)
+function Pl.sendNeeds(route, report, seen)
   if not route then return false, "no route" end
   local g = Pl.needs(route, (Pl.skillNow(route.skill)))
   local items = {}
@@ -886,11 +909,12 @@ function Pl.sendNeeds(route, report)
     reason = ("%s %d to %d"):format(ns.profName(route.skill), route.from, route.to),
   }
   local name = ns.profName(route.skill) .. " skill-up"
-  local function said(ok, msg)
-    if report then report(ok, ok and ns.shoppingSaid(#items, name, msg) or ("couldn't send the list: " .. tostring(msg))) end
+  if seen then seen(items, g.ah.total) end
+  local function said(ok, msg, saved)
+    if report then report(ok, ok and ns.shoppingSaid(#items, saved or name, msg) or ("couldn't send the list: " .. tostring(msg)), saved or name) end
   end
-  local ok, msg = ns.craftList.sendList(name, items, said, nil, plan)
-  if ok ~= nil then said(ok, msg) end
+  local ok, msg, saved = ns.craftList.sendList(name, items, said, nil, plan)
+  if ok ~= nil then said(ok, msg, saved) end
   return ok, msg, items, plan
 end
 
