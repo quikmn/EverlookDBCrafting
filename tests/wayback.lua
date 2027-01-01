@@ -231,8 +231,12 @@ step("the planner: Forget route goes back to no route, Undo brings back the rout
   local first = Pl.calculate(TAILORING, 75)
   check(first, "a route")
   check(Pl.canUndo(TAILORING), "Undo after the first Calculate")
+  -- marks stay only on a step your skill has passed (done is by skill): pass step 1
+  local prof = ns.scan.mine(TAILORING)
+  local keepRank = prof.rank
   C.done[TAILORING][1] = true
   local second = Pl.calculate(TAILORING, 70)
+  prof.rank = first.steps[1].to
   check(second and Pl.saved(TAILORING) == second and not C.done[TAILORING][1], "a new route, marks gone")
   check(Pl.undo(TAILORING), "undo")
   check(Pl.saved(TAILORING) == first and C.done[TAILORING][1], "the route before, with its marks")
@@ -244,6 +248,7 @@ step("the planner: Forget route goes back to no route, Undo brings back the rout
   check(not Pl.forget(TAILORING), "nothing left to forget")
   check(Pl.undo(TAILORING), "undo the forget")
   check(Pl.saved(TAILORING) == first and C.done[TAILORING][1], "it is back, marks too")
+  prof.rank = keepRank
   -- the very first Calculate undone: no route again
   C.routes[TAILORING], C.done[TAILORING], C.prev[TAILORING] = nil, nil, nil
   Pl.calculate(TAILORING, 75)

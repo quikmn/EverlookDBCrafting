@@ -3,8 +3,8 @@
 -- route as trips (Trips.lua: one load of your bags each): the current trip in full (what to bring from your bags,
 -- bank, mail and alts or buy, what to make first, what to learn and from which trainer, the steps with their tools,
 -- what to sell or bank after), the later trips one line each, and the whole route's shopping list, folded. A section
--- ticks green when it is done; right-click a step to mark it done or not (Undo on top right after, Done steps at the
--- bottom; only the marks change). Back / Forward in the card step through the route's steps. "Add to shopping list" puts the auction
+-- ticks green when it is done; a step is done when your skill passes its end (right-click a step: find another recipe
+-- or show the recipe; marks saved by older versions are listed under Done steps at the bottom, each with Not done). Back / Forward in the card step through the route's steps. "Add to shopping list" puts the auction
 -- house part on a shopping list there. "Queue next steps" puts the current step and the two after it in the crafting
 -- queue (as many crafts as each still takes), so Craft next in the profession window walks the route.
 -- The step card crafts: "Craft 9" (what the step still takes, capped by the materials in your bags) and "Craft 1",
@@ -22,6 +22,7 @@ ns.guide = G
 
 -- 440 wide: the bottom bar's three buttons side by side with room, and the rows' long lines at the family's body size
 local W, ROW, PAD = 440, 22, 14
+local STEPBAR = 24 -- the step bar above the card (Previous step / Step n of m / Next step)
 local T
 local LINK = "|cff7fb4ff" -- a word in a row you can click (Undo, Not done)
 
@@ -158,7 +159,7 @@ function G.rows(rt, skillNow)
   local trip = trips[1]
   local done = EverlookCraftChar.done[rt.skill] or {}
   local cur = ns.plans.currentStep(rt, skillNow)
-  -- the step you just marked done (right-click): one line on top to take it back, for this session
+  -- a step just marked done (G.markDone): one line on top to take it back, for this session
   local lm = G.lastMark
   if lm and lm.skill == rt.skill and done[lm.i] and rt.steps[lm.i] then
     local r = ns.plans.recipe(rt.skill, rt.steps[lm.i].spell)
@@ -664,7 +665,7 @@ function G.rows(rt, skillNow)
       rows[#rows + 1] = { kind = "note", text = (r and r.name or ("recipe " .. spell)), skipped = spell }
     end
   end
-  -- the steps you marked done (right-click), folded: each one click from "Not done"
+  -- the steps marked done by an older version, folded: each one click from "Not done"
   local marked = {}
   for i, st in ipairs(rt.steps) do if done[i] then marked[#marked + 1] = { i = i, st = st } end end
   if #marked > 0 then
@@ -680,7 +681,29 @@ function G.rows(rt, skillNow)
   return rows
 end
 
--- Mark a step done or not (right-click, Undo, Not done): only the marks change, never the route (no recalculation).
+-- "Find another recipe for this step": leave the step's recipe out and plan the route again with other recipes
+function G.otherRecipe(st)
+  local r = ns.plans.recipe(skillOf(), st.spell)
+  local rt, why = ns.plans.skip(route().skill, st.spell, true)
+  if rt then ns.print(("left out %s; the route now uses other recipes. Shift+right-click it under \"Left out\" to bring it back."):format(r and r.name or "that recipe"))
+  else ns.print("couldn't plan a new route: " .. tostring(why)) end
+  G.render()
+end
+
+-- Right-click a step: a small menu at the pointer. A step is done only when your skill passes its end, so there is no
+-- "mark done" here.
+G.STEP_MENU = { { value = "show", text = "Show recipe" }, { value = "other", text = "Find another recipe for this step" } }
+function G.stepMenu(owner, row)
+  local st = row.st
+  local r = ns.plans.recipe(skillOf(), st.spell)
+  local items = { { value = "title", text = r and r.name or "this step", title = true } }
+  for _, it in ipairs(G.STEP_MENU) do items[#items + 1] = it end
+  UI.OpenPopup(owner, items, nil, function(v)
+    if v == "show" then G.select(st) elseif v == "other" then G.otherRecipe(st) end
+  end, { atCursor = true, width = 240 })
+end
+
+-- Take back a mark an older version saved (Undo, Not done): only the marks change, never the route (no recalculation).
 -- Marking one done keeps it as the Undo line on top of the list for this session.
 function G.markDone(skill, i, on)
   local d = EverlookCraftChar.done
@@ -1547,7 +1570,7 @@ local function makeRow(f, i)
     elseif row.toggle == "doneSteps" then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
       GameTooltip:AddLine("Done steps", 1, 1, 1)
-      GameTooltip:AddLine("The steps you marked done with a right-click. Not done puts one back in the route. Click to show or hide them.", 0.8, 0.8, 0.8, true)
+      GameTooltip:AddLine("Steps you marked done in an older version. Not done puts one back in the route. Click to show or hide them.", 0.8, 0.8, 0.8, true)
       GameTooltip:Show()
     elseif row.toggle then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -1576,8 +1599,8 @@ local function makeRow(f, i)
       if lines then
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         for li, l in ipairs(lines) do if li == 1 then GameTooltip:AddLine(l, 1, 1, 1) else GameTooltip:AddLine(l, nil, nil, nil, true) end end
-        GameTooltip:AddLine("Click: show it in your profession window. Right-click: done / not done.", 0.55, 0.58, 0.64, true)
-        GameTooltip:AddLine("Shift+right-click: not this one, find me another recipe.", 0.55, 0.58, 0.64, true)
+        GameTooltip:AddLine("Click: show it in your profession window. Right-click: find another recipe or show the recipe.", 0.55, 0.58, 0.64, true)
+        GameTooltip:AddLine("Done when your skill passes the step's end.", 0.55, 0.58, 0.64, true)
         GameTooltip:Show()
       end
     elseif row.kind == "note" and row.errand then
@@ -1642,18 +1665,11 @@ local function makeRow(f, i)
     if button ~= "RightButton" and IsShiftKeyDown() and rec and rec.creates and rec.creates ~= 0 then G.shiftItem(rec.creates) return end
     if button ~= "RightButton" and ns.browser.modifiedClick(rec) then return end
     if button == "RightButton" and IsShiftKeyDown() then
-      local r = ns.plans.recipe(skillOf(), row.st.spell)
-      local rt, why = ns.plans.skip(route().skill, row.st.spell, true)
-      if rt then ns.print(("left out %s; the route now uses other recipes. Shift+right-click it under \"Left out\" to bring it back."):format(r and r.name or "that recipe"))
-      else ns.print("couldn't plan a new route: " .. tostring(why)) end
-      G.render()
+      G.otherRecipe(row.st)
       return
     end
     if button == "RightButton" then
-      local skill = route().skill
-      local on = not (EverlookCraftChar.done[skill] or {})[row.i]
-      if on then ns.print(("marked %s done. Undo is on top of the guide; Done steps at the bottom lists it."):format(rec and rec.name or "the step")) end
-      G.markDone(skill, row.i, on)
+      G.stepMenu(self, row)
     else
       G.select(row.st)
     end
@@ -2017,7 +2033,7 @@ local function makeFrame()
 
   -- the current step card
   f.card = CreateFrame("Frame", nil, f)
-  f.card:SetPoint("TOPLEFT", PAD, -80)
+  f.card:SetPoint("TOPLEFT", PAD, -80 - STEPBAR - 6)
   f.card:SetPoint("RIGHT", -PAD, 0)
   f.card:SetHeight(92)
   f.card.fill, f.card.edge = U.RoundBox(f.card, 6, T.card, T.divider)
@@ -2029,20 +2045,41 @@ local function makeFrame()
   f.card.what = text(f.card, T.fontSmall + 1, T.muted)
   f.card.what:SetPoint("TOPRIGHT", -10, -11)
   f.card.what:SetJustifyH("RIGHT")
-  -- Back / Forward: the arrows either side of the recipe name step through the route's steps (render places them)
-  f.card.prev = UI.IconButton(f.card, "chevron-left", "Back", function() G.stepView(-1) end, 18, "<")
-  f.card.prev.tipBody = "Shows the step before this one. Only the view changes: the route and its marks stay."
-  f.card.prev:SetPoint("TOPLEFT", f.card.icon, "TOPRIGHT", 4, 0)
   f.card.name = text(f.card, T.font + 1, T.text)
-  f.card.name:SetPoint("TOPLEFT", f.card.prev, "TOPRIGHT", 2, -2)
+  f.card.name:SetPoint("TOPLEFT", f.card.icon, "TOPRIGHT", 8, -2)
   f.card.name:SetPoint("RIGHT", -10, 0)  -- the name wins; the small note hides when they would overlap (render)
-  f.card.next = UI.IconButton(f.card, "chevron-right", "Forward", function() G.stepView(1) end, 18, ">")
-  f.card.next.tipBody = "Shows the step after this one. Only the view changes: the route and its marks stay."
-  -- stepped away from where you are: the way back, top right
-  f.card.home = linkButton(f.card, "Back to where you are", function() G.viewHome() end)
+  -- the step bar above the card, full width: Previous step / Step n of m (and the way back) / Next step. Only the
+  -- view changes: the route and its marks stay
+  f.steps = CreateFrame("Frame", nil, f)
+  f.steps:SetPoint("TOPLEFT", PAD, -78)
+  f.steps:SetPoint("RIGHT", -PAD, 0)
+  f.steps:SetHeight(STEPBAR)
+  f.steps.eluiTheme = T
+  f.card.prev = UI.Button(f.steps, "< Previous step", function() G.stepView(-1) end, 118)
+  f.card.prev:SetPoint("LEFT", 0, 0)
+  f.card.next = UI.Button(f.steps, "Next step >", function() G.stepView(1) end, 118)
+  f.card.next:SetPoint("RIGHT", 0, 0)
+  for _, b in ipairs({ f.card.prev, f.card.next }) do
+    b:SetHeight(STEPBAR)
+    b:SetMotionScriptsWhileDisabled(true)
+    b.label:SetTextColor(rgba(T.text))
+    local enter, leave = b:GetScript("OnEnter"), b:GetScript("OnLeave")
+    b:SetScript("OnEnter", function(self)
+      if self:IsEnabled() then enter(self) end
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+      GameTooltip:AddLine(self == f.card.prev and "Previous step" or "Next step", 1, 1, 1)
+      GameTooltip:AddLine(self.tipBody, nil, nil, nil, true)
+      GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self) leave(self); GameTooltip:Hide() end)
+  end
+  f.steps.where = text(f.steps, T.font, T.text)
+  f.steps.where:SetJustifyH("CENTER")
+  -- stepped away from where you are: the way back, beside "Step n of m"
+  f.card.home = linkButton(f.steps, "Back to where you are", function() G.viewHome() end)
   f.card.home.tip = "Back to where you are"
   f.card.home.tipBody = "The card follows your skill again: the step you are on now."
-  f.card.home:SetPoint("TOPRIGHT", -10, -9)
+  f.steps.here = text(f.steps, T.fontSmall + 1, T.muted)
   f.card.home:Hide()
   f.card.info = text(f.card, T.font, T.muted)
   f.card.info:SetPoint("TOPLEFT", f.card.name, "BOTTOMLEFT", 0, -4)
@@ -2112,7 +2149,7 @@ local function makeFrame()
   f.hint = text(f, T.fontSmall + 1, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
-  f.hint:SetText("Right-click a step: done / not done. Shift+right-click: find another recipe.")
+  f.hint:SetText("Right-click a step: other recipe / show recipe")
   -- what is left to buy at the auction house, as a shopping list there (EverlookDB Auctions, else Auctionator)
   f.send = UI.Button(f, "Add to shopping list", function() G.send() end, 146)
   f.send:SetHeight(20)
@@ -2130,7 +2167,7 @@ local function makeFrame()
   f.reset:SetHeight(20)
   U.SetFont(f.reset.label, T.fontSmall + 1)
   f.reset:SetPoint("BOTTOMLEFT", PAD, 8)
-  UI.Tooltip(f.reset, "New route from your skill now", "Works out a new route from your skill now to the same target, with today's prices and everything you own counted. Asks first. Your current route stays under Earlier routes in the planner, with its done marks. To take back a step you marked done, use Undo or Not done instead: they change nothing else.")
+  UI.Tooltip(f.reset, "New route from your skill now", "Works out a new route from your skill now to the same target, with today's prices and everything you own counted. Asks first. Your current route stays under Earlier routes in the planner.")
 
   -- no route yet: one button to the planner
   f.plan = UI.Button(f, "Plan a profession", function() ns.openPlanner() end, 150, "accent")
@@ -2183,6 +2220,41 @@ function G.stepView(delta)
   local to = math.max(1, math.min(#rt.steps, from + delta))
   G.viewStep, G.viewSkill = to ~= cur and to or nil, rt.skill
   G.render()
+end
+
+-- the step bar: "Step n of m" in the middle, beside it "You are here" or the way back; both buttons always there,
+-- greyed out at the ends
+function G.paintSteps(idx, total, away, cur)
+  local f = G.frame
+  local sb, card = f.steps, f.card
+  local first, last = idx <= 1, idx >= total
+  for _, x in ipairs({ { card.prev, not first, first and "This is the first step of the route." or "Shows the step before this one. Only the view changes: the route stays the same." },
+      { card.next, not last, last and "This is the last step of the route." or "Shows the step after this one. Only the view changes: the route stays the same." } }) do
+    local b, on = x[1], x[2]
+    b:Show()
+    b:SetEnabled(on)
+    b.__enabled = on
+    b:SetAlpha(on and 1 or 0.45)
+    b.tipBody = x[3]
+  end
+  sb.where:SetText(("Step %d of %d"):format(idx, total))
+  sb.where:ClearAllPoints()
+  card.home:ClearAllPoints()
+  sb.here:ClearAllPoints()
+  local room = (sb:GetWidth() or (W - 2 * PAD)) - (card.prev:GetWidth() or 118) - (card.next:GetWidth() or 118) - 16
+  card.home:SetText("Back to where you are")
+  sb.here:SetText("You are here")
+  local extra = away and card.home or sb.here
+  local ew = away and (card.home:GetWidth() or 0) or math.ceil(textWidth(sb.here))
+  -- the long wording while it fits, then "Back to step 1" (the step you are on), then "Back"
+  for _, t in ipairs({ cur and ("Back to step %d"):format(cur) or nil, "Back" }) do
+    if not (away and textWidth(sb.where) + 8 + ew > room) then break end
+    card.home:SetText(t); ew = card.home:GetWidth() or 0
+  end
+  sb.where:SetPoint("CENTER", sb, "CENTER", -(ew + 8) / 2, 0)
+  extra:SetPoint("LEFT", sb.where, "RIGHT", 8, 0)
+  card.home:SetShown(away)
+  sb.here:SetShown(not away)
 end
 
 function G.viewHome()
@@ -2247,7 +2319,10 @@ function G.render()
   else
     card:Hide()
   end
-  card.home:SetShown(vi ~= nil)
+  f.steps:SetShown(vst ~= nil)
+  card:ClearAllPoints()
+  card:SetPoint("TOPLEFT", PAD, vst and (-80 - STEPBAR - 6) or -80)
+  card:SetPoint("RIGHT", -PAD, 0)
   card.replace:SetShown(G.confirmNew or false)
   card.keep:SetShown(G.confirmNew or false)
   if vst then
@@ -2256,23 +2331,14 @@ function G.render()
     card.icon:Show()
     card.bar:Show()
     card.name:SetText(rec and rec.name or "?")
-    -- the arrows: Back left of the name, Forward right after it
+    -- the step bar: Previous / Step n of m / Next, greyed out at the ends
     local idx = vi or ci
-    card.prev:Show(); card.next:Show()
-    card.prev:SetEnabled(idx > 1); card.prev:SetAlpha(idx > 1 and 1 or 0.35)
-    card.next:SetEnabled(idx < #rt.steps); card.next:SetAlpha(idx < #rt.steps and 1 or 0.35)
-    local room = (card:GetWidth() or 0) - 10 - 30 - 4 - 18 - 2 - 10
-    local nameW = math.min(wide(card.name), room - 20)
-    card.next:ClearAllPoints()
-    card.next:SetPoint("LEFT", card.name, "LEFT", nameW + 2, 0)
-    local used = nameW + 2 + 18
+    G.paintSteps(idx, #rt.steps, vi ~= nil, ci)
+    local room = (card:GetWidth() or 0) - 10 - 30 - 8 - 10
+    local used = math.min(wide(card.name), room - 20)
     if vi then
-      -- stepped away: the way back top right (which step it is starts the line below)
+      -- stepped away: the way back is in the step bar (which step it is starts the line below)
       card.what:Hide()
-      card.home:SetText("Back to where you are")
-      if used + 12 + (card.home:GetWidth() or 0) > room then
-        card.home:SetText("Back")
-      end
     else
       -- it moves on by itself when your skill passes the step's end, or when you plan again
       card.what:ClearAllPoints()
@@ -2329,7 +2395,7 @@ function G.render()
     G.paintCast()
   elseif G.confirmNew then
     -- the route is done: the card only asks
-    card.icon:Hide(); card.bar:Hide(); card.prev:Hide(); card.next:Hide(); card.what:Hide()
+    card.icon:Hide(); card.bar:Hide(); card.what:Hide()
     card.name:SetText("New route from your skill now")
     card.info:SetText("")
   end
@@ -2358,7 +2424,7 @@ function G.render()
   local maxOff = #rows - max
   if maxOff > 0 then maxOff = maxOff + 1 end
   G.offset = math.max(0, math.min(G.offset, maxOff))
-  local top = card:IsShown() and -(182 + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80
+  local top = card:IsShown() and -(182 + (vst and STEPBAR + 6 or 0) + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80
   f.list:ClearAllPoints()
   f.list:SetPoint("TOPLEFT", PAD, top)
   f.list:SetPoint("RIGHT", -PAD, 0)
@@ -2411,8 +2477,8 @@ function G.render()
     local w = math.ceil(textWidth(b.label)) + 24
     if math.abs((b:GetWidth() or 0) - w) >= 1 then b:SetWidth(w) end
   end
-  fitText(f.hint, W - 2 * PAD - 4, { "Right-click a step: done / not done. Shift+right-click: find another recipe.",
-    "Right-click a step: done. Shift+right-click: another recipe.", "Right-click: done. Shift+right-click: another recipe." })
+  fitText(f.hint, W - 2 * PAD - 4, { "Right-click a step: other recipe / show recipe",
+    "Right-click: other recipe / show recipe", "Right-click: other recipe" })
   f.queue:ClearAllPoints()
   if f.send:IsShown() then f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0) else f.queue:SetPoint("BOTTOMRIGHT", -PAD, 8) end
   f.queue:SetUsable(cst ~= nil)
@@ -2460,10 +2526,23 @@ end
 local function live()
   if G.frame and G.frame:IsShown() then G.render() end
 end
+-- A step is done only when your skill has passed its end: marks saved by older versions on a step your skill hasn't
+-- passed are cleared at load (and when an earlier route comes back with its marks), with one line the first time.
+function G.openEarlyMarks(skill)
+  local n = 0
+  if skill then n = ns.plans.openEarlyMarks(skill)
+  else for s in pairs(EverlookCraftChar and EverlookCraftChar.done or {}) do n = n + ns.plans.openEarlyMarks(s) end end
+  if n > 0 and not G.reopened then
+    G.reopened = true
+    ns.print("Steps you had marked done are open again")
+  end
+  return n
+end
 local prevSkills, prevStock, prevRoute = ns.onSkills, ns.onStock, ns.onRoute
-ns.onSkills = function() if prevSkills then prevSkills() end live() end
+ns.onSkills = function() G.openEarlyMarks() if prevSkills then prevSkills() end live() end
 ns.onStock = function() if prevStock then prevStock() end live() end
 ns.onRoute = function(skill)
+  G.openEarlyMarks(skill)
   if prevRoute then prevRoute(skill) end
   G.skill = skill
   -- a different route: Back / Forward, the Undo line and the question start fresh

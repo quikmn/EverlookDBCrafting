@@ -2400,38 +2400,104 @@ local function countPlans(fn)
   return n
 end
 
-step("right-click marks a step done: an Undo line on top brings the exact step back, the route untouched", function()
-  local G, Pl = ns.guide, ns.plans
+step("right-click a step opens a menu (Show recipe, Find another recipe) and never marks it done", function()
+  local G, Pl, UI = ns.guide, ns.plans, LibStub("EverlookUI-1")
   local rt = Pl.calculate(197, 200, 120)
   check(rt, "no route")
-  local at = rt.at
   G.openSteps = true
   ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200; G.render()
+  EverlookCraftChar.done[197] = {}
   local skillNow = Pl.skillNow(197)
   local ci = Pl.currentStep(rt, skillNow)
   local rec = Pl.recipe(197, rt.steps[ci].spell)
+  local at2
+  for i, v in ipairs(G.view) do if v.kind == "step" and v.i == ci then at2 = i end end
+  check(at2, "the current step isn't in the list")
+  local shown, skipped
+  local select, skip = G.select, Pl.skip
+  G.select = function(st) shown = st end
+  Pl.skip = function(skill, spell, on) skipped = spell return Pl.saved(skill) end
   local plans = countPlans(function()
-    -- right-click the current step in the list
-    local at2
-    for i, v in ipairs(G.view) do if v.kind == "step" and v.i == ci then at2 = i end end
-    check(at2, "the current step isn't in the list")
     local r = EverlookCraftGuide.rows[at2]
     r:GetScript("OnClick")(r, "RightButton")
-    check(EverlookCraftChar.done[197][ci], "not marked done")
-    check(Pl.currentStep(rt, skillNow) ~= ci, "still the current step")
-    -- one line on top: "Marked done: <recipe>  Undo"
-    local top = G.view[1]
-    eq(top.undo, ci, "the Undo line is on top")
-    eq(plainOf(top.text), "Marked done: " .. rec.name, "the Undo line names the step")
-    eq(plainOf(EverlookCraftGuide.rows[1].right:GetText()), "Undo", "the Undo word")
-    EverlookCraftGuide.rows[1]:GetScript("OnClick")(EverlookCraftGuide.rows[1], "LeftButton")
+    check(not EverlookCraftChar.done[197][ci], "right-click marked the step done")
+    eq(Pl.currentStep(rt, skillNow), ci, "the step stopped being current")
+    check(G.view[1].undo == nil, "an Undo line after a right-click")
+    check(UI.IsPopupShown(), "no menu")
+    local popup = UI.PopupFrames()
+    local texts = {}
+    for _, b in ipairs(popup.buttons) do if b:IsShown() then texts[#texts + 1] = b.text:GetText() end end
+    eq(table.concat(texts, "|"), rec.name .. "|Show recipe|Find another recipe for this step", "the menu")
+    popup.buttons[2]:GetScript("OnClick")(popup.buttons[2])
+    check(shown == rt.steps[ci], "Show recipe didn't show the step's recipe")
+    check(not UI.IsPopupShown(), "the menu stays open")
+    r:GetScript("OnClick")(r, "RightButton")
+    popup.buttons[3]:GetScript("OnClick")(popup.buttons[3])
+    eq(skipped, rt.steps[ci].spell, "Find another recipe didn't leave this recipe out")
   end)
-  eq(plans, 0, "Undo planned a route")
-  check(not (EverlookCraftChar.done[197] or {})[ci], "Undo left the mark")
-  eq(Pl.currentStep(rt, skillNow), ci, "Undo brought back the exact step")
-  check(Pl.saved(197) == rt and rt.at == at, "the route changed")
-  check(G.view[1].undo == nil, "the Undo line stays after Undo")
+  G.select, Pl.skip = select, skip
+  eq(plans, 0, "the menu planned a route")
+  check(not EverlookCraftChar.done[197][ci], "marked done")
+  eq(plainOf(EverlookCraftGuide.hint:GetText()), "Right-click a step: other recipe / show recipe", "the hint")
   ns.settings().guideRows = nil; G.openSteps = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("a step is done only by skill: it ticks once your skill passes its end, even when you made something else", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  EverlookCraftChar.done[197] = {}
+  G.openSteps = true
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200
+  local prof = ns.scan.mine(197)
+  local keep = prof.rank
+  local ci = Pl.currentStep(rt, prof.rank)
+  -- skill-ups from another recipe: the skill passes the step's end
+  prof.rank = rt.steps[ci].to
+  ns.onSkills()
+  check(Pl.currentStep(rt, prof.rank) ~= ci, "the step is still current past its end")
+  local row
+  for _, v in ipairs(G.view) do if v.kind == "step" and v.i == ci then row = v end end
+  check(not row or row.done, "the step isn't done past its end")
+  check(not EverlookCraftChar.done[197][ci], "a mark was saved")
+  prof.rank = keep
+  ns.onSkills()
+  eq(Pl.currentStep(rt, prof.rank), ci, "back below its end, the step is current again")
+  ns.settings().guideRows = nil; G.openSteps = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("marks saved before v0.27.2 on steps your skill hasn't passed are cleared at load, with one line once", function()
+  local G, Pl = ns.guide, ns.plans
+  local rt = Pl.calculate(197, 200, 120)
+  check(#rt.steps >= 3, "a route of three steps at least")
+  local prof = ns.scan.mine(197)
+  local keep = prof.rank
+  prof.rank = rt.steps[1].to -- step 1 passed, 2 and 3 not
+  EverlookCraftChar.done[197] = { [1] = true, [2] = true, [3] = true, [99] = true }
+  local said = {}
+  local print = ns.print
+  ns.print = function(m) said[#said + 1] = m end
+  G.reopened = nil
+  ns.onSkills() -- as at login
+  check(EverlookCraftChar.done[197][1], "the mark on a passed step went")
+  check(not EverlookCraftChar.done[197][2] and not EverlookCraftChar.done[197][3] and not EverlookCraftChar.done[197][99], "a mark ahead of your skill stayed")
+  eq(Pl.currentStep(rt, prof.rank), 2, "step 2 is open again")
+  eq(table.concat(said, "|"), "Steps you had marked done are open again", "the note")
+  -- once: a later skill change or an earlier route coming back with its marks says nothing more
+  EverlookCraftChar.done[197][2] = true
+  ns.onRoute(197)
+  check(not EverlookCraftChar.done[197][2], "an earlier route's mark ahead of your skill stayed")
+  eq(#said, 1, "the note twice")
+  ns.onSkills()
+  eq(#said, 1, "the note twice")
+  -- nothing to clear: no note
+  G.reopened = nil
+  ns.onSkills()
+  eq(#said, 1, "a note with nothing cleared")
+  ns.print = print
+  prof.rank = keep
+  EverlookCraftChar.done[197] = {}
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
@@ -2489,6 +2555,14 @@ step("Back / Forward in the card step through the route: step n of m, the button
   local function nameOf(i) return Pl.recipe(197, rt.steps[i].spell).name end
   eq(card.name:GetText(), nameOf(ci), "the card on the current step")
   check(not card.home:IsShown(), "Back to where you are on the current step")
+  -- the step bar above the card: Previous step / Step n of m, You are here / Next step, both always shown
+  local bar = EverlookCraftGuide.steps
+  check(bar:IsShown() and card.prev:GetParent() == bar and card.next:GetParent() == bar and card.home:GetParent() == bar, "not in the step bar")
+  check(select(5, card:GetPoint()) < select(5, bar:GetPoint()), "the step bar isn't above the card")
+  eq(plainOf(card.prev.label:GetText()), "< Previous step", "Previous label")
+  eq(plainOf(card.next.label:GetText()), "Next step >", "Next label")
+  eq(bar.where:GetText(), ("Step %d of %d"):format(ci, #rt.steps), "Step n of m")
+  check(bar.here:IsShown() and bar.here:GetText() == "You are here", "You are here")
   local plans = countPlans(function()
     local dir = ci < #rt.steps and 1 or -1
     local btn = dir == 1 and card.next or card.prev
@@ -2497,6 +2571,8 @@ step("Back / Forward in the card step through the route: step n of m, the button
     eq(card.name:GetText(), nameOf(vi), "stepped to the next step")
     check(plainOf(card.info:GetText()):find(("^step %d of %d"):format(vi, #rt.steps)), "says which step: " .. plainOf(card.info:GetText()))
     check(card.home:IsShown() and plainOf(card.home.label:GetText()):find("^Back"), "no way back")
+    check(not bar.here:IsShown(), "You are here on another step")
+    eq(bar.where:GetText(), ("Step %d of %d"):format(vi, #rt.steps), "Step n of m on another step")
     eq(select(1, G.currentStep()), vi, "the card's buttons act on the step shown")
     -- and the other way: back on the step you are on, the card follows your skill again
     local back = dir == 1 and card.prev or card.next
@@ -2512,6 +2588,10 @@ step("Back / Forward in the card step through the route: step n of m, the button
     for _ = 1, #rt.steps + 2 do card.prev:GetScript("OnClick")(card.prev, "LeftButton") end
     eq(G.viewStep or ci, 1, "Back stops at the first step")
     check(not card.prev.__enabled, "Back enabled on step 1")
+    check(card.prev:IsShown() and card.next:IsShown() and card.next.__enabled, "both buttons on step 1, Next usable")
+    for _ = 1, #rt.steps + 2 do card.next:GetScript("OnClick")(card.next, "LeftButton") end
+    check(not card.next.__enabled and card.prev.__enabled and card.next:IsShown(), "Next at the last step")
+    eq(card.next.tipBody, "This is the last step of the route.", "Next's tooltip at the end")
     card.home:GetScript("OnClick")(card.home, "LeftButton")
   end)
   eq(plans, 0, "the view planned a route")
@@ -2548,7 +2628,12 @@ step("New route from your skill now asks in the card first; Keep changes nothing
   local kept
   for _, h in ipairs(Pl.history()) do if h.route == rt then kept = h end end
   check(kept and kept.done and kept.done[1], "the old route isn't under Earlier routes with its marks")
+  -- a mark comes back with its route when your skill has passed that step (one ahead of it is cleared: done is by skill)
+  local prof = ns.scan.mine(197)
+  local keepRank = prof.rank
+  prof.rank = rt.steps[1].to
   Pl.useAgain(kept)
+  prof.rank = keepRank
   check(Pl.saved(197) == rt and EverlookCraftChar.done[197][1], "Use again lost the marks")
   EverlookCraftGuide:Hide()
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))

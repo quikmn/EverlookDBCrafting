@@ -567,6 +567,22 @@ end
 Pl.toolMissing = toolMissing
 
 -- What the rest of the route still needs (from your skill now): { [id] = n } for direct materials of the remaining
+-- A step is done only when your skill has passed its end (v0.27.2). Marks saved by older versions on a step your
+-- skill hasn't passed are cleared (with no route or no skill known yet, nothing changes). Returns how many.
+function Pl.openEarlyMarks(skill)
+  local c = EverlookCraftChar
+  local marks, rt = c and c.done and c.done[skill], c and c.routes and c.routes[skill]
+  if not marks then return 0 end
+  local now = Pl.skillNow(skill)
+  if not (rt and rt.steps and now) then return 0 end
+  local n = 0
+  for i in pairs(marks) do
+    local st = rt.steps[i]
+    if not (st and st.to and now >= st.to) then marks[i] = nil; n = n + 1 end
+  end
+  return n
+end
+
 -- crafts, intermediates (made, as the route or your pick says) with their own materials for the part you don't have,
 -- and a tool you have none of.
 function Pl.remaining(route, skillNow)
