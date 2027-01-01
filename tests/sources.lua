@@ -460,22 +460,34 @@ step("a pin that can't be set: the card says why, in red", function()
   C_Map, UiMapPoint = nil, nil
 end)
 
-step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; routes steer clear, Never suggest removes them", function()
+step("Odd Child: lone trainers from the data teach the Discolored potions; routes steer clear, Never suggest removes them", function()
   local ALCH, DISC = 171, 1244646
   local r = ns.plans.recipe(ALCH, DISC)
   check(r and r.special == 249713, "Discolored Healing Potion is Odd Child's")
   eq(r.learn, 115, "learn: the data's estimate, 115"); check(not r.learnKnown, "an estimate, said so"); eq(r.attLearn, 135, "AllTheThings says 135")
   eq(r.tier.a, 0, "Alliance can learn it")
   eq(r.fee, 500, "5s")
-  eq(ns.specialWhere(249713), "Odd Child, Westfall 42.5 71.5", "where")
+  eq(ns.specialWhere(249713), "Odd Child, Westfall 42.8 71.8", "where")
   eq(ns.DATA.npcs[249713][1], "Odd Child", "pinnable")
-  -- Horde never get sent to Odd Child (they learn it from Apothecary Renferrel in The Sepulcher)
+  -- the data's lone trainers, only these teach it; Alliance: Odd Child, Horde: Apothecary Renferrel (The Sepulcher)
+  local list = ns.spellTrainers(DISC)
+  check(list and list.only, "only lone trainers teach it (data)")
+  eq((ns.trainerFor(DISC, "a", ns.sources.home("a"))), 249713, "Alliance: Odd Child")
+  eq((ns.trainerFor(DISC, "h", ns.sources.home("h"))), 1937, "Horde: Apothecary Renferrel")
   local keepF = ns.faction
   ns.faction = function() return "h" end
-  local fake = { bySpell = { [DISC] = { spell = DISC, tier = { a = 0, h = 0 } } } }
+  local fake = { { spell = DISC, item = 0, tier = { a = 0, h = 0 } } }
   ns.patchSpecials(fake, ALCH)
   ns.faction = keepF
-  eq(fake.bySpell[DISC].special, nil, "Horde: not Odd Child's")
+  eq(fake[1].special, 1937, "Horde: Renferrel's")
+  check(ns.DATA.towns[1937] ~= nil, "Renferrel stands in a town: no far trip")
+  -- a recipe rank trainers teach too is no lone trainer's (no trip, no avoid)
+  local hs = ns.spellTrainers(2153)
+  check(hs and not hs.only, "Handstitched Leather Pants: rank trainers teach it too")
+  eq(ns.plans.recipe(165, 2153).special, nil, "so it has no lone trainer")
+  -- Major Discolored Healing Potion: learn 250, known
+  local major = ns.plans.recipe(ALCH, 1231583)
+  check(major and major.learn == 250 and major.learnKnown, "Major Discolored: learn 250, known")
   eq(ns.DATA.towns[249713], nil, "Odd Child is in no town: a far trip")
   -- Healing Potion (1244433) is First Aid's, never Alchemy's
   check(ns.plans.recipe(129, 1244433) and not ns.plans.recipe(ALCH, 1244433), "Healing Potion is First Aid")
@@ -490,7 +502,9 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
   local function uses(rt, spells)
     for _, st in ipairs(rt.steps) do if spells[st.spell] then return st.spell end end
   end
-  local odd = ns.SPECIAL_TRAINERS[249713].spells
+  local odd = {}
+  for _, spell in ipairs(ns.spellsOf(249713)) do odd[spell] = true end
+  check(odd[DISC] and odd[1244645], "Odd Child's set: " .. #ns.spellsOf(249713))
   local S = ns.settings()
   S.avoidFarPatterns = true
   local rt = ns.plans.calculate(ALCH, 150)
@@ -518,7 +532,7 @@ step("Odd Child: a lone trainer in Westfall teaches the Discolored potions; rout
       mapTo = row.map:IsShown() and row.map.npcs and row.map.npcs[1]
     end
   end
-  check(said and said:find("Learn Discolored Healing Potion at Odd Child, Westfall 42.5 71.5", 1, true), tostring(said))
+  check(said and said:find("Learn Discolored Healing Potion at Odd Child, Westfall 42.8 71.8", 1, true), tostring(said))
   check(said:find("~115", 1, true) and said:find("estimated", 1, true), "the learn skill, marked estimated: " .. said)
   eq(mapTo, 249713, "Map pins Odd Child")
   -- the step menu: Never suggest this recipe, ...or any other from Odd Child

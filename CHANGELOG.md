@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.28.8 (2027-01-01)
+
+- Trainers that teach a recipe but train no rank now come from the data (classic-db, EG Link and the trainer windows players recorded), no longer from a hand-made list. A recipe only such trainers teach (59 of them) names the nearest one for your faction in its Learn row, with Map. For Discolored Healing Potion that is Odd Child in Westfall for the Alliance and Apothecary Renferrel in The Sepulcher for the Horde. A recipe that rank trainers teach too is learned from them as before.
+- The far-trip rule is unchanged: such a trainer is a far trip when it is 10 minutes or more away or stands in no town.
+- Learn skills from today's data: Major Discolored Healing Potion 250, Minor Discolored Healing Potion 50, both confirmed.
+
 ## v0.28.7 (2027-01-01)
 
 - Skill-up guide: when a craft starts and the cast bars appear in the step card, the list under the card moves down in the same frame. Before, the list's first rows were drawn under the bars until the next redraw.

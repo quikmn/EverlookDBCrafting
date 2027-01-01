@@ -1277,16 +1277,14 @@ function G.stepMenu(owner, row)
   local items = { { value = "title", text = r and r.name or "this step", title = true } }
   for _, it in ipairs(G.STEP_MENU) do items[#items + 1] = it end
   items[#items + 1] = { value = "never", text = "Never suggest this recipe" }
-  local npc, sp = r and r.special, r and r.special and ns.SPECIAL_TRAINERS[r.special]
-  if sp then items[#items + 1] = { value = "neverNpc", text = ("...or any other from %s"):format(sp.name) } end
+  local npc = r and r.special
+  local sp = npc and ns.DATA.npcs[npc]
+  if sp then items[#items + 1] = { value = "neverNpc", text = ("...or any other from %s"):format(sp[1]) } end
   UI.OpenPopup(owner, items, nil, function(v)
     if v == "show" then G.select(st) elseif v == "other" then G.otherRecipe(st)
     elseif v == "never" then G.never(st, { st.spell }, r and r.name)
     elseif v == "neverNpc" and sp then
-      local list = {}
-      for spell in pairs(sp.spells) do list[#list + 1] = spell end
-      table.sort(list)
-      G.never(st, list, ("%s's recipes"):format(sp.name))
+      G.never(st, ns.spellsOf(npc), ("%s's recipes"):format(sp[1]))
     end
   end, { atCursor = true, width = 260 })
 end
@@ -2995,17 +2993,16 @@ function paintRow0(r, row, rt, skillNow)
     end
     -- a lone trainer's recipe: who, where, the landmark, in orange (a trip of its own)
     if l.special and not row.done then
-      local sp = ns.SPECIAL_TRAINERS[l.special]
+      local spName = ns.DATA.npcs[l.special] and ns.DATA.npcs[l.special][1] or "?"
       -- the skill it needs: an estimate unless a trainer window confirmed it, and what AllTheThings says when it differs
       local rec = l.r
       local need = rec.learnKnown and ("needs %d"):format(rec.learn)
         or rec.attLearn and ("needs ~%d (estimated; AllTheThings says %d)"):format(rec.learn, rec.attLearn)
         or ("needs ~%d (estimated)"):format(rec.learn)
       local needShort = rec.learnKnown and ("needs %d"):format(rec.learn) or ("needs ~%d, estimated"):format(rec.learn)
-      fitText(r.name, nameRoom(r), { ("Learn %s at %s (%s), %s"):format(rec.name, ns.specialWhere(l.special), sp.near, need),
-        ("Learn %s at %s, %s"):format(rec.name, ns.specialWhere(l.special), need),
+      fitText(r.name, nameRoom(r), { ("Learn %s at %s, %s"):format(rec.name, ns.specialWhere(l.special), need),
         ("Learn %s at %s, %s"):format(rec.name, ns.specialWhere(l.special), needShort),
-        ("Learn %s at %s"):format(rec.name, ns.specialWhere(l.special)), ("Learn %s at %s"):format(rec.name, sp.name) })
+        ("Learn %s at %s"):format(rec.name, ns.specialWhere(l.special)), ("Learn %s at %s"):format(rec.name, spName) })
       r.name:SetTextColor(1, 0.69, 0.25)
       r.tick:SetShown(false)
       return
