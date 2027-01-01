@@ -1,5 +1,10 @@
 # EverlookDB Crafting
 
+## v0.28.5 (2027-01-01)
+
+- Skill-up guide: while a Craft N run casts, the step card has two bars, each with its own line. On top, the whole run: "19 of 22 · ~10 s left" with a thin gold bar that fills a step per craft and moves smoothly between. Under it, this craft: "2 s left on this one" with its own bar that starts over for each craft.
+- Less garbage for the Lua garbage collector, so fewer stalls after a craft. Measured offline (tests/perf.py, a route with 10 characters): 450 KB to 331 KB of Crafting's own garbage per craft; the cast bars went from 83 KB per second to none. The guide asks for each item's count once per redraw instead of many times. It skips characters with none of an item. Tooltips are built only for rows that show them. The cast bars change their text only when a shown number changes.
+
 ## v0.28.4 (2027-01-01)
 
 - Skill-up guide: when the list has more rows than fit, a line at its bottom says "12 more below" in the accent colour, with a down chevron. Clicking it scrolls a page down. It goes away at the end of the list.

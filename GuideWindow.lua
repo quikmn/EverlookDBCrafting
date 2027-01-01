@@ -54,13 +54,14 @@ function G.trips(rt, skillNow)
       if b > 0 then free = free + math.ceil(b / St.stackSize(id) - 1e-6) end
     end
   end
-  -- a step after step i that uses an item
-  local usesAfter = {}
-  for i = #rt.steps, 1, -1 do
-    local r = Pl.recipe(rt.skill, rt.steps[i].spell)
-    usesAfter[i] = {}
-    for id in pairs(usesAfter[i + 1] or {}) do usesAfter[i][id] = true end
-    for _, m in ipairs(r and ns.matsOf(r) or {}) do usesAfter[i][m[1]] = true end
+  -- a step after step i that uses an item: looked up when asked (a few times per redraw), no sets built per redraw
+  local function laterUse(id, i)
+    for j = i + 1, #rt.steps do
+      local r = Pl.recipe(rt.skill, rt.steps[j].spell)
+      local mats = r and ns.matsOf(r)
+      if mats then for _, m in ipairs(mats) do if m[1] == id then return true end end end
+    end
+    return false
   end
   local side = rt.side or ns.side()
   local _, maxSkill = Pl.skillNow(rt.skill)
@@ -81,7 +82,7 @@ function G.trips(rt, skillNow)
     chance = ns.planner.chance, ranks = ns.DATA.ranks[rt.skill], side = side, maxSkill = maxSkill,
     usable = function(id) local n = ns.DATA.npcs[id] return n ~= nil and ns.map.usable(n[2], side) end,
     nearest = function(ids) return (ns.map.nearest(ids, side)) end,
-    laterUse = function(id, i) return usesAfter[i + 1] and usesAfter[i + 1][id] or false end,
+    laterUse = laterUse,
   }
   -- Fetch from a character only when it is worth logging on to: what it saves (its items at what buying them costs,
   -- less postage and a few minutes of your time) is at least the set gold and share of the route's materials. Cheap
@@ -1030,14 +1031,15 @@ function G.rows(rt, skillNow)
       end
       -- the slots: materials + the room kept for what the steps make before each clear-out
       local slotsUse = (t.outRoom or 0) > 0 and ("%d + %d"):format(t.matSlots or t.slots, t.outRoom) or tostring(t.slots)
-      local slotsTip = { title = "Bag room", lines = {
+      -- made only for the rows that show it (the open trip): no tooltip tables for folded trips
+      local function slotsTipFor() return { title = "Bag room", lines = {
         ("Materials at the fullest point: %d slots."):format(t.matSlots or t.slots),
         (t.outRoom or 0) > 0 and ("Kept free for what you make before you clear it out: %d slots."):format(t.outRoom) or nil,
-        ("Free now: %d (%d kept spare for loot and mail)."):format(trips.free, ns.trips.SPARE) } }
+        ("Free now: %d (%d kept spare for loot and mail)."):format(trips.free, ns.trips.SPARE) } } end
       if open and overNow > 0 then G.bagWarning(rows, t, overNow, carryAlt, carryPlan, rt, k == 1) end
       if open and inBags and not G.openSteps then
         -- packed: the Bring list folds to one line
-        rows[#rows + 1] = { kind = "note", done = true, right = slotsUse .. " / " .. (k == 1 and trips.free or t.slots) .. " slots", text = "All packed", tip = slotsTip }
+        rows[#rows + 1] = { kind = "note", done = true, right = slotsUse .. " / " .. (k == 1 and trips.free or t.slots) .. " slots", text = "All packed", tip = slotsTipFor() }
       end
       if open and not (inBags and not G.openSteps) then
         local slotsText = slotsUse .. " slots"
@@ -1045,7 +1047,7 @@ function G.rows(rt, skillNow)
           slotsText = trips.assumed and "64 slots?" or (trips.free - ns.trips.SPARE < ns.trips.MIN_ROOM and ("|cffe06060%d free: make room|r"):format(trips.free))
             or (slotsUse .. " / " .. trips.free .. " slots")
         end
-        rows[#rows + 1] = { kind = "head", sub = true, text = "Bring", done = ready, right = slotsText, tip = slotsTip }
+        rows[#rows + 1] = { kind = "head", sub = true, text = "Bring", done = ready, right = slotsText, tip = slotsTipFor() }
         if goldRow then rows[#rows + 1] = goldRow end
         if k == 1 then
           for _, r in ipairs(G.errands(bring, true)) do rows[#rows + 1] = r end
@@ -1837,7 +1839,7 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- The card's craft buttons and cast bar (CraftNow.lua does the crafting and follows the cast)
 
-local CAST_H = 26   -- the cast row's height in the card, while it shows
+local CAST_H = 44   -- the cast rows' height in the card, while they show: the whole run, then this craft
 
 -- a button that can't act now: dimmed but still hoverable, so its tooltip says why
 local function setBlocked(b, on)
@@ -1861,11 +1863,13 @@ function G.placeCard(card, casting)
   card:SetHeight(92 + extra)
 end
 
+-- Two bars that never share: on top the whole run of Craft N ("19 of 22 · ~10 s left", a thin gold bar that fills a
+-- step per craft and smoothly between), under it this craft ("2 s left on this one", refilled for each craft)
 function G.makeCastRow(card)
   local c = CreateFrame("Frame", nil, card)
   c:SetPoint("BOTTOMLEFT", 10, 8)
   c:SetPoint("RIGHT", -10, 0)
-  c:SetHeight(20)
+  c:SetHeight(38)
   c.icon = c:CreateTexture(nil, "ARTWORK")
   c.icon:SetSize(14, 14)
   c.icon:SetPoint("TOPLEFT", 0, 0)
@@ -1885,6 +1889,22 @@ function G.makeCastRow(card)
   c.fill:SetHeight(3)
   c.fill:SetWidth(1)
   c.fill:SetVertexColor(rgba(T.accentFill or T.accent))
+  c.one = text(c, T.fontSmall + 1, T.muted)
+  c.one:SetPoint("BOTTOMLEFT", 0, 6)
+  c.one:SetText("This one")
+  c.oneTime = text(c, T.fontSmall + 1, T.muted, "RIGHT")
+  c.oneTime:SetPoint("BOTTOMRIGHT", 0, 6)
+  -- the whole run: under the name line
+  c.btrack = U.Round(c, 1, "BACKGROUND")
+  c.btrack:SetPoint("TOPLEFT", 0, -17)
+  c.btrack:SetPoint("RIGHT", 0, 0)
+  c.btrack:SetHeight(2)
+  c.btrack:SetVertexColor(rgba(T.surface))
+  c.bfill = U.Round(c, 1, "ARTWORK")
+  c.bfill:SetPoint("TOPLEFT", 0, -17)
+  c.bfill:SetHeight(2)
+  c.bfill:SetWidth(1)
+  c.bfill:SetVertexColor(1, 0.82, 0.2)
   c:Hide()
   -- per-frame work only while a craft casts: the bar moves, the seconds count down (text 10 times a second)
   c.tick = function(self, elapsed)
@@ -1914,32 +1934,38 @@ function G.paintCast(full)
   end
   local w = math.max(1, (c:GetWidth() or 0))
   c.fill:SetWidth(math.max(1, w * (v.frac or 0)))
-  if v.failed then c.fill:SetVertexColor(rgba(T.danger or T.muted))
-  elseif v.over then c.fill:SetVertexColor(rgba(T.ok or T.accent))
-  else c.fill:SetVertexColor(rgba(T.accentFill or T.accent)) end
-  if full ~= false then
+  c.bfill:SetShown(v.batchFrac ~= nil)
+  c.btrack:SetShown(v.batchFrac ~= nil)
+  if v.batchFrac then c.bfill:SetWidth(math.max(1, w * v.batchFrac)) end
+  local state = v.failed and 1 or v.over and 2 or 3
+  if state ~= c.state then
+    c.state = state
+    if v.failed then c.fill:SetVertexColor(rgba(T.danger or T.muted))
+    elseif v.over then c.fill:SetVertexColor(rgba(T.ok or T.accent))
+    else c.fill:SetVertexColor(rgba(T.accentFill or T.accent)) end
+  end
+  -- the texts change only when a shown number does (whole seconds, the count): no new strings per frame
+  -- compared number by number: no key string per frame
+  local k1, k2, k3, k4 = state * 100000 + (v.casting and 50000 or 0) + v.n * 100 + (v.total or 0), v.done,
+    math.ceil((v.left or 0) - 1e-6), math.ceil((v.batchLeft or 0) - 1e-6)
+  if full ~= false and (k1 ~= c.k1 or k2 ~= c.k2 or k3 ~= c.k3 or k4 ~= c.k4 or v.r ~= c.kr) then
+    c.k1, c.k2, c.k3, c.k4, c.kr = k1, k2, k3, k4, v.r
     c.icon:SetTexture(ns.recipeIcon(v.r))
     local name = v.r and v.r.name or "?"
-    local count = v.total and ("%d of %d"):format(v.n, v.total) or (v.n > 0 and ("#%d"):format(v.n) or "")
-    local tm
-    if v.failed then
-      tm = ("|cffff6060Interrupted|r: %d made"):format(v.done)
-    elseif v.over then
-      tm = ("|cff6fd16f%d made|r"):format(v.done)
-    elseif v.casting then
-      tm = v.batchLeft and v.total and v.total > v.n
-        and ("%s left on this one, %s for all %d"):format(secs(v.left), secs(v.batchLeft), v.total)
-        or ("%s left"):format(secs(v.left))
-    else
-      tm = "next one starting"
-    end
-    c.time:SetText(tm)
-    local room = w - 14 - 6 - 8 - textWidth(c.time)
-    if textWidth(c.time) > w * 0.62 and v.batchLeft then
-      c.time:SetText(("%s left, all %d: %s"):format(secs(v.left), v.total, secs(v.batchLeft)))
-      room = w - 14 - 6 - 8 - textWidth(c.time)
-    end
-    fitText(c.name, room, { name .. "  " .. count, count ~= "" and count or name })
+    -- the whole run, on the name line
+    local run
+    if v.failed then run = ("|cffff6060Interrupted|r: %d made"):format(v.done)
+    elseif v.over then run = ("|cff6fd16f%d made|r"):format(v.done)
+    elseif v.total then
+      local bl = v.batchLeft and secs(v.batchLeft)
+      if bl and bl:sub(1, 1) ~= "~" then bl = "~" .. bl end   -- timeText already says "~4 min"
+      run = bl and ("%d of %d \194\183 %s left"):format(v.n, v.total, bl) or ("%d of %d"):format(v.n, v.total)
+    else run = v.n > 0 and ("#%d"):format(v.n) or "" end
+    c.time:SetText(run)
+    fitText(c.name, w - 14 - 6 - 8 - textWidth(c.time), { name })
+    -- this craft, on its own line
+    c.one:SetShown(not (v.over or v.failed))
+    c.oneTime:SetText(v.casting and ("%s left on this one"):format(secs(v.left)) or (v.over or v.failed) and "" or "next one starting")
   end
   c:Show()
   if v.casting then
@@ -3499,7 +3525,10 @@ function G.render()
   f.bar:Set(skillNow or rt.from, 0, rt.to)
 
   G.curPacked = nil
-  local rows = G.rows(rt, skillNow)
+  ns.stock.memo = {}
+  local okRows, rows = pcall(G.rows, rt, skillNow)
+  ns.stock.memo = nil
+  if not okRows then error(rows, 0) end
   -- the banner: a pattern only a far vendor sells; everything under it moves down by its height
   local ch = G.paintCap(f, rt)
   local bh = ch + G.paintBanner(f, rt, ch)

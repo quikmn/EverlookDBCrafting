@@ -201,10 +201,15 @@ step("the cast bar: 3 of 9 with this cast's time and the batch's, then done", fu
   G.open(197)
   local cast = G.frame.card.cast
   check(cast:IsShown(), "cast row shown")
-  check(cast.name:GetText():find("3 of 9", 1, true), "label: " .. cast.name:GetText())
-  check(cast.time:GetText():find("left", 1, true) and cast.time:GetText():find("all 9", 1, true), "times: " .. cast.time:GetText())
+  -- two bars: the whole run on the name line, this craft under it
+  check(cast.name:GetText():find("Long Silken Cloak", 1, true), "name: " .. cast.name:GetText())
+  check(cast.time:GetText():find("^3 of 9 \194\183 ~") and cast.time:GetText():find("left", 1, true), "the run: " .. cast.time:GetText())
+  check(cast.oneTime:GetText():find("left on this one", 1, true), "this one: " .. cast.oneTime:GetText())
+  check(cast.bfill:IsShown(), "the run's bar")
+  local vv = C.view()
+  check(math.abs(vv.batchFrac - (2 + vv.frac) / 9) < 0.001, "the run's bar: 2 done and this one's part")
   check(cast:GetScript("OnUpdate"), "ticks while casting")
-  eq(G.frame.card:GetHeight(), 92 + 26, "the card makes room")
+  eq(G.frame.card:GetHeight(), 92 + 44, "the card makes room")
   check(G.frame.card.go.blocked, "Craft blocked while casting")
   for i = 3, 9 do
     if i > 3 then MOCK.Fire("UNIT_SPELLCAST_START", "player", "Cast-" .. i, CLOAK) end

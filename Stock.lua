@@ -36,7 +36,9 @@ local function fromInventory(api)
       if type(r) ~= "table" then return nil end
       local out = { chars = {} }
       for _, e in ipairs(type(r.chars) == "table" and r.chars or {}) do
-        if type(e) == "table" and (e.me or e.here) then
+        -- a character with none of it is left out (most are, for most items): fewer tables per count
+        if type(e) == "table" and (e.me or e.here) and (e.me or n(e.bags) + n(e.bank) + n(e.reagents) + n(e.mail)
+          + n(e.incoming) + n(e.ah) + n(e.equipped) > 0) then
           out.chars[#out.chars + 1] = { name = e.name, me = e.me, other = e.other, account = e.account,
             bags = n(e.bags), bank = n(e.bank) + n(e.reagents), mail = n(e.mail) + n(e.incoming), listed = n(e.ah),
             worn = n(e.equipped) }
@@ -183,7 +185,23 @@ function St.charKey(c)
   return tostring(c and c.name) .. "\1" .. tostring(c and c.account or "") .. (c and c.other and "\1o" or "")
 end
 
+-- St.memo: while the guide works out its rows (St.memo = {} then nil), an item's answer is worked out once per set of
+-- left-out characters (St.skip) and shared: the guide asks for the same items many times per redraw. Read only.
+St.memo = nil
 function St.have(id)
+  local memo = St.memo
+  if memo then
+    local byId = memo[St.skip or false]
+    if not byId then byId = {}; memo[St.skip or false] = byId end
+    local r = byId[id]
+    if r then return r end
+    r = St.haveNow(id)
+    byId[id] = r
+    return r
+  end
+  return St.haveNow(id)
+end
+function St.haveNow(id)
   local res = rawHave(id)
   -- mail an alt sent for this character's route, not seen here yet (Asks.lua); EverlookDB Inventory counts it itself
   if ns.asks and ns.asks.incoming and not St.shared() then

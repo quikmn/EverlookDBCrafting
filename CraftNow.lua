@@ -297,11 +297,16 @@ ns.on("UNIT_SPELLCAST_FAILED", function(_, ...) C.onFailed(...) end)
 
 -- What the cast bar shows now, or nil: { r, done, total, n (this cast's number), left (s, this cast), frac,
 -- batchLeft (s, the rest of the batch), over, failed, casting }
+-- one table, filled again on each call (the cast bar asks every frame while it casts: no garbage per frame); read it
+-- before the next call
+local viewT = {}
 function C.view()
   local b, cur = K.batch, K.cur
   if not b then return nil end
   local t = now()
-  local v = { r = b.r, done = b.done, total = b.total, over = b.over, failed = b.failed, casting = cur ~= nil }
+  local v = viewT
+  v.r, v.done, v.total, v.over, v.failed, v.casting = b.r, b.done, b.total, b.over, b.failed, cur ~= nil
+  v.left, v.batchLeft, v.batchFrac = nil, nil, nil
   if cur then
     local dur = math.max(0.1, cur.finish - cur.start)
     v.left = math.max(0, cur.finish - t)
@@ -312,5 +317,7 @@ function C.view()
     v.frac = (b.over and not b.failed) and 1 or 0
     v.n = b.done
   end
+  -- the whole run: the crafts done and this one's part, smooth between them
+  if b.total and b.total > 0 then v.batchFrac = math.min(1, (b.done + (cur and v.frac or 0)) / b.total) end
   return v
 end

@@ -249,19 +249,28 @@ function impl:IsPlaying() return false end
 function impl:GetRegions() return end
 function impl:SetSmoothedValue(v) self.__value = v end
 
+-- one wrapper per method name, made once: a new closure per call would be garbage the real client never makes, and
+-- tests/perf.lua measures the addon's garbage
+local wrappers = {}
 Widget.__index = function(self, key)
+	local w = wrappers[key]
+	if w then return w end
 	local f = impl[key]
 	if f then
-		return function(s, ...)
+		w = function(s, ...)
 			checkArgs(key, ...)
 			return f(s, ...)
 		end
+		wrappers[key] = w
+		return w
 	end
 	if type(key) == "string" and key:match("^[A-Z]") then
-		return function(s, ...)
+		w = function(s, ...)
 			checkArgs(key, ...)
 			return nil
 		end
+		wrappers[key] = w
+		return w
 	end
 	return nil
 end

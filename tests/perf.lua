@@ -72,7 +72,15 @@ local CHARS = {}
 for i = 1, 10 do CHARS[i] = { name = i == 1 and "Tester" or ("Alt" .. i), me = i == 1, here = true, other = i > 6, account = i > 6 and "B" or nil } end
 local holdings = {}
 local counts = 0
+local invKB = 0   -- the garbage the stand-in Inventory makes itself (its copies are Inventory's garbage, not Crafting's)
+local invCount0
 local function invCount(id)
+  local m0 = collectgarbage("count")
+  local out = invCount0(id)
+  invKB = invKB + (collectgarbage("count") - m0)
+  return out
+end
+function invCount0(id)
   counts = counts + 1
   local h = holdings[id]
   local out = { chars = {} }
@@ -142,6 +150,68 @@ step("one craft: the time of each handler and the guide's redraws", function()
     MOCK.Fire("CHAT_MSG_SKILL", "Your skill in Tailoring has increased to 141."); MOCK.Fire("SKILL_LINES_CHANGED"); flush()
   end
   report[#report + 1] = ("%-40s %8.2f ms  %.1f redraws  %.0f Inventory counts (mean of 20)"):format("one craft, all of it", (clock() - t0) * 50, (G.renders - r0) / 20, (counts - c0) / 20)
+  -- garbage: what one craft allocates (the collector stopped while it runs)
+  collectgarbage("collect"); collectgarbage("stop")
+  local k0, i0 = collectgarbage("count"), invKB
+  for _ = 1, 10 do
+    MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell); for _ = 1, 4 do MOCK.Fire("BAG_UPDATE", 0) end; MOCK.Fire("BAG_UPDATE_DELAYED")
+    for _ = 1, 2 do for _, fn in ipairs(listeners) do fn() end end
+    MOCK.Fire("CHAT_MSG_SKILL", "Your skill in Tailoring has increased to 141."); MOCK.Fire("SKILL_LINES_CHANGED"); flush()
+  end
+  local perCraft = (collectgarbage("count") - k0) / 10
+  local perInv = (invKB - i0) / 10
+  collectgarbage("restart")
+  collectgarbage("collect"); collectgarbage("stop")
+  k0 = collectgarbage("count")
+  for _ = 1, 10 do G.render() end
+  local perRedraw = (collectgarbage("count") - k0) / 10
+  collectgarbage("restart")
+  report[#report + 1] = ("%-40s %8.0f KB  (a redraw alone: %.0f KB)"):format("garbage per craft", perCraft, perRedraw)
+  report[#report + 1] = ("%-40s %8.0f KB  (Crafting's own: %.0f KB)"):format("   of which Inventory's copies", perInv, perCraft - perInv)
+  PERF_KB = perCraft
+  if os and os.getenv and os.getenv("PERF_LINES") then
+    -- which lines make the garbage: each line's growth of the heap, over 5 redraws
+    local byLine, lastKey, lastKB = {}, nil, 0
+    collectgarbage("collect"); collectgarbage("stop")
+    debug.sethook(function()
+      local kb = collectgarbage("count")
+      if lastKey then byLine[lastKey] = (byLine[lastKey] or 0) + (kb - lastKB) end
+      local info = debug.getinfo(2, "Sl")
+      lastKey = info.short_src:sub(1, 40) .. ":" .. (info.currentline or 0)
+      lastKB = collectgarbage("count")
+    end, "l")
+    for _ = 1, 5 do
+      if os.getenv("PERF_LINES") == "craft" then
+        MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell); for _ = 1, 4 do MOCK.Fire("BAG_UPDATE", 0) end; MOCK.Fire("BAG_UPDATE_DELAYED")
+        for _ = 1, 2 do for _, fn in ipairs(listeners) do fn() end end
+        MOCK.Fire("CHAT_MSG_SKILL", "Your skill in Tailoring has increased to 141."); MOCK.Fire("SKILL_LINES_CHANGED"); flush()
+      else G.render() end
+    end
+    debug.sethook()
+    collectgarbage("restart")
+    local keys = {}
+    for k in pairs(byLine) do keys[#keys + 1] = k end
+    table.sort(keys, function(x, y) return byLine[x] > byLine[y] end)
+    for i = 1, 40 do if keys[i] then report[#report + 1] = ("   %7.1f KB  %s"):format(byLine[keys[i]] / 5, keys[i]) end end
+  end
+  -- while a craft casts: the cast bars' per-frame work, 10 s at 60 frames a second
+  local card = G.frame.card
+  ns.craftNow.expect(ns.plans.recipe(197, spell), 5)
+  MOCK.Fire("UNIT_SPELLCAST_START", "player", "Cast-P", spell)
+  local cast = card.cast
+  local tick = cast:GetScript("OnUpdate")
+  if tick then
+    collectgarbage("collect"); collectgarbage("stop")
+    local m0 = collectgarbage("count")
+    for _ = 1, 600 do MOCK.time = MOCK.time + 1 / 60; tick(cast, 1 / 60) end
+    report[#report + 1] = ("%-40s %8.1f KB per second"):format("garbage while casting (cast bars)", (collectgarbage("count") - m0) / 10)
+    local m1 = collectgarbage("count")
+    for _ = 1, 600 do ns.craftNow.view() end
+    local m2 = collectgarbage("count")
+    for _ = 1, 600 do cast.fill:SetWidth(5); cast.bfill:SetShown(true); cast:GetWidth(); cast:GetScript("OnUpdate") end
+    report[#report + 1] = ("   view %.1f KB, mock frame calls %.1f KB (per second)"):format((m2 - m1) / 10, (collectgarbage("count") - m2) / 10)
+    collectgarbage("restart")
+  end
   total = total + time1("UNIT_SPELLCAST_SUCCEEDED", function() MOCK.Fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell) end)
   total = total + time1("BAG_UPDATE x4 + BAG_UPDATE_DELAYED", function()
     for _ = 1, 4 do MOCK.Fire("BAG_UPDATE", 0) end
@@ -158,14 +228,15 @@ end)
 
 step("where a redraw's time goes", function()
   local G = ns.guide
-  local acc = {}
+  local acc, mem = {}, {}
   local function wrap(tbl, name, label)
     local f = tbl[name]
     if type(f) ~= "function" then return end
     tbl[name] = function(...)
-      local t0 = clock()
+      local t0, m0 = clock(), collectgarbage("count")
       local r = { f(...) }
       acc[label] = (acc[label] or 0) + (clock() - t0)
+      mem[label] = (mem[label] or 0) + (collectgarbage("count") - m0)
       return unpack(r)
     end
   end
@@ -174,14 +245,18 @@ step("where a redraw's time goes", function()
   wrap(G, "paintCraft", "paintCraft"); wrap(G, "mailGroups", "mailGroups"); wrap(ns.plans, "currentStep", "currentStep")
   wrap(ns.sources, "cost", "sources.cost"); wrap(G, "patternCost", "patternCost"); wrap(ns.prices, "unit", "prices.unit")
   wrap(ns.plans, "craftsLeft", "craftsLeft"); wrap(ns.stock, "forRoute", "forRoute"); wrap(ns.craftNow, "state", "craftNow.state")
+  wrap(G, "paintRowX", "paint"); wrap(ns.trips, "fetchPlan", "trips.fetchPlan"); wrap(ns.trips, "stall", "trips.stall"); wrap(G, "mailGroups", "mailGroups2")
+  wrap(ns.plans, "remaining", "plans.remaining"); wrap(ns.plans, "needs", "plans.needs"); wrap(ns.plans, "auctionItems", "auctionItems")
+  collectgarbage("collect"); collectgarbage("stop")
   local t0 = clock()
   for _ = 1, 20 do G.render() end
   local all = clock() - t0
+  collectgarbage("restart")
   local keys = {}
   for k in pairs(acc) do keys[#keys + 1] = k end
   table.sort(keys, function(a, b) return acc[a] > acc[b] end)
   report[#report + 1] = ("redraw %.2f ms; inside (nested, mean):"):format(all * 50)
-  for _, k in ipairs(keys) do report[#report + 1] = ("   %-20s %6.2f ms"):format(k, acc[k] * 50) end
+  for _, k in ipairs(keys) do report[#report + 1] = ("   %-20s %6.2f ms %7.0f KB"):format(k, acc[k] * 50, (mem[k] or 0) / 20) end
 end)
 
 for _, l in ipairs(report) do print("  " .. l) end
