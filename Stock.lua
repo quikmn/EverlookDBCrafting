@@ -15,12 +15,23 @@ ns.stock = St
 -- chars with me, name, bags, bank, mail, listed), only the characters that can mail you; one on another account
 -- carries other = true and its account's name.
 local adapter
+local listening = false
 local function fromInventory(api)
   if adapter and adapter.api == api then return adapter end
   local function n(v) return tonumber(v) or 0 end
+  -- Inventory copies its record on each count: the guide asks for the same items many times per redraw, so the
+  -- answers are kept until Inventory says something changed (St.listen); without that signal nothing is kept
+  local memo = {}
+  St.dropCounts = function() memo = {} end
   adapter = {
     api = api,
     count = function(item)
+      if listening and memo[item] ~= nil then return memo[item] or nil end
+      local out = adapter.read(item)
+      if listening then memo[item] = out or false end
+      return out
+    end,
+    read = function(item)
       local r = api.count(item)
       if type(r) ~= "table" then return nil end
       local out = { chars = {} }
@@ -329,13 +340,15 @@ function St.charCounts(c)
   return res
 end
 
--- EverlookDB Auctions read new counts: the windows that show them follow
-local listening = false
+-- EverlookDB Inventory (or Auctions) read new counts: the kept answers go, the windows that show them follow
 function St.listen()
   local inv = St.shared()
   if listening or not inv or type(inv.onChange) ~= "function" then return end
   listening = true
-  pcall(inv.onChange, function() if ns.onStock then pcall(ns.onStock) end end)
+  pcall(inv.onChange, function()
+    if St.dropCounts then St.dropCounts() end
+    if ns.onStock then pcall(ns.onStock) end
+  end)
 end
 
 local pending = false

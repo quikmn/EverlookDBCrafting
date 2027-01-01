@@ -2036,6 +2036,7 @@ step("Refresh in the guide counts the bags again at once, keeps the route; a bag
   eq(counts, 0, "not counted at once")
   MOCK.RunTimers()
   ns.stock.readBags = read
+  MOCK.RunTimers() -- the guide's one redraw for the burst (G.soon)
   eq(counts, 1, "one count for a burst of bag changes")
   check(shopText():find("2 / " .. e.need, 1, true), "after a bag change: " .. shopText())
   ns.settings().guideRows, G.shopOpen = nil, nil

@@ -173,6 +173,7 @@ step("a click: the planner on this profession without a route; the guide with on
   drawn = 0
   MOCK.Fire("LEARNED_SPELL_IN_SKILL_LINE", 3909, 1, false)
   MOCK.RunTimers()
+  MOCK.RunTimers() -- the guide's one redraw for the burst (G.soon)
   ns.guide.render = render
   eq(drawn, 1, "the open guide is drawn again")
   eq(PB.click("LeftButton"), "closed", "a second click closes the guide")

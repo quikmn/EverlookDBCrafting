@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.28.2 (2027-01-01)
+
+- Fixed the lag after each craft with the skill-up guide open. A craft fires several events at once: the cast, the skill-up, the skill list and the bag change (EverlookDB Inventory's, after its read). Each one redrew the whole guide, and each redraw asked EverlookDB Inventory about every item again. Now a burst of events gives one redraw, a moment after the craft. During a batch (Craft 9), the step card and its cast bar update on each cast and the whole guide redraws when the batch ends, or every 6 seconds in a long batch. EverlookDB Inventory's counts are kept until it says something changed. Measured offline (a 9-step Tailoring route, 70 items, 10 characters): one craft took about 50 ms of our work, with 5 redraws and 400 Inventory counts. It now takes about 6 ms, with 1 redraw and 15 counts (tests/perf.py).
+
 ## v0.28.1 (2027-01-01)
 
 - Skill-up guide: the patterns your route needs are in Prep now, not on the trip. Each pattern has its options on aligned lines, with what each costs once your time is counted: "AH 3 listed, 10 min ago 1g 80s", "Vendor Brienna Starglow, Thalanaar: 15s + ~25 min 2g 65s", "Summon 15s + warlock summon ~3g + ~5 min 3g 65s". The option the guide picks is ticked, and one verdict line follows: "Buy it on the AH: saves the ~25 min trip for 1g 65s more", or "Buy it from the vendor: saves 1g 35s even with the trip". The trip is counted from the city you are in (Stormwind, Ironforge or Theramore; Orgrimmar, Undercity or Thunder Bluff), else your hearthstone's city. It is an estimate by flight path, with a hearthstone back.

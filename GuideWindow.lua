@@ -3330,9 +3330,27 @@ function G.toggle()
 end
 
 -- keep it live: skill-ups, bags, scans
-local function live()
-  if G.frame and G.frame:IsShown() then G.render() end
+-- One redraw for a burst of events: a craft fires the cast, the skill line, the skill list and the bags' change
+-- (EverlookDB Inventory's own, after its read) within a moment of each other; they are drawn once, G.SOON after the
+-- first, not once each. While a batch of crafts runs (Craft 9) the step card and its cast bar are painted on each
+-- cast (cheap) and the whole guide is redrawn when the batch ends, or every G.BATCH_EVERY seconds of a long one.
+G.SOON, G.BATCH_EVERY = 0.3, 6
+local soonPending, soonFirst = false, nil
+local function clock() return (GetTime and GetTime()) or 0 end
+function G.soon()
+  if not (G.frame and G.frame:IsShown()) then return end
+  if not (C_Timer and C_Timer.After) then G.render() return end
+  if soonPending then return end
+  soonPending, soonFirst = true, soonFirst or clock()
+  local function fire()
+    local v = ns.craftNow and ns.craftNow.view and ns.craftNow.view()
+    if v and not v.over and clock() - (soonFirst or 0) < G.BATCH_EVERY then C_Timer.After(0.5, fire) return end
+    soonPending, soonFirst = false, nil
+    if G.frame and G.frame:IsShown() then G.render() end
+  end
+  C_Timer.After(G.SOON, fire)
 end
+local function live() G.soon() end
 -- A step is done only when your skill has passed its end: marks saved by older versions on a step your skill hasn't
 -- passed are cleared at load (and when an earlier route comes back with its marks), with one line the first time.
 function G.openEarlyMarks(skill)
@@ -3385,10 +3403,11 @@ function G.countCraft(spell)
 end
 ns.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
   if unit ~= "player" or (issecretvalue and issecretvalue(spell)) then return end
-  if G.countCraft(spell) and G.frame and G.frame:IsShown() then G.render() end
+  if G.countCraft(spell) then G.soon() end
 end)
 ns.on("CHAT_MSG_SKILL", function()
   if not EverlookCraftDB then return end
+  live()   -- claims the one redraw now; the skill list read below falls into it
   C_Timer.After(0.2, function() ns.scan.updateSkills(); live() end)
 end)
 -- a merchant opens or closes (the Buy buttons), a recipe is learned at a trainer (the Learn rows tick)
