@@ -60,6 +60,14 @@ app:Setting({ key = "timegold", type = "number", label = "Value my time (gold pe
   fmt = "%.2fg", desc = "Crafting takes long on WoW Forever (a 36 s cast is six minutes for ten). When two recipes cost about the same, the route takes the faster one: each craft's time counts at this much gold per 10 minutes. It only breaks close choices and is never in the costs shown. 0: off. Applies to the next route you calculate.",
   keywords = { "time", "cast", "minutes", "faster", "value" }, default = ns.DEFAULTS.settings.timeGold,
   get = function() return S().timeGold end, set = function(v) S().timeGold = math.floor(v * 100 + 0.5) / 100 end })
+setting("avoidfar", "avoidFarPatterns", "Avoid patterns that need a long trip",
+  "A pattern that only its vendor sells (it binds on pickup, or the auction house has none), with that vendor about 10 minutes or more from your city: the route uses another recipe whenever one works. When no other recipe works, the route keeps it and the guide says so at the top. Applies to the next route you calculate.",
+  { "pattern", "trip", "travel", "far", "bind", "vendor" }, routeChanged)
+app:Setting({ key = "summongold", type = "number", label = "Warlock summon costs about (gold)", min = 0, max = 20, step = 0.5,
+  fmt = "%.1fg", desc = "What a warlock summon to a far pattern vendor costs. The guide compares it with the trip there (valued with Value my time) and the auction house.",
+  keywords = { "summon", "warlock", "travel", "pattern" }, default = ns.DEFAULTS.settings.summonGold,
+  get = function() return S().summonGold end, set = function(v) S().summonGold = math.floor(v * 10 + 0.5) / 10 end,
+  after = routeChanged })
 setting("noown", "noOwn", "Buy everything for the route",
   "What you already have isn't planned in: every material is on the shopping list, and only your bags count as bought. Tools you have still count.",
   { "own", "bags", "bank", "stock", "buy all", "fresh" }, routeChanged)
@@ -471,6 +479,15 @@ app:Section("planner", "Skill-up planner", function(stack)
       line = line .. ("  |cffffd100Prices changed: now about %s (%s%d%%). Recalculate for today's route.|r"):format(ns.money(now),
         share > 0 and "+" or "", math.floor(share * 100 + (share > 0 and 0.5 or -0.5)))
     end
+    -- a pattern only a far vendor sells: said here, before you start the route
+    local far = ns.sources and ns.sources.farOnlyIn(rt) or {}
+    if far[1] then
+      local c = far[1]
+      local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "?"
+      line = ("|cffffb040Needs %s: binds on pickup, only sold by %s in %s (about %s from %s).|r"):format(
+        (ns.itemInfo(c.item)) or ("Pattern: " .. c.r.name), who, ns.sources.place(c.vendor) or "?", c.minutes and (c.minutes .. " min") or "a long way",
+        c.home and c.home.name or "your city") .. (#far > 1 and (" And %d more."):format(#far - 1) or "") .. "  " .. line
+    end
     self.sub:SetText(line)
   end
   stack:Add(cur, 46, 10)
@@ -516,6 +533,8 @@ app:Section("planner", "Skill-up planner", function(stack)
   UI.Header(stack, "Route choices")
   app:Widget(stack, "vendorpatterns")
   app:Widget(stack, "ahpatterns")
+  app:Widget(stack, "avoidfar")
+  app:Widget(stack, "summongold")
   app:Widget(stack, "noalts")
   app:Widget(stack, "noown")
   app:Widget(stack, "buffer")
@@ -601,7 +620,7 @@ app:Section("planner", "Skill-up planner", function(stack)
   -- tiles and the bar
   local box = CreateFrame("Frame")
   box:SetSize(stack.width, 104)
-  box.tiles = ns.widgets.Tiles(box, 4, stack.width, T)
+  box.tiles = ns.widgets.Tiles(box, 4, stack.width, T, { lead = true })
   box.tiles:SetPoint("TOPLEFT", 0, 0)
   box.resale = UI.Text(box, T.fontSmall + 1, T.muted)
   box.resale:SetPoint("TOPLEFT", 0, -62)
@@ -715,10 +734,10 @@ app:Section("planner", "Skill-up planner", function(stack)
     local route = ns.plans.saved(skill)
     if route then
       local a, b, c, d = tilesText(route)
-      box.tiles:Set(1, "MATERIALS TO BUY", a, "What the materials you don't have yet cost. \"?\" counts materials with no price yet.")
-      box.tiles:Set(2, "PATTERNS", b, "Vendor patterns (and auction house patterns, when that switch is on) for recipes you don't know yet.")
-      box.tiles:Set(3, "TRAINER FEES", c, "Recipe fees and rank training. \"?\" where the fee isn't known.")
-      box.tiles:Set(4, "TOTAL", d, "Materials, patterns and fees. Never a guessed price.")
+      box.tiles:Set(1, "TOTAL", d, "Materials, patterns and trainers. Never a guessed price.")
+      box.tiles:Set(2, "MATERIALS", a, "What the materials you don't have yet cost (the AH and vendors). \"?\" counts materials with no price yet.")
+      box.tiles:Set(3, "PATTERNS", b, "Vendor patterns (and auction house patterns, when that switch is on) for recipes you don't know yet.")
+      box.tiles:Set(4, "TRAINERS", c, "Recipe fees and rank training. \"?\" where the fee isn't known.")
       -- what comes back for sure (vendor prices, goods that sell every day) chose the route; the rest is a maybe
       -- short: what the crafts bring back for sure is in the total; what the auction house might pay is not
       local backText = route.back and ("Crafts bring back %s in total (counted)"):format(ns.money(route.back)) or nil
@@ -727,7 +746,7 @@ app:Section("planner", "Skill-up planner", function(stack)
       local rank = ns.plans.skillNow(skill)
       box.bar:Set(rank or route.from, 0, route.to)
     else
-      for i, l in ipairs({ "MATERIALS TO BUY", "PATTERNS", "TRAINER FEES", "TOTAL" }) do box.tiles:Set(i, l, "\226\128\148") end
+      for i, l in ipairs({ "TOTAL", "MATERIALS", "PATTERNS", "TRAINERS" }) do box.tiles:Set(i, l, "\226\128\148") end
       box.resale:SetText("")
       box.bar:Set(ns.plans.skillNow(skill) or 0, 0, O.targetOf(skill))
     end

@@ -156,21 +156,31 @@ local function rowsFor(from, to)
 end
 
 local whoSteps
-step("Who at 140 (Alliance): the guide's route to 150, and with the pattern kept: where to buy it and the far stop", function()
-  local rows, rt = rowsFor(140, 150)
+step("Who at 140 (Alliance, Stormwind, 1g per 10 min): \"Avoid patterns that need a long trip\" on, no Azure Silk Cloak", function()
+  ns.settings().timeGold = 1
+  eq(ns.settings().avoidFarPatterns, true, "on by default")
+  eq(ns.sources.bop(AZURE_PATTERN), true, "Pattern: Azure Silk Cloak binds on pickup (Binds.lua)")
+  eq(ns.sources.home("a").name, "Stormwind", "the city you start from")
+  local _, rt = rowsFor(140, 150)
   local names = {}
   for _, st in ipairs(rt.steps) do
     local r = ns.plans.recipe(TAILORING, st.spell)
     names[#names + 1] = ("%d-%d %s"):format(st.from, st.to, r and r.name or "?")
+    check(st.spell ~= AZURE_CLOAK, "no Azure Silk Cloak: " .. table.concat(names, "; "))
   end
   whoSteps = table.concat(names, "; ")
   print("         route 140-150: " .. whoSteps)
-  -- the pattern on the route (as if the way there cost nothing): its row names the vendor; the trip goes there first
-  -- the recipes it would rather use are left out until the route takes the pattern
-  local real = ns.sources.travelCost
-  ns.sources.travelCost = function() return 0 end
+  eq(rt.patternCosts, 1, "costed the v0.28.1 way")
+  eq(rt.avoidFar, true, "with the setting on")
+  local extra, c = ns.sources.planExtra(ns.plans.recipe(TAILORING, AZURE_CLOAK), { side = "a", home = ns.sources.home("a"), goldPer10 = 1, summon = 30000, avoid = true })
+  check(extra >= ns.sources.AVOID, "put last: " .. tostring(extra))
+  eq(c.minutes, 25, "Thalanaar is another continent from Stormwind")
+end)
+
+-- the route 140-160 with the pattern: the other recipes up to 150 left out until the route takes it
+local function forcePattern()
   EverlookCraftChar.skipped[TAILORING] = {}
-  for _ = 1, 10 do
+  for _ = 1, 40 do
     local got = ns.plans.calculate(TAILORING, 160, 140)
     local has = false
     for _, st in ipairs(got.steps) do
@@ -178,27 +188,196 @@ step("Who at 140 (Alliance): the guide's route to 150, and with the pattern kept
     end
     if has then break end
   end
-  ns.sources.travelCost = real
   local kept = ns.plans.saved(TAILORING)
   local hasIt = false
   for _, st in ipairs(kept.steps) do if st.spell == AZURE_CLOAK then hasIt = true end end
   check(hasIt, "the route takes the pattern")
-  ns.guide.openSteps = true -- the trip's steps open before it is packed (Start anyway)
-  rows = ns.guide.rows(kept, 140)
-  local learn, far, dest
-  for _, row in ipairs(rows) do
-    if row.kind == "learn" and row.l.r.spell == AZURE_CLOAK and row.l.src then learn = row end
-    if row.farStop and row.farStop.spell == AZURE_CLOAK then far = row end
-    if row.dest then dest = dest or row end
-  end
-  check(learn, "the pattern's row")
-  eq(learn.l.src.vendor, BRIENNA, "the vendor for your side")
-  check(far and far.text:find("^Far stop: Thalanaar %(Feralas%), for Pattern: Azure Silk Cloak"), far and far.text or "no far stop")
-  check(dest and dest.text:find("Thalanaar (Feralas) (pattern)", 1, true), dest and dest.text or "no destination")
-  -- rendered: the row says where, with Map; the far stop has its button
+  return kept
+end
+
+local function plainText(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function find(rows, fn) for _, row in ipairs(rows) do if fn(row) then return row end end end
+
+step("setting off, the pattern on the route: the banner on top, first in Prep in orange, bought on the trip", function()
+  ns.settings().avoidFarPatterns = false
+  local kept = forcePattern()
+  eq(kept.avoidFar, false, "planned with the setting off")
+  ns.guide.openSteps = true
+  local rows = ns.guide.rows(kept, 140)
+  local first = find(rows, function(r) return r.kind == "pat" end)
+  check(first and first.c.item == AZURE_PATTERN and first.c.farOnly, "the pattern row, only a far vendor has it")
+  -- Prep's first row under its heading is the pattern
+  local k
+  for j, r in ipairs(rows) do if r.kind == "head" and r.text:find("^Prep") then k = j break end end
+  eq(rows[k + 1].kind, "pat", "first thing in Prep")
+  local v = find(rows, function(r) return r.kind == "patverdict" end)
+  check(v.text:find("^Only from the vendor %(binds on pickup%)"), v.text)
+  check(not v.check, "binds on pickup: no AH to check, no gate")
+  local ah = find(rows, function(r) return r.kind == "patopt" and r.opt.key == "ah" end)
+  eq(ah.opt.detail, "not sold on the AH (binds on pickup)", "the AH line")
+  local bring = find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end)
+  check(bring and bring.onVendor == 1 and bring.covered, "bought from its vendor on the way")
+  local learn = find(rows, function(r) return r.kind == "learn" and r.l.pat end)
+  check(learn and learn.l.pat.item == AZURE_PATTERN, "the trip's Learn row is the pattern's")
+  check(find(rows, function(r) return r.farStop end), "the far stop")
+  check(find(rows, function(r) return r.dest and r.text:find("Thalanaar (Feralas) (pattern)", 1, true) end), "the trip goes there first")
   ns.guide.render()
-  local frame = EverlookCraftGuide
-  check(frame and frame:IsShown(), "the guide")
+  local b = EverlookCraftGuide.banner
+  check(b:IsShown(), "the banner")
+  local t = b.text:GetText()
+  check(t:find("This route needs Pattern: Azure Silk Cloak:", 1, true) and t:find("binds on pickup, only sold by Brienna Starglow in Thalanaar (Feralas) (about 25 min from Stormwind)", 1, true), t)
+  check(b.why:GetText():find("was off", 1, true), b.why:GetText())
+  check(b.map:IsShown() and b.skip:IsShown(), "Map and New route without it")
+end)
+
+step("setting on, no other recipe for 140-150: kept, and the banner says why", function()
+  ns.settings().avoidFarPatterns = true
+  local kept = forcePattern()
+  eq(kept.avoidFar, true, "planned with the setting on")
+  ns.guide.rows(kept, 140)
+  ns.guide.render()
+  local why = EverlookCraftGuide.banner.why:GetText()
+  check(why:find("^Kept: no other recipe you can learn gives points at 1%d%d%-1%d%d"), why)
+  -- the planner's summary says it before you start
+  local far = ns.sources.farOnlyIn(kept)
+  eq(far[1] and far[1].item, AZURE_PATTERN, "the planner's summary sees it")
+end)
+
+step("a pattern you can buy on the AH (not bind on pickup): the options side by side and one verdict", function()
+  local S = ns.sources
+  local r = ns.plans.recipe(TAILORING, AZURE_CLOAK)
+  local home = S.home("a")
+  local base = { side = "a", home = home, goldPer10 = 1, summon = 30000 }
+  local function with(t) local o = {} for k2, v2 in pairs(base) do o[k2] = v2 end for k2, v2 in pairs(t) do o[k2] = v2 end return o end
+  -- 1g 80c on the AH, 10 min ago: the AH wins against 15s + 25 min (2g 65s) and the summon (3g 65s)
+  local c = S.cost(r, with({ ah = { price = 18000, qty = 3, age = 600 } }))
+  eq(c.pick, "ah", "the AH")
+  eq(c.walk, 1500 + 25000, "15s + 25 min at 1g per 10 min")
+  eq(c.summonTotal, 1500 + 30000 + 5000, "15s + 3g + 5 min")
+  local ol = S.optionLines(c)
+  eq(ol.lines[1].detail, "3 listed, 10 min ago", "the AH line")
+  eq(plainText(ol.lines[1].right), "1g 80s", "its price")
+  check(ol.lines[1].pick and not ol.lines[2].pick, "the AH ticked")
+  eq(plainText(ol.lines[2].detail), "Brienna Starglow, Thalanaar: 15s + ~25 min", "the vendor line")
+  eq(plainText(ol.lines[2].right), "2g 65s", "what it comes to with your time")
+  eq(ol.lines[3].label, "Summon", "the summon line")
+  eq(plainText(ol.verdict), "Buy it on the AH: saves the ~25 min trip for 1g 65s more", "the verdict")
+  eq(plainText(S.bothText(c)), "Get it on the AH (1g 80s) or from Brienna Starglow, Thalanaar (Feralas) (15s, ~25 min away)", "both ways")
+  -- dearer on the AH than the trip: the vendor, and by how much
+  c = S.cost(r, with({ ah = { price = 40000, qty = 1, age = 600 } }))
+  eq(c.pick, "vendor", "the vendor")
+  eq(plainText(S.optionLines(c).verdict), "Buy it from the vendor: saves 1g 35s even with the trip", "why the vendor")
+  -- no AH price, or one from days ago: check the AH first
+  eq(S.cost(r, with({})).pick, "check", "not seen")
+  eq(S.cost(r, with({ ah = { price = 18000, age = 3 * 86400 } })).pick, "check", "3 days old")
+  eq(S.optionLines(S.cost(r, with({}))).verdict, "Check the AH first: it may save the ~25 min trip", "the check")
+  -- searched, none seen: the vendor; your pick: the vendor
+  local none = S.cost(r, with({ searched = 60 }))
+  eq(none.pick, "vendor", "none on the AH")
+  eq(S.optionLines(none).lines[1].detail, "none seen (you searched 1 min ago)", "said so")
+  local any = S.cost(r, with({ anyway = true }))
+  check(any.pick == "vendor" and any.anyway, "go to the vendor anyway")
+  -- binds on pickup: never a check
+  eq(S.cost(r, with({ bop = true })).pick, "vendor", "binds on pickup")
+  -- route choice: the cheapest of the three, less the vendor's price
+  eq(S.planExtra({ item = 0 }, base), 0, "no pattern")
+end)
+
+step("the AH check is a must: no AH price keeps Prep and the trip open until you look or pick the vendor", function()
+  ns.BINDS[AZURE_PATTERN] = 0 -- as if it could be sold
+  local kept = ns.plans.saved(TAILORING)
+  local rows = ns.guide.rows(kept, 140)
+  local pat = find(rows, function(r) return r.kind == "pat" end)
+  eq(pat.c.pick, "check", "no AH price: check it")
+  check(ns.guide.prep.left >= 1, "a prep to-do")
+  local v = find(rows, function(r) return r.kind == "patverdict" end)
+  check(v.check and v.text:find("^Check the AH first"), v.text)
+  check(find(rows, function(r) return r.patSearch end).text:find("At the auction house:|r search Pattern: Azure Silk Cloak", 1, true), "what to do at the AH")
+  local head = find(rows, function(r) return r.tripHead end)
+  check(not head.packed, "the trip isn't Ready to go")
+  local bring = find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end)
+  check(not bring.covered, "the pattern is missing from Bring")
+  check(not find(rows, function(r) return r.dest and r.text:find("Thalanaar", 1, true) end), "no trip to the vendor before the AH is checked")
+  -- "Go to the vendor anyway": decided; it is bought on the trip
+  ns.guide.patternPick(AZURE_PATTERN, "anyway", true)
+  rows = ns.guide.rows(kept, 140)
+  pat = find(rows, function(r) return r.kind == "pat" end)
+  eq(pat.c.pick, "vendor", "your pick")
+  check(find(rows, function(r) return r.kind == "patverdict" end).anyway, "with a way back")
+  check(find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end).covered, "covered: bought on the way")
+  ns.guide.patternPick(AZURE_PATTERN, "anyway", false)
+  -- a fresh AH price: the AH; it goes on the shopping list at that price
+  local old = EverlookDBAuctionsAPI.price
+  EverlookDBAuctionsAPI.price = function(id) if id == AZURE_PATTERN then return 18000, 600, 3 end return old(id) end
+  rows = ns.guide.rows(kept, 140)
+  pat = find(rows, function(r) return r.kind == "pat" end)
+  eq(pat.c.pick, "ah", "the AH")
+  eq(pat.right, "buy on the AH", "its status")
+  local sent
+  EverlookDBAuctionsAPI.version = 9
+  EverlookDBAuctionsAPI.addShoppingList = function(name, items) sent = items return true, true end
+  ns.guide.send()
+  local got
+  for _, it in ipairs(sent or {}) do if it[1] == AZURE_PATTERN then got = it end end
+  check(got and got[2] == 1 and got.planned[2] == 18000, "on the AH list at 1g 80c")
+  EverlookDBAuctionsAPI.addShoppingList, EverlookDBAuctionsAPI.version = nil, 2
+  -- the pattern in your bags: ticked, the Learn row says so, the trip is packed for it
+  local me = ns.me()
+  me.bags[AZURE_PATTERN] = 1
+  rows = ns.guide.rows(kept, 140)
+  check(find(rows, function(r) return r.kind == "item" and r.mode == "pattern" end).have == 1, "in your bags")
+  me.bags[AZURE_PATTERN] = nil
+  EverlookDBAuctionsAPI.price = old
+  ns.BINDS[AZURE_PATTERN] = 1
+end)
+
+step("a pattern row is the pattern: its tooltip, Shift+click searches it at the AH (or links it), Ctrl+click", function()
+  local kept = ns.plans.saved(TAILORING)
+  ns.guide.offset = 0
+  ns.guide.render()
+  local row
+  for _, r in ipairs(EverlookCraftGuide.rows) do if r:IsShown() and r.row and r.row.kind == "pat" then row = r end end
+  check(row, "the pattern row on screen")
+  local tipItem, tipLines = nil, {}
+  local realTip = GameTooltip
+  local noop = function() end
+  GameTooltip = { SetOwner = noop, Show = noop, Hide = noop, SetItemByID = function(_, id) tipItem = id end,
+    AddLine = function(_, t) tipLines[#tipLines + 1] = t end, AddDoubleLine = function(_, a, b2) tipLines[#tipLines + 1] = a .. " | " .. b2 end }
+  row:GetScript("OnEnter")(row)
+  GameTooltip = realTip
+  eq(tipItem, AZURE_PATTERN, "the pattern's own tooltip")
+  local tip = table.concat(tipLines, "\n")
+  check(tip:find("binds on pickup", 1, true) and tip:find("Shift+click: search it at the auction house", 1, true), tip)
+  local searched
+  EverlookDBAuctionsAPI.search = function(text, exact) searched = { text, exact } return true end
+  MOCK.mods.shift = true
+  row:GetScript("OnClick")(row, "LeftButton")
+  check(searched and searched[1] == "Pattern: Azure Silk Cloak" and searched[2], "searched at the AH")
+  check(EverlookCraftChar.patterns[AZURE_PATTERN].searched, "remembered as looked at")
+  local linked
+  ChatEdit_GetActiveWindow = function() return {} end
+  ChatEdit_InsertLink = function(l) linked = l end
+  row:GetScript("OnClick")(row, "LeftButton")
+  check(linked and linked:find("Pattern: Azure Silk Cloak", 1, true), "linked in chat")
+  ChatEdit_GetActiveWindow, ChatEdit_InsertLink = nil, nil
+  MOCK.mods.shift = nil
+  MOCK.mods.ctrl = true
+  local clicked
+  HandleModifiedItemClick = function(l) clicked = l end
+  row:GetScript("OnClick")(row, "LeftButton")
+  check(clicked and clicked:find("Pattern: Azure Silk Cloak", 1, true), "the item's own click")
+  MOCK.mods.ctrl, HandleModifiedItemClick, EverlookDBAuctionsAPI.search = nil, nil, nil
+  EverlookCraftChar.patterns = nil
+end)
+
+step("a route planned before v0.28.1 with a pattern: one line on top, New route asks first", function()
+  local kept = ns.plans.saved(TAILORING)
+  kept.patternCosts = nil
+  local rows = ns.guide.rows(kept, 140)
+  local old = find(rows, function(r) return r.oldCosts end)
+  check(old and old.text == "Planned before pattern costs and travel were counted", "the note")
+  eq(ns.plans.saved(TAILORING), kept, "never replaced by itself")
+  kept.patternCosts = 1
   EverlookCraftChar.skipped[TAILORING] = {}
 end)
 

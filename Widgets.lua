@@ -8,24 +8,39 @@ local rgba = U.rgba
 local W = {}
 ns.widgets = W
 
--- A row of tiles: { { label, value } ... } in equal widths. tiles:Set(i, label, value[, note]).
-function W.Tiles(parent, n, width, T)
+-- A row of tiles: { { label, value } ... }. tiles:Set(i, label, value[, note]). opts.lead: the first tile is the one
+-- that matters (the total): wider, in the accent colour, its number bigger; the others a little smaller
+function W.Tiles(parent, n, width, T, opts)
   local f = CreateFrame("Frame", nil, parent)
   f:SetSize(width, 56)
   f.tiles = {}
   local gap = 8
+  local lead = opts and opts.lead
   local w = math.floor((width - gap * (n - 1)) / n)
+  local lw = w
+  if lead and n > 1 then
+    lw = math.floor((width - gap * (n - 1)) * 0.31)
+    w = math.floor((width - gap * (n - 1) - lw) / (n - 1))
+  end
+  local x = 0
   for i = 1, n do
     local t = CreateFrame("Frame", nil, f)
-    t:SetSize(w, 56)
-    t:SetPoint("TOPLEFT", (i - 1) * (w + gap), 0)
-    t.bg, t.edge = U.RoundBox(t, 6, T.surface, T.border)
-    t.label = UI.Text(t, T.fontSmall, T.muted)
+    local tw = (lead and i == 1) and lw or w
+    t:SetSize(tw, 56)
+    t:SetPoint("TOPLEFT", x, 0)
+    x = x + tw + gap
+    local isLead = lead and i == 1
+    if isLead then
+      t.bg, t.edge = U.RoundBox(t, 6, { T.accent[1] * 0.22, T.accent[2] * 0.22, T.accent[3] * 0.22, 0.95 }, T.accent)
+    else
+      t.bg, t.edge = U.RoundBox(t, 6, T.surface, T.border)
+    end
+    t.label = UI.Text(t, T.fontSmall, isLead and T.accent or T.muted)
     t.label:SetPoint("TOPLEFT", 10, -9)
     t.label:SetPoint("RIGHT", -8, 0)
     t.label:SetWordWrap(false)
-    t.value = UI.Text(t, T.fontTitle, T.text)
-    t.value:SetPoint("TOPLEFT", t.label, "BOTTOMLEFT", 0, -6)
+    t.value = UI.Text(t, isLead and (T.fontTitle + 5) or (T.fontTitle - 1), T.text)
+    t.value:SetPoint("TOPLEFT", t.label, "BOTTOMLEFT", 0, isLead and -4 or -6)
     t.value:SetPoint("RIGHT", -8, 0)
     t.value:SetWordWrap(false)
     f.tiles[i] = t

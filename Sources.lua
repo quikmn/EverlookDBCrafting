@@ -237,4 +237,257 @@ function S.travelCost(r, home, side, goldPer10)
   return m / 10 * math.max(1, goldPer10 or 1) * 10000, m
 end
 
+---------------------------------------------------------------------------------------------------------------------
+-- A pattern the route needs, costed three ways from the city you start in: the auction house, its vendor with the
+-- trip there (minutes valued like "Value my time"), its vendor with a warlock summon. The trip back is a hearthstone.
+
+S.FRESH = 86400        -- seconds: an auction house price older than this is checked again before it decides anything
+S.SUMMON_MIN = 5       -- minutes to find a warlock and be summoned
+S.AVOID = 10000000     -- copper (1000g): "Avoid patterns that need a long trip" puts such a pattern last, never out
+
+-- the cities a trip starts from, per side: the capitals and Theramore
+S.CITIES = {
+  a = { { name = "Stormwind", map = 1453 }, { name = "Ironforge", map = 1455 }, { name = "Theramore", town = "Theramore", map = 1445 } },
+  h = { { name = "Orgrimmar", map = 1454 }, { name = "Undercity", map = 1458 }, { name = "Thunder Bluff", map = 1456 } },
+}
+
+-- a city's spot in world yards: the middle of the NPCs our data places there
+local cityMemo = {}
+function S.cityPoint(c)
+  local key = c.name
+  if cityMemo[key] ~= nil then return cityMemo[key] or nil end
+  local W, N, T = D() and D().world, D() and D().npcs, D() and D().towns
+  local sx, sy, n, cont = 0, 0, 0, nil
+  for id, w in pairs(W or {}) do
+    local x = N[id]
+    local inside = c.town and T and T[id] == c.town or (not c.town and x and x[3] == c.map)
+    if inside then sx, sy, n, cont = sx + w[2], sy + w[3], n + 1, w[1] end
+  end
+  cityMemo[key] = n > 0 and { cont, sx / n, sy / n } or false
+  return cityMemo[key] or nil
+end
+
+-- the city you start from: the one you are in, else the one your hearthstone is set to, else your side's first
+-- -> { name, map, town, point }
+function S.home(side)
+  side = side or (ns.side and ns.side()) or "a"
+  local list = S.CITIES[side] or S.CITIES.a
+  local map = ns.map and ns.map.here and ns.map.here()
+  local pick
+  for _, c in ipairs(list) do if map and c.map == map and not c.town then pick = c end end
+  if not pick and map == 1445 and side == "a" then pick = list[3] end
+  if not pick and GetBindLocation then
+    local ok, b = pcall(GetBindLocation)
+    if ok and type(b) == "string" then
+      for _, c in ipairs(list) do if b:find(c.name, 1, true) then pick = c end end
+    end
+  end
+  pick = pick or list[1]
+  return { name = pick.name, map = pick.map, town = pick.town, point = S.cityPoint(pick) }
+end
+
+-- minutes from a city (S.home) to NPC id: 0 in that city, nil when not known
+function S.minutesFrom(home, id)
+  if not home or not id then return nil end
+  local n = npc(id)
+  if n and ((home.town and D().towns and D().towns[id] == home.town) or (not home.town and n[3] == home.map)) then return 0 end
+  local w, p = D().world and D().world[id], home.point
+  if not w or not p then return nil end
+  if w[1] ~= p[1] then return S.OTHER_CONTINENT end
+  local y = math.sqrt((w[2] - p[2]) ^ 2 + (w[3] - p[3]) ^ 2)
+  if y <= S.SAME_SPOT * 2 then return 0 end
+  return math.floor(S.OVERHEAD + y / S.YARDS_PER_MIN + 0.5)
+end
+
+-- does a recipe item bind when picked up? The game's item data when it has the item, else ours (Binds.lua); nil: not known
+function S.bop(item)
+  if not item or item == 0 then return nil end
+  if GetItemInfo then
+    local ok, name, _, _, _, _, _, _, _, _, _, _, _, _, bind = pcall(GetItemInfo, item)
+    if ok and name and type(bind) == "number" then return bind == 1 end
+  end
+  local b = ns.BINDS and ns.BINDS[item]
+  if b == nil then return nil end
+  return b == 1
+end
+
+function S.summonCost()
+  local s = ns.settings and ns.settings() or {}
+  return math.floor((tonumber(s.summonGold) or 3) * 10000 + 0.5)
+end
+
+-- The options for one pattern. o = { side, home (S.home), goldPer10 ("Value my time"), summon (copper), ah = { price,
+-- qty, age, src } (nil: not seen), bop, searched (seconds since you searched it at the AH; nil: not), anyway (you
+-- picked the vendor without an AH price) }.
+-- -> { item, vendor, vprice, minutes, far, walkValue, walk (vendor + trip), summonValue, summonTotal, vendorBest,
+--   vendorHow ("town" | "walk" | "summon"), ah, ahState ("fresh" | "stale" | "unknown" | "none" (searched, none
+--   seen) | "bop"), pick ("ah" | "vendor" | "check" (look at the AH first) | "none"), anyway, bop, limited }
+function S.cost(r, o)
+  o = o or {}
+  local side = o.side or "a"
+  local v = S.vendors(r.item, side)
+  local pool = #v.mine > 0 and v.mine or v.unknown
+  local c = { item = r.item, bop = o.bop, vprice = v.price, limited = v.limited, otherSide = v.other, home = o.home }
+  local best, bm
+  for _, id in ipairs(pool) do
+    local m = S.minutesFrom(o.home, id)
+    if not best or (m or 999) < (bm or 999) then best, bm = id, m end
+  end
+  c.vendor, c.minutes = best, bm
+  c.unknownSide = best ~= nil and npc(best) ~= nil and npc(best)[2] == "?"
+  local per10 = math.max(1, tonumber(o.goldPer10) or 1) * 10000
+  if best then
+    local m = bm or S.OTHER_CONTINENT -- not known: counted as a long way, said so
+    c.walkValue = math.floor(m / 10 * per10 + 0.5)
+    c.walk = (v.price or 0) + c.walkValue
+    c.far = m >= S.FAR
+    if c.far then
+      c.summonFee = o.summon or 30000
+      c.summonValue = c.summonFee + math.floor(S.SUMMON_MIN / 10 * per10 + 0.5)
+      c.summonTotal = (v.price or 0) + c.summonValue
+    end
+    c.vendorBest = c.summonTotal and math.min(c.walk, c.summonTotal) or c.walk
+    c.vendorHow = bm == 0 and "town" or (c.summonTotal and c.summonTotal < c.walk) and "summon" or "walk"
+  end
+  local searched = o.searched and o.searched <= S.FRESH and o.searched or nil
+  if o.bop then c.ahState = "bop"
+  elseif o.ah and o.ah.price then
+    c.ah = o.ah
+    local fresh = o.ah.age ~= nil and o.ah.age <= S.FRESH
+    c.ahState = fresh and "fresh" or (searched and searched < (o.ah.age or math.huge)) and "none" or "stale"
+  elseif searched then c.ahState = "none"
+  else c.ahState = "unknown" end
+  c.searched = searched
+  if c.ahState == "fresh" then
+    c.pick = (not best or c.ah.price <= c.vendorBest) and "ah" or "vendor"
+  elseif not best then
+    c.pick = (c.ahState == "bop" or c.ahState == "none") and "none" or "check"
+  elseif c.ahState == "bop" or c.ahState == "none" then c.pick = "vendor"
+  elseif bm == 0 then c.pick = "vendor" -- its vendor is in your city: no trip to save
+  elseif o.anyway then c.pick, c.anyway = "vendor", true
+  else c.pick = "check" end
+  -- a pattern only its vendor has, a long way off: the guide says so at the top
+  c.farOnly = best ~= nil and c.far and c.ahState == "bop" or false
+  return c
+end
+
+-- The extra copper a pattern costs to choose by, over its vendor price (the planner's one-time cost; never in a total):
+-- the cheapest of the AH, the trip and a summon, less the vendor's price; S.AVOID more for a pattern only a far vendor
+-- has when o.avoid. o = { side, home, goldPer10, summon, avoid }. -> copper, the cost (S.cost)
+function S.planExtra(r, o)
+  if not (r.item and r.item ~= 0) or r.trained then return 0 end
+  local bop = S.bop(r.item)
+  local ah
+  if not bop and ns.prices and ns.prices.ahListing then
+    local p, qty, age = ns.prices.ahListing(r.item)
+    if p then ah = { price = p, qty = qty, age = age } end
+  end
+  local c = S.cost(r, { side = o.side, home = o.home, goldPer10 = o.goldPer10, summon = o.summon, ah = ah, bop = bop })
+  if not c.vendor then return 0, c end
+  local best = c.vendorBest
+  if ah and ah.price < best then best = ah.price end
+  local extra = best - (c.vprice or 0)
+  if o.avoid and c.far and not ah then extra = extra + S.AVOID end
+  return extra, c
+end
+
+-- "25 min", "about 25 min" when the way isn't known
+local function mins(c) return c.minutes and ("~%d min"):format(c.minutes) or ("~%d min (not known)"):format(S.OTHER_CONTINENT) end
+S.mins = mins
+
+-- How old an AH price is: "10 min ago", "5 h ago", "3 days ago"
+function S.ago(age)
+  if not age then return "age not known" end
+  if age < 3600 then return ("%d min ago"):format(math.max(1, math.floor(age / 60))) end
+  if age < 172800 then return ("%d h ago"):format(math.floor(age / 3600)) end
+  return ("%d days ago"):format(math.floor(age / 86400))
+end
+
+-- Both ways in one line: "Get it on the AH (1g 80c) or from Brienna Starglow, Thalanaar (Feralas) (15s, ~25 min away)"
+function S.bothText(c)
+  local v = c.vendor and ("from %s (%s%s)"):format(S.npcPlace(c.vendor) or "?", money(c.vprice),
+    (c.minutes or 1) > 0 and (", " .. mins(c) .. " away") or ", in your city") or nil
+  local a = c.ahState == "bop" and nil or c.ah and ("on the AH (%s)"):format(money(c.ah.price)) or "on the AH (price not known)"
+  if a and v then return "Get it " .. a .. " or " .. v end
+  if v then return "Get it " .. v .. (c.ahState == "bop" and ": binds on pickup, never on the AH" or "") end
+  return a and ("Get it " .. a) or "No vendor sells it to you"
+end
+
+-- The option lines (label, detail, right: the comparable total) and the verdict, for the Prep group and tooltips.
+-- -> { lines = { { key = "ah" | "walk" | "summon", label, detail, right, pick } }, verdict, warn (the verdict is a
+--   "look first" or "can't") }
+function S.optionLines(c)
+  local out = { lines = {} }
+  local ahDetail, ahRight
+  if c.ahState == "bop" then ahDetail, ahRight = "not sold on the AH (binds on pickup)", "\226\128\148"
+  elseif c.ahState == "fresh" then ahDetail, ahRight = (c.ah.qty and c.ah.qty > 0 and ("%d listed, "):format(c.ah.qty) or "") .. S.ago(c.ah.age), money(c.ah.price)
+  elseif c.ahState == "stale" then ahDetail, ahRight = "seen " .. S.ago(c.ah.age) .. ": check it now", money(c.ah.price) .. "?"
+  elseif c.ahState == "none" then ahDetail, ahRight = ("none seen (you searched %s)"):format(S.ago(c.searched)), "\226\128\148"
+  else ahDetail, ahRight = "not seen: check the AH", "?" end
+  out.lines[#out.lines + 1] = { key = "ah", label = "AH", detail = ahDetail, right = ahRight, pick = c.pick == "ah" }
+  if c.vendor then
+    local who = npc(c.vendor) and npc(c.vendor)[1] or "?"
+    local town = D().towns and D().towns[c.vendor]
+    local z = npc(c.vendor) and D().zones[npc(c.vendor)[3]]
+    local place = town or (z and z[1]) or "?"
+    if c.vendorHow == "town" then
+      out.lines[#out.lines + 1] = { key = "walk", label = "Vendor", detail = ("%s, %s: in your city"):format(who, place), short = who .. ", in your city", right = money(c.vprice), pick = c.pick == "vendor" }
+    else
+      out.lines[#out.lines + 1] = { key = "walk", label = "Vendor", detail = ("%s, %s: %s + %s"):format(who, place, money(c.vprice), mins(c)),
+        short = ("%s: %s + %s"):format(place, money(c.vprice), mins(c)), right = money(c.walk), pick = c.pick == "vendor" and c.vendorHow == "walk" }
+      if c.summonTotal then
+        out.lines[#out.lines + 1] = { key = "summon", label = "Summon", detail = ("%s + warlock summon ~%s + ~%d min"):format(money(c.vprice), money(c.summonFee), S.SUMMON_MIN),
+          short = ("%s + summon ~%s"):format(money(c.vprice), money(c.summonFee)),
+          right = money(c.summonTotal), pick = c.pick == "vendor" and c.vendorHow == "summon" }
+      end
+    end
+  end
+  local saveMin = c.minutes and c.minutes > 0 and c.minutes or nil
+  if c.pick == "ah" then
+    if not c.vendor then out.verdict = "Buy it on the AH: no vendor sells it to you"
+    elseif c.ah.price <= (c.vprice or 0) then out.verdict = "Buy it on the AH: cheaper than the vendor, and no trip"
+    elseif saveMin then out.verdict = ("Buy it on the AH: saves the %s trip for %s more"):format(mins(c), money(c.ah.price - (c.vprice or 0)))
+    else out.verdict = "Buy it on the AH" end
+  elseif c.pick == "vendor" then
+    local how = c.vendorHow == "summon" and "with a warlock summon" or c.vendorHow == "town" and "in your city" or ("a %s trip"):format(mins(c))
+    if c.ahState == "bop" then out.verdict, out.warn = ("Only from the vendor (binds on pickup): %s"):format(how), c.far or nil
+    elseif c.ahState == "fresh" then out.verdict = ("Buy it from the vendor: saves %s even with the trip"):format(money(c.ah.price - c.vendorBest))
+    elseif c.ahState == "none" then out.verdict = ("From the vendor: none on the AH, %s"):format(how)
+    elseif c.anyway then out.verdict = ("From the vendor, your pick: %s"):format(how)
+    else out.verdict = ("Buy it from the vendor %s"):format(how) end
+    if c.vendorHow == "town" and c.ahState ~= "bop" and c.ahState ~= "fresh" then out.verdict = "Buy it from the vendor in your city" end
+  elseif c.pick == "check" then
+    out.verdict, out.warn = (saveMin and ("Check the AH first: it may save the %s trip"):format(mins(c)) or "Check the AH first: no vendor sells it to you"), true
+    out.short = saveMin and ("Check the AH first: may save %s"):format(mins(c)) or nil
+  else
+    out.verdict, out.warn = "Not on the AH and no vendor sells it to you: pick another recipe", true
+  end
+  return out
+end
+
+-- The patterns of a route still ahead that only a far vendor sells (binds on pickup), not learned and not yours yet:
+-- { cost (S.cost) + r, st }, for the planner's summary and the guide's banner
+function S.farOnlyIn(rt)
+  local out = {}
+  if not (rt and rt.steps and ns.plans) then return out end
+  local side = rt.side or (ns.side and ns.side()) or "a"
+  local home = S.home(side)
+  local skillNow = ns.plans.skillNow and ns.plans.skillNow(rt.skill)
+  local seen = {}
+  for _, st in ipairs(rt.steps) do
+    local r = ns.plans.recipe(rt.skill, st.spell)
+    if r and r.item and r.item ~= 0 and not r.trained and not seen[r.item] and not (skillNow and skillNow >= st.to)
+      and not ns.plans.knows(rt.skill, r.spell) and S.bop(r.item) then
+      seen[r.item] = true
+      local h = ns.stock and ns.stock.have(r.item)
+      if not (h and (h.bags or 0) + (h.bank or 0) + (h.mail or 0) > 0) then
+        local c = S.cost(r, { side = side, home = home, bop = true, summon = S.summonCost(),
+          goldPer10 = tonumber((ns.settings and ns.settings() or {}).timeGold) })
+        if c.farOnly then c.r, c.st = r, st; out[#out + 1] = c end
+      end
+    end
+  end
+  return out
+end
+
 return S

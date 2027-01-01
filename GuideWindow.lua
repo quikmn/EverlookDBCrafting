@@ -109,7 +109,12 @@ function G.trips(rt, skillNow)
     how = function(id) local _, how = ns.prices.unit(id) return how end,
     vendor = function(id) return (ns.prices.unit(id)) end,
     recipeFee = function(r) return r.fee end,
-    pattern = function(r) return ns.prices.pattern and ns.prices.pattern(r) or nil end,
+    -- a pattern costs the trip's gold only when it is bought from its vendor on the way (the AH's is the prep's)
+    pattern = function(r)
+      local c = G.patternCost(r)
+      if c.owned or c.pick ~= "vendor" then return 0 end
+      return ns.prices.pattern and ns.prices.pattern(r) or nil
+    end,
   }
   local valuesOf = {}
   for _, t in ipairs(trips) do
@@ -149,10 +154,11 @@ function G.tripPlaces(t, vendorIds)
     places[#places + 1] = { npc = npc, role = role, name = n[1], zone = zone }
   end
   -- a pattern's vendor first (it may be far: the guide says so and offers a route without it)
+  -- only when it is bought from its vendor (not on the AH, not already yours)
   for _, x in ipairs(t.patterns or {}) do
     if not ns.plans.knows(t.skill or skillOf(), x.r.spell) then
-      local src = G.patternSource(x.r, t)
-      if src and src.vendor and (src.minutes or 0) > 0 then add(src.vendor, "pattern") end
+      local c = G.patternCost(x.r)
+      if c.vendor and not c.owned and c.pick == "vendor" and (c.minutes or 1) > 0 then add(c.vendor, "pattern") end
     end
   end
   for _, id in ipairs(vendorIds or {}) do add(G.vendorFor(id, t), "vendor") end
@@ -209,6 +215,124 @@ end
 
 local function rankName(tr) return ns.DATA.rankNames and ns.DATA.rankNames[tr.step] or ("rank " .. tr.step) end
 
+-- A pattern the route needs, costed (ns.sources.cost: the AH, its vendor with the trip from your city, a summon), with
+-- what you own of it (bags, bank, mailbox) and your picks (EverlookCraftChar.patterns[item] = { searched = time you
+-- searched it at the AH, anyway = you picked the vendor without an AH price }). Once per render.
+function G.patternCost(r)
+  G.pcMemo = G.pcMemo or {}
+  local item = r.item
+  local c = G.pcMemo[item]
+  if c then return c end
+  local S = ns.sources
+  local bop = S.bop(item)
+  local ah
+  if not bop then
+    local p, qty, age, src = ns.prices.ahListing(item)
+    if p then ah = { price = p, qty = qty, age = age, src = src } end
+  end
+  local picks = EverlookCraftChar.patterns and EverlookCraftChar.patterns[item] or {}
+  local now = time()
+  G.home = G.home or S.home(ns.side())
+  c = S.cost(r, { side = ns.side(), home = G.home, goldPer10 = tonumber(settings().timeGold), summon = S.summonCost(), ah = ah, bop = bop,
+    searched = picks.searched and math.max(0, now - picks.searched) or nil, anyway = picks.anyway })
+  local h = ns.stock.have(item)
+  c.bags, c.bank, c.mail = h.bags or 0, h.bank or 0, h.mail or 0
+  c.owned = c.bags + c.bank + c.mail > 0
+  c.r = r
+  c.name = (ns.itemInfo(item)) or ("Pattern: " .. r.name)
+  G.pcMemo[item] = c
+  return c
+end
+
+-- where a pattern you own is: "in your bags", "in your mailbox", "in your bank"
+function G.patternWhere(c)
+  return c.bags > 0 and "in your bags" or c.mail > 0 and "in your mailbox" or c.bank > 0 and "in your bank" or nil
+end
+
+-- your pick for a pattern: "Go to the vendor anyway" (on) or back to checking the AH (off); "searched" when you
+-- searched it at the AH just now
+function G.patternPick(item, key, on)
+  EverlookCraftChar.patterns = EverlookCraftChar.patterns or {}
+  local p = EverlookCraftChar.patterns[item] or {}
+  EverlookCraftChar.patterns[item] = p
+  if key == "anyway" then p.anyway = on or nil else p.searched = on and time() or nil end
+  G.pcMemo = nil
+  G.render()
+end
+
+-- the auction house is open (a Search button on the patterns to check)
+G.ahOpen = false
+for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
+  ns.on(e, function(ev) G.ahOpen = ev == "AUCTION_HOUSE_SHOW"; if G.frame and G.frame:IsShown() then G.pcMemo = nil; G.render() end end)
+end
+
+-- A click on a row that is a pattern: Shift links it in chat when the chat box is open, else searches it at the
+-- auction house (and counts as looked at: a price or "none seen" decides); Ctrl: the game's own item click (dress-up)
+function G.patternClick(item, button)
+  if button == "RightButton" or not item then return false end
+  local ctrl = IsControlKeyDown and IsControlKeyDown()
+  local shift = IsShiftKeyDown and IsShiftKeyDown()
+  if not ctrl and not shift then return false end
+  local link = ns.plain(ns.itemLink(item))
+  if not link then
+    local name, _, q = ns.itemInfo(item)
+    link = name and ("|cff%s|Hitem:%d::::::::::::|h[%s]|h|r"):format(ns.qualityColor(q), item, name) or nil
+  end
+  if ctrl then
+    if link and HandleModifiedItemClick then pcall(HandleModifiedItemClick, link)
+    elseif link and DressUpItemLink then pcall(DressUpItemLink, link) end
+    return "ctrl"
+  end
+  local chat = ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()
+  if chat and link and ChatEdit_InsertLink then pcall(ChatEdit_InsertLink, link) return "chat" end
+  return G.searchPattern(item) or "none"
+end
+
+-- search a pattern at the open auction house; remembered, so the guide can say "none seen" when the search finds none
+function G.searchPattern(item)
+  local how = G.shiftItem(item)
+  if how == "eah" or how == "ah" then
+    EverlookCraftChar.patterns = EverlookCraftChar.patterns or {}
+    EverlookCraftChar.patterns[item] = EverlookCraftChar.patterns[item] or {}
+    EverlookCraftChar.patterns[item].searched = time()
+    G.pcMemo = nil
+    if C_Timer and C_Timer.After then C_Timer.After(2, function() G.pcMemo = nil; if G.frame and G.frame:IsShown() then G.render() end end) end
+  end
+  return how
+end
+
+-- The pattern's own tooltip (the game's item: binds, requirements, other addons' lines), then ours: both ways, the
+-- options with what each costs, the verdict, the other vendors, what a click does
+function G.patternTooltip(owner, c)
+  GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+  if not (c.item and pcall(GameTooltip.SetItemByID, GameTooltip, c.item)) then GameTooltip:AddLine(c.name, 1, 1, 1) end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddLine("Skill-up guide: " .. c.r.name, 1, 0.82, 0)
+  if c.owned then GameTooltip:AddLine("You have it " .. G.patternWhere(c) .. ".", 0.38, 0.81, 0.53, true) end
+  GameTooltip:AddLine(ns.sources.bothText(c) .. ".", 0.9, 0.9, 0.9, true)
+  local ol = ns.sources.optionLines(c)
+  for _, l in ipairs(ol.lines) do
+    GameTooltip:AddDoubleLine((l.pick and "> " or "  ") .. l.label .. "  " .. l.detail, l.right, 0.8, 0.8, 0.8, 1, 1, 1)
+  end
+  GameTooltip:AddLine(ol.verdict, ol.warn and 1 or 0.38, ol.warn and 0.69 or 0.81, ol.warn and 0.25 or 0.53, true)
+  if c.minutes and c.minutes > 0 then
+    GameTooltip:AddLine(("The trip: about %d min from %s (flight paths, a boat to another continent; an estimate), back by hearthstone. Your time: %s per 10 min (Value my time)."):format(
+      c.minutes, c.home and c.home.name or "your city", ns.money(math.max(1, tonumber(settings().timeGold) or 1) * 10000)), 0.55, 0.58, 0.64, true)
+  elseif c.vendor and not c.minutes then
+    GameTooltip:AddLine("Where the vendor stands isn't in our data: the trip is counted as a long one. Not verified.", 0.55, 0.58, 0.64, true)
+  end
+  if c.unknownSide then GameTooltip:AddLine("This vendor's faction isn't in our data: they may not serve you. Not verified.", 1, 0.69, 0.25, true) end
+  if c.limited then GameTooltip:AddLine("Limited stock: the vendor may be sold out; it comes back after a while.", 0.55, 0.58, 0.64, true) end
+  local info = ns.sources.vendors(c.item, ns.side())
+  local others = {}
+  for _, id in ipairs(info.mine) do if id ~= c.vendor then others[#others + 1] = ns.sources.npcPlace(id) or "?" end end
+  for _, id in ipairs(info.unknown) do if id ~= c.vendor then others[#others + 1] = (ns.sources.npcPlace(id) or "?") .. " (side not known)" end end
+  if #others > 0 then GameTooltip:AddLine("Also sold by: " .. table.concat(others, "; ") .. ".", 0.55, 0.58, 0.64, true) end
+  if c.ah and c.ah.src then GameTooltip:AddLine("AH price: " .. c.ah.src .. ".", 0.55, 0.58, 0.64, true) end
+  GameTooltip:AddLine("Shift+click: search it at the auction house (or link it in chat). Ctrl+click: the item.", 0.55, 0.58, 0.64, true)
+  GameTooltip:Show()
+end
+
 -- the rows of the checklist: { kind = "head" | "item" | "learn" | "step" | "train" | "tool" | "note", ... }
 -- Prep first (mail from your alts, one heading per character and a row per item; the AH list; gray bolts to make),
 -- then every trip written out, the current one first (a click on its heading folds it):
@@ -226,6 +350,7 @@ local function rankName(tr) return ns.DATA.rankNames and ns.DATA.rankNames[tr.st
 function G.rows(rt, skillNow)
   local rows = {}
   if not rt then return rows end
+  G.pcMemo, G.home = nil, nil
   local trips = G.trips(rt, skillNow) -- first: it decides which characters are worth fetching from (St.skip)
   G.tripList = trips
   local shop = ns.plans.shopping(rt, skillNow)
@@ -288,12 +413,57 @@ function G.rows(rt, skillNow)
   end
   G.gold = { need = goldNeed, have = gold, short = goldShort, ask = goldAsk, cum = cum }
   if goldShort > 0 then prep.left = prep.left + 1 end
+  -- the patterns the route still needs, costed: each is a prep to-do while it is to be bought on the AH or its AH price
+  -- is still to be looked at; bought from its vendor, it is the trip's (its first stop)
+  local pats, seenPat = {}, {}
+  for _, t in ipairs(trips) do
+    for _, x in ipairs(t.patterns or {}) do
+      if not seenPat[x.r.item] and not ns.plans.knows(rt.skill, x.r.spell) then
+        seenPat[x.r.item] = true
+        pats[#pats + 1] = G.patternCost(x.r)
+      end
+    end
+  end
+  -- only its far vendor has it first (the guide's banner says the same), then in route order
+  table.sort(pats, function(a, b) if a.farOnly ~= b.farOnly then return a.farOnly end return (a.r.learn or 0) < (b.r.learn or 0) end)
+  G.pats = pats
+  G.farOnly = {}
+  for _, c in ipairs(pats) do
+    if not c.owned and c.pick ~= "vendor" then prep.left = prep.left + 1 end
+    if c.farOnly and not c.owned then G.farOnly[#G.farOnly + 1] = c end
+  end
+  -- planned before v0.28.1 (no AH price, trip or summon in the pattern's cost): said once on top, never replaced by itself
+  if not rt.patternCosts and #pats > 0 then
+    rows[#rows + 1] = { kind = "note", oldCosts = true, warn = true, text = "Planned before pattern costs and travel were counted",
+      texts = { "Planned before pattern costs were counted", "Planned before pattern costs" },
+      tip = { title = "An older route", lines = { "This route was planned before the auction house price of its patterns, the trip to their vendors and a warlock summon were counted.",
+        "New route from your skill now plans it again with them (it asks first; this route stays under Earlier routes)." } } }
+  end
   local pubGroups = {}
   local prepDone = prep.left == 0
   if trip then
     local me = ns.me and ns.me()
     rows[#rows + 1] = { kind = "head", text = "Prep: gather it on " .. tostring(me and me.name or "this character"), done = prepDone,
       right = prepDone and "done" or ("%d to do"):format(prep.left) }
+    -- Patterns first: each the pattern itself (its icon, its tooltip, Shift+click searches it), its options side by
+    -- side (the AH, its vendor with the trip, with a summon; the right column what each comes to with your time) and
+    -- the verdict. One you have is one ticked line
+    for _, c in ipairs(pats) do
+      if c.owned then
+        if not prepDone then rows[#rows + 1] = { kind = "pat", c = c, done = true, right = G.patternWhere(c) } end
+      else
+        local ol = ns.sources.optionLines(c)
+        local status = c.pick == "ah" and "buy on the AH" or c.pick == "vendor" and (c.vendorHow == "town" and "at its vendor" or "on the trip")
+          or c.pick == "check" and "|cffffb040check the AH|r" or "|cffe06060no source|r"
+        rows[#rows + 1] = { kind = "pat", c = c, head = true, right = status }
+        for _, l in ipairs(ol.lines) do rows[#rows + 1] = { kind = "patopt", c = c, opt = l } end
+        rows[#rows + 1] = { kind = "patverdict", c = c, text = ol.verdict, short = ol.short, warn = ol.warn, check = c.pick == "check", anyway = c.anyway }
+        if c.pick == "check" and not G.ahOpen then
+          rows[#rows + 1] = { kind = "note", patSearch = c, text = ("|cffe8eaefAt the auction house:|r search %s"):format(c.name),
+            texts = { "|cffe8eaefAt the auction house:|r search it (Shift+click it)" } }
+        end
+      end
+    end
     -- what the trips bring in all: an item asked of a character has arrived once this character has that much
     local routeNeed = {}
     for _, t in ipairs(trips) do for _, b in ipairs(t.bring) do routeNeed[b.id] = (routeNeed[b.id] or 0) + b.n end end
@@ -567,6 +737,21 @@ function G.rows(rt, skillNow)
         end
         madeFromOf[k .. ":" .. id] = from
       end
+      -- the trip's patterns, as things to bring: in your bags (or mailbox) it is packed; bought from its vendor on the
+      -- way it is covered like vendor goods; to buy on the AH or still to check there (Prep), it is missing
+      for _, x in ipairs(t.patterns or {}) do
+        if not ns.plans.knows(rt.skill, x.r.spell) then
+          local c = G.patternCost(x.r)
+          local have = c.bags > 0 and 1 or 0
+          local inMail = have == 0 and c.mail > 0 and 1 or 0
+          local onWay = have + inMail == 0 and c.pick == "vendor" and 1 or 0
+          if have + inMail + onWay == 0 then toBring = toBring + 1
+          elseif inMail > 0 then fromMail = fromMail + 1
+          elseif onWay > 0 then onTheWay = onTheWay + 1 end
+          bring[#bring + 1] = { kind = "item", mode = "pattern", id = c.item, c = c, need = 1, have = have, short = 1 - have,
+            inMail = inMail, onVendor = onWay, covered = have + inMail + onWay > 0, buyN = 0, e = { id = c.item } }
+        end
+      end
       -- what is still missing first, then by name
       table.sort(bring, function(x, y)
         local mx, my = not x.covered and x.have < x.need, not y.covered and y.have < y.need
@@ -613,16 +798,16 @@ function G.rows(rt, skillNow)
       -- a pattern whose vendor is a long way from the trip's trainer: said, with a route without it
       if open then
         for _, x in ipairs(t.patterns or {}) do
-          local src = not ns.plans.knows(rt.skill, x.r.spell) and G.patternSource(x.r, t)
-          if src and src.far and src.vendor then
+          local src = not ns.plans.knows(rt.skill, x.r.spell) and G.patternCost(x.r)
+          if src and src.far and src.vendor and not src.owned and src.pick == "vendor" then
             local where = ns.sources.place(src.vendor) or "?"
             local name = (ns.itemInfo(x.r.item))
             rows[#rows + 1] = { kind = "note", farStop = x.r, warn = true,
-              text = ("Far stop: %s, for %s  |cff8d94a3~%d min each way|r"):format(where, name, src.minutes),
+              text = ("Far stop: %s, for %s  |cff8d94a3%s|r"):format(where, name, ns.sources.mins(src)),
               texts = { ("Far stop: %s, for %s"):format(where, name), ("Far stop: %s, for 1 pattern"):format(where),
                 ("Far stop: %s, for 1 pattern"):format(ns.DATA.towns[src.vendor] or where), ("Far stop: %s"):format(ns.DATA.towns[src.vendor] or where) },
               tip = { title = "Far stop", lines = {
-                ("%s is sold by %s, about %d min from the trip's trainer (estimate: flight paths, or a boat to another continent)."):format(name, ns.sources.npcPlace(src.vendor) or "?", src.minutes),
+                ("%s is sold by %s, about %s from %s (estimate: flight paths, or a boat to another continent)."):format(name, ns.sources.npcPlace(src.vendor) or "?", ns.sources.mins(src), src.home and src.home.name or "your city"),
                 "New route without it: plans again without this recipe; trainer recipes of about the same cost take its place.",
                 "It goes under Left out; Shift+right-click it there to bring it back." } } }
           end
@@ -714,11 +899,11 @@ function G.rows(rt, skillNow)
             npcs = t.trainer and { t.trainer } or nil }, done = known, when = when(x.at), at = x.at }
         end
         for _, x in ipairs(t.patterns) do
+          -- learned from the pattern you bring (it is on the Bring list; the Prep group says where to get it)
           local known = ns.plans.knows(rt.skill, x.r.spell)
           if not known then trained = false end
-          train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, item = x.r.item, how = "vendor",
-            price = ns.prices.pattern and ns.prices.pattern(x.r), at = x.r.learn, src = G.patternSource(x.r, t) }, done = known,
-            when = x.at <= t.from and "buy now" or ("buy now, read at " .. x.at), at = x.at }
+          train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, item = x.r.item, how = "pattern", pat = G.patternCost(x.r) },
+            done = known, when = x.at <= t.from and "now" or ("at " .. x.at), at = x.at }
         end
         table.sort(train, function(x, y) return x.at < y.at end)
         -- Craft: one list in skill order, top to bottom as you go: the steps with their tools, and each recipe or rank
@@ -1269,6 +1454,10 @@ function G.send()
       if how ~= "vendor" then items[#items + 1] = { x.id, x.n } end
     end
   end
+  -- the patterns the guide buys on the AH, at the price it counted
+  for _, c in ipairs(G.pats or {}) do
+    if not c.owned and c.pick == "ah" and c.ah then items[#items + 1] = { c.item, 1, planned = { 1, c.ah.price, time() } } end
+  end
   local name = ns.profName(rt.skill) .. " skill-up"
   local function said(ok, msg)
     if ok then ns.print(ns.shoppingSaid(#items, name, msg))
@@ -1719,6 +1908,15 @@ function G.saving(e)
   return save > 0 and save or nil
 end
 
+-- the pattern a row is about (its Prep rows, its Bring row, the trip's Learn row, the shopping list's): nil for others
+function G.rowPattern(row)
+  if row.kind == "pat" or row.kind == "patopt" or row.kind == "patverdict" then return row.c end
+  if row.kind == "item" and row.mode == "pattern" then return row.c end
+  if row.kind == "learn" then return row.l.pat or row.patC end
+  if row.patSearch then return row.patSearch end
+  return nil
+end
+
 local function makeRow(f, i)
   local r = CreateFrame("Button", nil, f.list)
   r:SetHeight(ROW)
@@ -1751,6 +1949,7 @@ local function makeRow(f, i)
   r.act:Hide()
   -- "Buy" at an open merchant that sells it: what the route still lacks, in whole packs
   r.buy = smallButton(r, "Buy", function(self)
+    if self.fn then self.fn() return end
     if self.all then G.buyAll(self.all) return end
     if not self.id then return end
     local calls, why = ns.merchant.buyItem(self.id, self.n)
@@ -1761,9 +1960,19 @@ local function makeRow(f, i)
   r.name = text(r, T.font, T.text)
   r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
   r.name:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+  -- a pattern's option lines: the option's name in its own column ("AH", "Vendor", "Summon"), so the details align
+  r.col = text(r, T.font, T.muted)
+  r.col:SetPoint("LEFT", 34, 0)
+  r.col:Hide()
   r:SetScript("OnEnter", function(self)
     local row = self.row
     if not row then return end
+    local pc = G.rowPattern(row)
+    if pc then
+      self.hl:Show()
+      G.patternTooltip(self, pc)
+      return
+    end
     if row.kind == "item" or row.kind == "step" or row.kind == "learn" or row.toggle or row.undo or row.doneStep then self.hl:Show() end
     if row.undo or row.doneStep then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -1863,6 +2072,11 @@ local function makeRow(f, i)
   r:SetScript("OnClick", function(self, button)
     local row = self.row
     if not row then return end
+    -- a pattern: Shift+click searches it at the AH (links it with the chat box open), Ctrl+click is the item's own click
+    local pc = G.rowPattern(row)
+    if pc and G.patternClick(pc.item, button) then G.render() return end
+    if row.patSearch and button ~= "RightButton" and G.ahOpen then G.searchPattern(row.patSearch.item); G.render() return end
+    if row.oldCosts and button ~= "RightButton" then G.confirmNew = true; G.render() return end
     if row.undo or row.doneStep then
       G.markDone(route().skill, row.undo or row.doneStep, false)
       return
@@ -1955,6 +2169,82 @@ local function nameRoom(r)
   return edge - rw - (indent + 16 + 6)
 end
 
+-- A pattern's Prep rows. "pat": the pattern itself (icon, name; only a far vendor has it: orange, with where),
+-- "patopt": one option (its name in the column, the detail, what it comes to with your time on the right, ticked when
+-- picked), "patverdict": the verdict with "Go to the vendor anyway" / "Search AH" while the AH price is to be looked at
+local ORANGE = "|cffffb040"
+function G.paintPattern(r, row)
+  local c = row.c
+  r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+  if row.kind == "pat" then
+    local name, icon, q = ns.itemInfo(c.item)
+    name = name or c.name
+    r.icon:SetTexture(icon)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.right:SetText(row.right or "")
+    r.tick:SetShown(row.done or false)
+    r.tick:SetVertexColor(rgba(T.ok))
+    local label = ("|cff%s%s|r"):format(ns.qualityColor(q), name)
+    if c.farOnly and not row.done then
+      local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "?"
+      local place = ns.sources.place(c.vendor) or "?"
+      local town = ns.DATA.towns and ns.DATA.towns[c.vendor] or place
+      fitText(r.name, nameRoom(r), {
+        ORANGE .. ("%s: binds on pickup, only from %s, %s|r"):format(name, who, place),
+        ORANGE .. ("%s: binds on pickup, only from %s, %s|r"):format(name, who, town),
+        ORANGE .. ("%s: only from %s, %s|r"):format(name, who, town),
+        ORANGE .. ("%s: only sold in %s|r"):format(name, town), ORANGE .. name .. "|r" })
+    else
+      r.name:SetText(label)
+    end
+    return
+  end
+  r.icon:Hide()
+  if row.kind == "patopt" then
+    local o = row.opt
+    r.col:SetText(o.label)
+    r.col:SetTextColor(rgba(o.pick and T.ok or T.muted))
+    r.col:Show()
+    r.name:SetPoint("LEFT", 34 + 58, 0)
+    r.right:SetText(o.right or "")
+    r.tick:ClearAllPoints()
+    r.tick:SetPoint("LEFT", 18, 0)
+    r.tick:SetShown(o.pick or false)
+    r.tick:SetVertexColor(rgba(T.ok))
+    if o.key == "walk" and c.vendor and not c.owned then G.setMap(r, { c.vendor }, "Buy", c.name) end
+    fitText(r.name, nameRoom(r) - 52, { o.detail, o.short })
+    r.name:SetTextColor(rgba(o.pick and T.text or T.muted))
+    return
+  end
+  -- the verdict
+  r.name:SetPoint("LEFT", 34, 0)
+  local room = (r:GetWidth() or 0) - 34 - 8
+  if row.check then
+    r.act:SetText("Go to the vendor anyway")
+    r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+    r.act.fn = function() G.patternPick(c.item, "anyway", true) end
+    r.act:Show()
+    room = room - (r.act:GetWidth() or 0) - 6
+    if G.ahOpen then
+      r.buy:SetText("Search AH")
+      r.buy:SetWidth(math.ceil(textWidth(r.buy.label)) + 20)
+      r.buy.fn = function() G.searchPattern(c.item); G.render() end
+      r.buy:ClearAllPoints()
+      r.buy:SetPoint("RIGHT", r.act, "LEFT", -4, 0)
+      r.buy:Show()
+      room = room - (r.buy:GetWidth() or 0) - 4
+    end
+  elseif row.anyway then
+    r.act:SetText("Check the AH instead")
+    r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+    r.act.fn = function() G.patternPick(c.item, "anyway", false) end
+    r.act:Show()
+    room = room - (r.act:GetWidth() or 0) - 6
+  end
+  local col = row.warn and ORANGE or "|cff62cf88"
+  fitText(r.name, room, { col .. row.text .. "|r", row.short and (col .. row.short .. "|r") or nil, col .. (row.text:match("^([^:]+)") or row.text) .. "|r" })
+end
+
 local paintRow0
 -- while our pin is on this row's NPC: "pinned" in the right column, the button says Unpin
 local function paintRow(r, row, rt, skillNow)
@@ -1975,8 +2265,14 @@ function paintRow0(r, row, rt, skillNow)
   r.map:SetWidth(44)
   r.act:Hide()
   r.act.fn = nil
+  r.act:SetWidth(140)
   r.buy:Hide()
-  r.buy.id, r.buy.all = nil, nil
+  r.buy.id, r.buy.all, r.buy.fn = nil, nil, nil
+  r.buy:SetText("Buy")
+  r.buy:SetWidth(44)
+  r.buy:ClearAllPoints()
+  r.buy:SetPoint("RIGHT", -2, 0)
+  r.col:Hide()
   r.tick:Hide()
   r.icon:Show()
   r.icon:SetSize(16, 16)
@@ -2015,6 +2311,10 @@ function paintRow0(r, row, rt, skillNow)
   r.tick:ClearAllPoints()
   r.tick:SetPoint("LEFT", row.kind == "item" and row.mode == "mail" and 14 or 2, 0)
   U.SetFont(r.name, T.font)
+  if row.kind == "pat" or row.kind == "patopt" or row.kind == "patverdict" then
+    G.paintPattern(r, row)
+    return
+  end
   if row.kind == "note" then
     r.icon:Hide()
     r.name:SetPoint("LEFT", 18, 0)
@@ -2035,6 +2335,22 @@ function paintRow0(r, row, rt, skillNow)
       r.act:SetText("New route without it")
       r.act.fn = function() G.skipPattern(rec) end
       withButton(r, r.act)
+    end
+    if row.oldCosts then
+      r.act:SetText("New route from your skill now")
+      r.act:SetWidth(math.ceil(textWidth(r.act.label)) + 20)
+      r.act.fn = function() G.confirmNew = true; G.render() end
+      withButton(r, r.act)
+    end
+    if row.patSearch then
+      local _, icon = ns.itemInfo(row.patSearch.item)
+      r.icon:SetTexture(icon)
+      r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      r.icon:ClearAllPoints()
+      r.icon:SetPoint("LEFT", 34, 0)
+      r.icon:SetSize(14, 14)
+      r.icon:Show()
+      r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
     end
     r.name:SetText(row.text)
     r.name:SetTextColor(rgba(row.warn and T.danger or T.muted))
@@ -2097,6 +2413,31 @@ function paintRow0(r, row, rt, skillNow)
       -- one item a character mails you: how many, ticked once it is here
       r.right:SetText(("%s%d|r"):format(ok and "|cff62cf88" or "|cffe8eaef", row.need))
       fitText(r.name, nameRoom(r), { label .. (ok and "  |cff8d94a3here|r" or ""), label })
+    elseif row.mode == "pattern" then
+      -- the pattern the trip learns from: in your bags, in your mailbox, bought from its vendor on the way (gold), or
+      -- still to get (the Prep group says how)
+      local c = row.c
+      if ok then
+        r.right:SetText(count)
+        fitText(r.name, nameRoom(r), { label .. "  |cff8d94a3in your bags|r", label })
+      elseif (row.inMail or 0) > 0 then
+        r.tick:SetShown(true); r.tick:SetVertexColor(rgba(MAILBLUE))
+        r.right:SetText("|cff5aa9ff1 / 1|r")
+        fitText(r.name, nameRoom(r), { label .. "  |cff8d94a3ready for pickup in your mailbox|r", label })
+      elseif (row.onVendor or 0) > 0 then
+        r.tick:SetShown(true); r.tick:SetVertexColor(rgba(T.gold))
+        r.right:SetText("|cfff5c657\226\128\148 / 1|r")
+        if c.vendor then G.setMap(r, { c.vendor }, "Buy", c.name) end
+        local who = c.vendor and ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "its vendor"
+        local place = c.vendor and ns.sources.place(c.vendor)
+        fitText(r.name, nameRoom(r), {
+          label .. ("  |cfff5c657buy at %s, %s on the way (%s)|r"):format(who, place or "?", ns.money(c.vprice)),
+          label .. ("  |cfff5c657buy at %s on the way|r"):format(who), label .. "  |cfff5c657buy on the way|r", label })
+      else
+        r.right:SetText(count)
+        local what = c.pick == "ah" and "buy it on the AH first (Prep)" or c.pick == "check" and "check the AH first (Prep)" or "no source: pick another recipe"
+        fitText(r.name, nameRoom(r), { label .. "  |cffffb040" .. what .. "|r", label })
+      end
     elseif row.mode == "bring" then
       -- "2 x Bolt of Mageweave": have / need (what is in your bags), ticked green when that many are; blue when the
       -- rest waits in this character's mailbox, gold when it is vendor goods the trip's gold pays for
@@ -2217,6 +2558,50 @@ function paintRow0(r, row, rt, skillNow)
     end
     return
   end
+  if row.kind == "learn" and row.l.pat then
+    -- in a trip: learned from the pattern you bring, with the pattern's own icon and tooltip
+    local l, c = row.l, row.l.pat
+    local _, icon = ns.itemInfo(c.item)
+    r.icon:SetTexture(icon)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.right:SetText(row.done and "known" or "")
+    local pre = row.when and row.when ~= "now" and ("|cff8d94a3%s:|r "):format(row.when) or ""
+    if row.done then
+      r.name:SetText(pre .. "Learn " .. l.r.name)
+    elseif c.bags > 0 then
+      fitText(r.name, nameRoom(r), { pre .. ("Learn %s from the pattern in your bags"):format(l.r.name), pre .. ("Learn %s from the pattern"):format(l.r.name), pre .. "Learn " .. l.r.name })
+    elseif c.pick == "vendor" and not c.owned then
+      fitText(r.name, nameRoom(r), { pre .. ("Learn %s  |cff8d94a3from the pattern you buy on the way|r"):format(l.r.name),
+        pre .. ("Learn %s  |cff8d94a3pattern bought on the way|r"):format(l.r.name), pre .. "Learn " .. l.r.name })
+    else
+      fitText(r.name, nameRoom(r), { pre .. ("Learn %s from %s  |cffffb040not in your bags yet|r"):format(l.r.name, c.name),
+        pre .. ("Learn %s  |cffffb040pattern not in your bags yet|r"):format(l.r.name), pre .. ("Learn %s  |cffffb040no pattern yet|r"):format(l.r.name), pre .. "Learn " .. l.r.name })
+    end
+    r.tick:SetShown(row.done or false)
+    r.tick:SetVertexColor(rgba(T.ok))
+    if row.done or row.notYet then r.name:SetTextColor(rgba(T.muted)) end
+    if row.notYet then r.icon:SetVertexColor(rgba(T.muted)) end
+    return
+  end
+  if row.kind == "learn" and not row.done and row.l.item and row.l.item ~= 0 and (row.l.how == "vendor" or row.l.how == "ah") and row.l.r then
+    -- the shopping list's pattern: the pattern itself, where the guide gets it
+    local l = row.l
+    local c = G.patternCost(l.r)
+    row.patC = c
+    local name, icon, q = ns.itemInfo(c.item)
+    r.icon:SetTexture(icon)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local label = ("|cff%s%s|r"):format(ns.qualityColor(q), name or c.name)
+    local price = c.owned and "" or c.pick == "ah" and c.ah and ns.money(c.ah.price) or c.vprice and ns.money(c.vprice) or ""
+    r.right:SetText(c.owned and (G.patternWhere(c) or "") or price)
+    if not c.owned and c.pick == "vendor" and c.vendor then G.setMap(r, { c.vendor }, "Buy", c.name) end
+    local what = c.owned and nil or c.pick == "ah" and "on the AH" or c.pick == "vendor" and ("from " .. (ns.sources.npcPlace(c.vendor) or "its vendor"))
+      or c.pick == "check" and "|cffffb040check the AH first|r" or "|cffe06060no source|r"
+    fitText(r.name, nameRoom(r), { what and (label .. "  |cff8d94a3" .. what .. "|r") or nil, label })
+    r.tick:SetShown(c.owned)
+    r.tick:SetVertexColor(rgba(T.ok))
+    return
+  end
   if row.kind == "learn" then
     local l = row.l
     UI.SetIcon(r.icon, "scroll")
@@ -2301,6 +2686,11 @@ function paintRow0(r, row, rt, skillNow)
   local tm = not row.done and rec and ("  \194\183  " .. ns.plans.timeText(left * ns.plans.castTime(rec.spell))) or ""
   r.right:SetText(row.done and "done" or made > 0 and ("made %d \194\183 ~%d left"):format(made, left) .. tm
     or (settings().buffer and left90 > left) and ("craft ~%dx, buy %d"):format(left, left90) .. tm or ("craft ~%dx"):format(left) .. tm)
+  -- the recipe's name never gets cut: the right side gets shorter first ("craft ~20x, buy 22 · ~15 min", then
+  -- "~20x · ~15 min", then "~20x")
+  local rights = not row.done and {
+    made > 0 and ("~%d left"):format(left) .. tm or ("~%dx"):format(left) .. tm,
+    made > 0 and ("~%d left"):format(left) or ("~%dx"):format(left) } or {}
   -- a recipe you don't know yet: where to learn it, with the Map button
   local learnAt, learnShort
   if not row.done and rec and not st.known and not ns.plans.knows(rt.skill, st.spell) then
@@ -2318,6 +2708,11 @@ function paintRow0(r, row, rt, skillNow)
   if row.part then
     head = head .. ("  |cff8d94a3part %d of %d|r"):format(row.part, row.parts)
     r.name:SetText(head)
+  end
+  for _, rtxt in ipairs(rights) do
+    local room = nameRoom(r)
+    if room <= 0 or textWidth(r.name) <= room then break end
+    r.right:SetText(rtxt)
   end
   -- a step of crafts the route makes anyway (bolts for later steps): says so while it fits
   if not row.done and (st.need or learnAt) then
@@ -2365,6 +2760,33 @@ local function makeFrame()
   f.sub:SetPoint("RIGHT", -PAD, 0)
   f.bar = ns.widgets.SkillBar(f, W - 2 * PAD - 4, T, 8)
   f.bar:SetPoint("TOPLEFT", PAD + 2, -52)
+
+  -- a pattern only a far vendor sells (binds on pickup): impossible to miss, above the step bar, with the Map to its
+  -- vendor and a route without it
+  f.banner = CreateFrame("Frame", nil, f)
+  f.banner:SetPoint("TOPLEFT", PAD, -70)
+  f.banner:SetPoint("RIGHT", -PAD, 0)
+  f.banner:SetHeight(60)
+  f.banner.eluiTheme = T
+  f.banner.fill, f.banner.edge = U.RoundBox(f.banner, 6, { 0.30, 0.17, 0.04, 0.92 }, { 1, 0.69, 0.25, 0.9 })
+  f.banner.text = UI.Text(f.banner, T.font, T.text)
+  f.banner.text:SetPoint("TOPLEFT", 10, -8)
+  f.banner.text:SetPoint("RIGHT", -10, 0)
+  f.banner.text:SetJustifyH("LEFT")
+  f.banner.text:SetWordWrap(true)
+  f.banner.why = UI.Text(f.banner, T.fontSmall + 1, T.muted)
+  f.banner.why:SetPoint("TOPLEFT", f.banner.text, "BOTTOMLEFT", 0, -4)
+  f.banner.why:SetPoint("RIGHT", -10, 0)
+  f.banner.why:SetJustifyH("LEFT")
+  f.banner.why:SetWordWrap(true)
+  f.banner.skip = smallButton(f.banner, "New route without it", function(self) if self.r then G.skipPattern(self.r) end end, 140)
+  f.banner.skip:SetPoint("BOTTOMRIGHT", -8, 8)
+  f.banner.map = smallButton(f.banner, "Map", function(self)
+    if self.c and self.c.vendor then ns.map.pin(self.c.vendor, { why = "Buy", what = self.c.name, source = (ns.profName(skillOf()) or "Crafting") .. " guide" }) end
+    G.render()
+  end, 44)
+  f.banner.map:SetPoint("RIGHT", f.banner.skip, "LEFT", -6, 0)
+  f.banner:Hide()
 
   -- the current step card
   f.card = CreateFrame("Frame", nil, f)
@@ -2431,6 +2853,17 @@ local function makeFrame()
   end, 90, "accent")
   f.card.go:SetHeight(22)
   UI.Tooltip(f.card.go, function() return G.goTip() end, function() return G.goBody() end)
+  -- "Learn it first" on a recipe from a pattern: the pattern's own tooltip (binds, where it is sold, the AH, the verdict)
+  local goEnter = f.card.go:GetScript("OnEnter")
+  f.card.go:SetScript("OnEnter", function(self)
+    local rec = stepRecipe()
+    local st = G.craftState
+    if G.curPacked ~= false and st and st.key == "unknown" and rec and rec.item and rec.item ~= 0 and not rec.trained then
+      G.patternTooltip(self, G.patternCost(rec))
+      return
+    end
+    if goEnter then goEnter(self) end
+  end)
   f.card.one = UI.Button(f.card, "Craft 1", function(self)
     if self.blocked then return end
     G.craft(1)
@@ -2610,6 +3043,39 @@ function G.select(st)
   return ok
 end
 
+-- The banner on top: the first pattern of the route that only a far vendor sells (binds on pickup), where and how far,
+-- why the route kept it, Map and New route without it. -> its height with the gap under it (0: none)
+function G.paintBanner(f, rt)
+  local b = f.banner
+  local c = G.farOnly and G.farOnly[1]
+  if not c then b:Hide() return 0 end
+  local who = ns.DATA.npcs[c.vendor] and ns.DATA.npcs[c.vendor][1] or "?"
+  local place = ns.sources.place(c.vendor) or "?"
+  local from = c.home and c.home.name or "your city"
+  b.text:SetText(("|cffffb040This route needs %s:|r binds on pickup, only sold by %s in %s (about %s from %s)."):format(
+    c.name, who, place, c.minutes and (c.minutes .. " min") or "a long way", from))
+  -- why it was kept
+  local st
+  for _, x in ipairs(rt.steps) do if x.spell == c.r.spell then st = x break end end
+  local span = st and ("%d-%d"):format(st.from, st.to) or ""
+  local why = not rt.patternCosts and "Kept: this route was planned before pattern costs and travel were counted."
+    or rt.avoidFar and ("Kept: no other recipe you can learn gives points at %s."):format(span)
+    or ("Kept: \"Avoid patterns that need a long trip\" was off; the trip counted as %s of your time."):format(ns.money(c.walkValue))
+  if (#G.farOnly > 1) then why = why .. (" And %d more like it (Prep)."):format(#G.farOnly - 1) end
+  b.why:SetText(why)
+  b.skip.r = c.r
+  b.map.c = c
+  local on = ns.map.pinnedAny and ns.map.pinnedAny({ c.vendor })
+  b.map:SetText(on and "Unpin" or "Map")
+  b:SetPoint("TOPLEFT", PAD, -70)
+  b:SetPoint("RIGHT", -PAD, 0)
+  local th = (b.text:GetStringHeight() or 14) + 4 + (b.why:GetStringHeight() or 12)
+  local h = math.floor(8 + th + 6 + 18 + 8 + 0.5)
+  b:SetHeight(h)
+  b:Show()
+  return h + 8
+end
+
 function G.render()
   local f = G.frame
   if not f or not f:IsShown() then return end
@@ -2623,6 +3089,7 @@ function G.render()
     f.queue:SetUsable(false)
     f.reset:Hide()
     f.plan:Show()
+    f.banner:Hide()
     f:SetHeight(134)
     return
   end
@@ -2644,6 +3111,8 @@ function G.render()
 
   G.curPacked = nil
   local rows = G.rows(rt, skillNow)
+  -- the banner: a pattern only a far vendor sells; everything under it moves down by its height
+  local bh = G.paintBanner(f, rt)
   -- the current step, or the one Back / Forward stepped to
   local card = f.card
   local vi = G.viewing(rt, ci)
@@ -2655,8 +3124,11 @@ function G.render()
     card:Hide()
   end
   f.steps:SetShown(vst ~= nil)
+  f.steps:ClearAllPoints()
+  f.steps:SetPoint("TOPLEFT", PAD, -78 - bh)
+  f.steps:SetPoint("RIGHT", -PAD, 0)
   card:ClearAllPoints()
-  card:SetPoint("TOPLEFT", PAD, vst and (-80 - STEPBAR - 6) or -80)
+  card:SetPoint("TOPLEFT", PAD, (vst and (-80 - STEPBAR - 6) or -80) - bh)
   card:SetPoint("RIGHT", -PAD, 0)
   card.replace:SetShown(G.confirmNew or false)
   card.keep:SetShown(G.confirmNew or false)
@@ -2759,7 +3231,7 @@ function G.render()
   local maxOff = #rows - max
   if maxOff > 0 then maxOff = maxOff + 1 end
   G.offset = math.max(0, math.min(G.offset, maxOff))
-  local top = card:IsShown() and -(182 + (vst and STEPBAR + 6 or 0) + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80
+  local top = (card:IsShown() and -(182 + (vst and STEPBAR + 6 or 0) + math.floor((card:GetHeight() or 92) - 92 + 0.5)) or -80) - bh
   f.list:ClearAllPoints()
   f.list:SetPoint("TOPLEFT", PAD, top)
   f.list:SetPoint("RIGHT", -PAD, 0)

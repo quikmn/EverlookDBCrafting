@@ -2,7 +2,7 @@
 ## Title: EverlookDB Crafting
 ## Notes: Skill-up routes at today's prices, a live guide, a crafting list and your materials on every character. /ecraft
 ## Author: quikmn
-## Version: v0.28.0
+## Version: v0.28.1
 ## License: GPL-3.0-or-later
 ## SavedVariables: EverlookCraftDB
 ## SavedVariablesPerCharacter: EverlookCraftChar
@@ -16,6 +16,7 @@ Libs\EverlookUI\EverlookTooltip.lua
 Realm.lua
 Core.lua
 Data.lua
+Binds.lua
 CastTimes.lua
 Planner.lua
 Scan.lua

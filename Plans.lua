@@ -208,20 +208,18 @@ local function compute(skill, to, from, opts)
     if (later[r.creates] or 0) > r.yellow then v = math.max(v, (ns.prices.unit(r.creates)) or 0) end
     return math.max(0, v * r.yield - back(r))
   end
-  -- the way to a pattern's vendor from the trainer you'd go to (the nearest of this profession's for your side): a far
-  -- stop (another continent, a long flight) costs your time, so a trainer recipe of about the same cost wins
-  local home
-  do
-    local ids, seen = {}, {}
-    for _, rk in pairs(ranks or {}) do
-      for _, id in ipairs(rk[5] or {}) do if not seen[id] then seen[id] = true; ids[#ids + 1] = id end end
-    end
-    home = #ids > 0 and ns.map.nearest(ids) or nil
-  end
+  -- a pattern costs the cheapest of the auction house, its vendor with the trip there from your city (valued like your
+  -- time) and its vendor with a warlock summon; "Avoid patterns that need a long trip" puts one only a far vendor has
+  -- last (Sources.lua). Never in a total
+  local homeCity = ns.sources.home(ns.side())
+  local avoidFar = s.avoidFarPatterns ~= false
   local travelMemo = {}
   local function travel(r)
     local v = travelMemo[r]
-    if v == nil then v = ns.sources.travelCost(r, home, ns.side(), tonumber(s.timeGold)) or 0; travelMemo[r] = v end
+    if v == nil then
+      v = ns.sources.planExtra(r, { side = ns.side(), home = homeCity, goldPer10 = tonumber(s.timeGold), summon = ns.sources.summonCost(), avoid = avoidFar }) or 0
+      travelMemo[r] = v
+    end
     return v
   end
   local res = P.plan(recipes, {
@@ -242,6 +240,8 @@ local function compute(skill, to, from, opts)
     skill = skill, from = from, to = to, key = keyOf(s), at = time(), side = ns.side(), stall = res.stall,
     estimated = res.estimated, totals = res.totals, steps = {}, trainings = res.trainings, raw = {}, crafted = {},
     startSkill = from ~= rank and from or nil,
+    -- patterns were costed with the AH, the trip from homeCity and a summon (v0.28.1); avoidFar: that setting then
+    patternCosts = 1, home = homeCity.name, avoidFar = avoidFar,
   }
   local resale, resaleAny, backSum = 0, false, 0
   for _, st in ipairs(res.steps) do
