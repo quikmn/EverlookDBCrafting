@@ -330,7 +330,8 @@ function T.prep(trips, skillNow, how)
   for _, t in ipairs(trips) do
     for _, b in ipairs(t.bring or {}) do
       for _, a in ipairs(b.alts or {}) do
-        local key = a.c
+        -- one entry per character: St.have hands out a new table per item, so by name (and account), not by table
+        local key = tostring(a.c.name) .. "\1" .. tostring(a.c.account or "") .. (a.c.other and "\1o" or "")
         if not byAlt[key] then byAlt[key] = { c = a.c, items = {}, n = 0, by = {} }; alts[#alts + 1] = byAlt[key] end
         local x = byAlt[key]
         if x.by[b.id] then x.by[b.id].n = x.by[b.id].n + a.n

@@ -17,7 +17,8 @@ local try, plain = ns.try, ns.plain
 local G = { offset = 0, renders = 0 }
 ns.guide = G
 
-local W, ROW, PAD = 380, 22, 14
+-- 440 wide: the bottom bar's three buttons side by side with room, and the rows' long lines at the family's body size
+local W, ROW, PAD = 440, 22, 14
 local T
 
 local function settings() return ns.settings() end
@@ -92,13 +93,14 @@ end
 local function rankName(tr) return ns.DATA.rankNames and ns.DATA.rankNames[tr.step] or ("rank " .. tr.step) end
 
 -- the rows of the checklist: { kind = "head" | "item" | "learn" | "step" | "train" | "tool" | "note", ... }
--- The route as trips (Trips.lua), the one you are on in full:
---   Bring: what its crafts need, have in bags / need, where the rest is (bank, mail, alts) and what to buy (Buy at an
---     open merchant), with the errands first and what to make before you go;
+-- Prep first (mail from your alts, one heading per character and a row per item; the AH list; gray bolts to make),
+-- then every trip written out, the current one first (a click on its heading folds it):
+--   Bring: "2 x Bolt of Mageweave", ticked when that many are in your bags (else "1 / 2"), where the rest is (bank,
+--     mail, alts) and what to buy (Buy at an open merchant); the heading says "Ready to go" when it is all in the bags;
 --   Train: every recipe and rank of the trip in one visit, at the trainer who teaches them all;
 --   Craft: its steps and the tools they need;
 --   Then: what to sell after a step, what to bank for later.
--- Then one line per later trip, and the shopping list of the whole route (folded; click its heading).
+-- Then the shopping list of the whole route (folded; click its heading).
 function G.rows(rt, skillNow)
   local rows = {}
   if not rt then return rows end
@@ -111,7 +113,6 @@ function G.rows(rt, skillNow)
   local trip = trips[1]
   local done = EverlookCraftChar.done[rt.skill] or {}
   local cur = ns.plans.currentStep(rt, skillNow)
-  local allDone = true
   -- Prep, for the whole route: mail it over from your alts, buy the auction house part, make the intermediates with no
   -- skill-ups left. It all waits in your mailbox and bank (the bags can't hold it); each trip loads its part
   local prep = ns.trips.prep(trips, skillNow, function(id) local _, how = ns.prices.unit(id) return how end)
@@ -126,16 +127,26 @@ function G.rows(rt, skillNow)
     else
       rows[#rows + 1] = { kind = "note", text = "Into your mailbox and bank, not your bags: each trip loads its part.",
         texts = { "Into your mailbox and bank: each trip loads its part.", "Into your mailbox and bank." } }
-      for _, a in ipairs(prep.mail) do
-        local who = ns.stock.who(a.c)
-        local label = ("Mail from %s:"):format(who)
-        local parts = {}
-        for k, x in ipairs(a.items) do
-          if k > 2 then parts[#parts + 1] = "+" .. (#a.items - 2) .. " more"; break end
-          parts[#parts + 1] = ("%s %d"):format((ns.itemInfo(x.id)), x.n)
+      -- what the trips bring in all, for the mail rows' tick (here on this character: bags, bank, mailbox)
+      local routeNeed = {}
+      for _, t in ipairs(trips) do for _, b in ipairs(t.bring) do routeNeed[b.id] = (routeNeed[b.id] or 0) + b.n end end
+      -- one heading per character, then a row per item: ticked once it is here
+      -- said as what you do: log on to that character and send it (not "mail from", which reads as a pick-up here)
+      local meName = tostring(me and me.name or "this character")
+      for _, g in ipairs(G.mailGroups(rt, prep, routeNeed)) do
+        local who = tostring(g.name)
+        local label = ("Log on to %s and mail these to %s"):format(who, meName)
+        local acct = g.other and "  |cff8d94a3(other account, mail takes 1 hour)|r" or ""
+        rows[#rows + 1] = { kind = "note", errand = true, mailHead = true, label = label .. (g.other and " (other account, mail takes 1 hour)" or ""), items = g.items,
+          done = g.left == 0, right = g.left == 0 and "|cff62cf88here|r" or ("%d to mail"):format(g.left),
+          text = "|cffe8eaef" .. label .. "|r" .. acct,
+          texts = { g.other and ("|cffe8eaef%s|r  |cff8d94a3(other account, 1 hour)|r"):format(label) or nil,
+            g.other and ("|cffe8eaefLog on to %s and mail to %s|r  |cff8d94a3(other account, 1 hour)|r"):format(who, meName) or nil,
+            ("|cffe8eaefLog on to %s and mail to %s|r"):format(who, meName), ("|cffe8eaefLog on to %s, mail to %s|r"):format(who, meName) } }
+        for _, x in ipairs(g.items) do
+          rows[#rows + 1] = { kind = "item", mode = "mail", id = x.id, need = x.n, have = x.arrived and x.n or 0,
+            short = x.arrived and 0 or x.n, arrived = x.arrived, e = byId[x.id] or { id = x.id } }
         end
-        rows[#rows + 1] = { kind = "note", errand = true, label = label, items = a.items,
-          text = ("|cffe8eaef%s|r %s"):format(label, table.concat(parts, ", ")) }
       end
       for _, x in ipairs(prep.buy) do
         local price, how = ns.prices.unit(x.id)
@@ -151,136 +162,188 @@ function G.rows(rt, skillNow)
       end
     end
   end
-  if trip and not prepDone and not G.tripsOpen then
-    -- the trips wait for the prep: one line each (click the heading to see the first one anyway)
-    rows[#rows + 1] = { kind = "head", text = "+ Trips, after the prep", done = false, right = tostring(#trips), toggle = "trips" }
-    for k = 1, #trips do
-      local t = trips[k]
-      local nameOf = function(id) return (ns.itemInfo(id)) end
-      rows[#rows + 1] = { kind = "note", trip = t, text = ns.trips.summary(t, nameOf, G.npcName, rankName),
-        texts = { ns.trips.summary(t, nameOf, nil, rankName), ns.trips.summary(t, nameOf, nil, rankName, 1), ns.trips.summary(t, nameOf, nil, rankName, 0) } }
-    end
-  elseif trip then
-    local range = ("%d-%d"):format(trip.from, trip.to) -- headings are upper-cased: no en dash
-    -- Load: from your bank and mailbox (the prep put it there), the vendor part bought here
-    local bring, allHave = {}, true
-    for _, b in ipairs(trip.bring) do
-      local h = ns.stock.have(b.id)
-      local fetch = {}
-      if b.bank > 0 then fetch[#fetch + 1] = { where = "bank", n = b.bank } end
-      if b.mail > 0 then fetch[#fetch + 1] = { where = "mail", n = b.mail } end
-      local have = math.min(h.bags, b.n)
-      if have < b.n then allHave = false end
-      local price, how = ns.prices.unit(b.id)
-      bring[#bring + 1] = { kind = "item", mode = "bring", id = b.id, need = b.n, have = have, short = b.n - have,
-        b = b, e = byId[b.id] or { id = b.id, price = price, how = how }, fetch = fetch, where = G.whereText(fetch),
-        buyN = how == "vendor" and b.buy or 0, how = how, price = price } -- the auction house part is the prep's
-    end
-    table.sort(bring, function(x, y) return (ns.itemInfo(x.id)) < (ns.itemInfo(y.id)) end)
-    rows[#rows + 1] = { kind = "head", text = ("Trip 1 of %d, %s: load"):format(#trips, range), done = allHave,
-      right = trips.assumed and "64 slots?" or (trips.free - ns.trips.SPARE < ns.trips.MIN_ROOM and ("|cffe06060%d free: make room|r"):format(trips.free))
-        or (trip.slots .. " / " .. trips.free .. " slots"), trip = trip }
-    for _, r in ipairs(G.errands(bring)) do rows[#rows + 1] = r end
-    local toBuy = {}
-    for _, r in ipairs(bring) do
-      if r.buyN > 0 and r.how == "vendor" then toBuy[#toBuy + 1] = { id = r.id, n = r.buyN } end
-    end
-    if #toBuy > 0 then rows[#rows + 1] = { kind = "note", buyAll = toBuy, text = ("|cffe8eaefAt the vendor:|r buy what this trip needs (%d item%s)"):format(#toBuy, #toBuy == 1 and "" or "s") } end
-    for _, m in ipairs(trip.make) do
-      -- the ones still giving points (the first crafts are skill-ups); the rest were the prep's
-      if not (skillNow and m.r.gray and skillNow >= m.r.gray) then
-        rows[#rows + 1] = { kind = "item", mode = "make", id = m.id, need = m.n, have = 0, short = m.n, e = byId[m.id] or { id = m.id, make = m.r },
-          first = true }
-      end
-    end
-    for _, r in ipairs(bring) do rows[#rows + 1] = r end
-    if #bring == 0 then rows[#rows + 1] = { kind = "note", text = "Nothing: you have it all in your bags." } end
-    -- Train: all from one trainer; what can be learned now at once, the rest when the skill gets there
-    local train, trained = {}, true
-    local function when(at) return at <= trip.from and "now" or ("at " .. at) end
-    for _, x in ipairs(trip.ranks) do
-      local _, max = ns.plans.skillNow(rt.skill)
-      local passed = max and max >= x.tr.newCap or false
-      if not passed then trained = false end
-      train[#train + 1] = { kind = "train", tr = x.tr, passed = passed, npcs = trip.trainer and { trip.trainer } or nil, when = when(x.at), at = x.at }
-    end
-    for _, x in ipairs(trip.learn) do
-      local known = ns.plans.knows(rt.skill, x.r.spell)
-      if not known then trained = false end
-      train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, how = "trainer", price = x.r.fee, at = x.r.learn,
-        npcs = trip.trainer and { trip.trainer } or nil }, done = known, when = when(x.at), at = x.at }
-    end
-    for _, x in ipairs(trip.patterns) do
-      local known = ns.plans.knows(rt.skill, x.r.spell)
-      if not known then trained = false end
-      train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, item = x.r.item, how = "vendor",
-        price = ns.prices.pattern and ns.prices.pattern(x.r), at = x.r.learn }, done = known, when = x.at <= trip.from and "buy now" or ("buy now, read at " .. x.at), at = x.at }
-    end
-    table.sort(train, function(x, y) return x.at < y.at end)
-    if #train > 0 then
-      rows[#rows + 1] = { kind = "head", text = "Train", done = trained, right = trip.trainer and G.npcName(trip.trainer) or nil }
-      for _, r in ipairs(train) do rows[#rows + 1] = r end
-    end
-    -- Craft: the trip's steps, with the tools they need
-    rows[#rows + 1] = { kind = "head", text = "Craft", done = false }
-    local craftAt = #rows
-    local tls, ki = rt.tools or {}, 1
-    local campSeen = {}
-    for _, tl in ipairs(tls) do if tl.at < trip.from then ki = ki + 1; if tl.camp then campSeen[tl.key] = true end end end
-    for _, c in ipairs(trip.steps) do
-      local st = c.st
-      while tls[ki] and tls[ki].at <= c.from do
-        if tls[ki].camp then campSeen[tls[ki].key] = true end
-        rows[#rows + 1] = { kind = "tool", tl = tls[ki], have = not ns.plans.toolMissing(tls[ki]) }
-        ki = ki + 1
-      end
-      -- a camp feature the step is crafted next to (a Fermenter): once, before the first step that needs it, also
-      -- on a route planned before the data had them
-      local rec = ns.plans.recipe(rt.skill, st.spell)
-      for _, key in ipairs(rec and rec.tools or {}) do
-        local tool = ns.DATA.tools and ns.DATA.tools[key]
-        if tool and tool[3] == 1 and not campSeen[key] then
-          campSeen[key] = true
-          local item = tool[2][1]
-          local price = item and ns.prices.unit(item)
-          local tl = { key = key, name = tool[1], at = st.from, item = item, price = price, kind = price and "buy" or "get", camp = true }
-          rows[#rows + 1] = { kind = "tool", tl = tl, have = not ns.plans.toolMissing(tl) }
+  if trip then
+    -- every trip written out, the current one first: what to bring (ticked when it is in your bags: that's what you
+    -- carry), what to learn, what to craft, what after. A click on a trip's heading folds it
+    G.collapsed = G.collapsed or {}
+    -- the bags, handed out trip by trip: what the first trip carries isn't there for the next
+    local bagsUsed, madeFromOf = {}, {}
+    local function bagsLeft(id) return math.max(0, ns.stock.have(id).bags - (bagsUsed[id] or 0)) end
+    for k, t in ipairs(trips) do
+      local key = ("%d-%d"):format(t.from, t.to)
+      local open = not G.collapsed[key]
+      -- What the trip carries: what is made before you go (bolts, at the bank) goes as the product, not its raw
+      -- material (the slot count already assumes that). Its material is the prep's and the Make row's; an
+      -- intermediate made for points during the trip is a step, and its material stays here.
+      local use, madeFrom = {}, {}
+      for _, m in ipairs(t.make) do
+        for _, mm in ipairs(ns.matsOf(m.r)) do
+          use[mm[1]] = (use[mm[1]] or 0) + m.crafts * mm[2]
+          madeFrom[m.id] = madeFrom[m.id] or {}
+          madeFrom[m.id][#madeFrom[m.id] + 1] = { id = mm[1], n = m.crafts * mm[2] }
         end
       end
-      local isDone = done[c.i] or (skillNow and skillNow >= st.to) or false
-      if not isDone then allDone = false end
-      rows[#rows + 1] = { kind = "step", i = c.i, st = st, done = isDone, current = c.i == cur, part = c.part, parts = c.parts,
-        chunkTo = c.part and c.to or nil, trainer = trip.trainer }
-    end
-    rows[craftAt].done = allDone
-    -- Then
-    rows[#rows + 1] = { kind = "head", text = "Then", done = false }
-    local any = false
-    for _, x in ipairs(trip.sell) do
-      any = true
-      local name = ns.itemInfo(x.id)
-      rows[#rows + 1] = { kind = "note", text = ("Sell %d %s after its step (vendor or auction house)"):format(x.n, name),
-        texts = { ("Sell %d %s after its step (vendor or AH)"):format(x.n, name), ("Sell %d %s after its step"):format(x.n, name), ("Sell %d %s"):format(x.n, name) } }
-    end
-    for _, x in ipairs(trip.keep) do
-      any = true
-      rows[#rows + 1] = { kind = "note", text = ("Bank %d %s: a later trip needs them"):format(x.n, (ns.itemInfo(x.id))) }
-    end
-    if trips[2] then
-      local nextAt = trips[2].trainer and G.npcName(trips[2].trainer)
-      rows[#rows + 1] = { kind = "note", text = trip.why == "trainer" and ("Next: another trainer at %d%s"):format(trip.to, nextAt and (", " .. nextAt) or "")
-        or trip.why == "bags" and "Next: your bags are full, back for the next load" or "Next: the next trip" }
-      any = true
-    end
-    if not any then rows[#rows + 1] = { kind = "note", text = "Nothing: the route is done after this." } end
-    -- the later trips, one line each
-    if #trips > 1 then
-      rows[#rows + 1] = { kind = "head", text = "Later trips", done = false, right = tostring(#trips - 1) }
-      for k = 2, #trips do
-        local t = trips[k]
-        local nameOf = function(id) return (ns.itemInfo(id)) end
-        rows[#rows + 1] = { kind = "note", trip = t, text = ns.trips.summary(t, nameOf, G.npcName, rankName),
-          texts = { ns.trips.summary(t, nameOf, nil, rankName), ns.trips.summary(t, nameOf, nil, rankName, 1), ns.trips.summary(t, nameOf, nil, rankName, 0) } }
+      local list, byBring = {}, {}
+      for _, b in ipairs(t.bring) do
+        local n = b.n - (use[b.id] or 0)
+        byBring[b.id] = b
+        if n > 0 then list[#list + 1] = { id = b.id, n = n, b = b } end
+      end
+      for _, m in ipairs(t.make) do
+        local x
+        for _, y in ipairs(list) do if y.id == m.id then x = y end end
+        if x then x.n = x.n + m.n else list[#list + 1] = { id = m.id, n = m.n, made = true } end
+      end
+      local bring, toBring = {}, 0
+      for _, x in ipairs(list) do
+        -- bags only count as brought, first come first served over the trips; where the rest is: this character's
+        -- bank and mailbox, then your alts (the prep's), no more than the row needs
+        local b, fetch, left = x.b, {}, x.n
+        local function add(where, n, c)
+          n = math.min(n or 0, left)
+          if n > 0 then fetch[#fetch + 1] = { where = where, n = n, c = c }; left = left - n end
+        end
+        local have = math.min(bagsLeft(x.id), x.n)
+        bagsUsed[x.id] = (bagsUsed[x.id] or 0) + have
+        left = x.n - have
+        if b and not x.made then
+          add("bank", b.bank); add("mail", b.mail)
+          for _, a in ipairs(b.alts or {}) do add("alt", a.n, a.c) end
+        end
+        if have < x.n then toBring = toBring + 1 end
+        local price, how = ns.prices.unit(x.id)
+        local buy = (b and not x.made and how == "vendor") and math.min(b.buy, x.n) or 0
+        bring[#bring + 1] = { kind = "item", mode = "bring", id = x.id, need = x.n, have = have, short = x.n - have,
+          b = b, e = byId[x.id] or { id = x.id, price = price, how = how }, fetch = fetch, where = G.whereText(fetch),
+          buyN = buy, how = how, price = price, made = x.made } -- the auction house part is the prep's
+      end
+      for id, from in pairs(madeFrom) do
+        -- the Make row says from what and where: "from 800 Silk Cloth in your bank"
+        for _, f in ipairs(from) do
+          local bb = byBring[f.id]
+          local at = {}
+          if bb and bb.bank > 0 then at[#at + 1] = "bank" end
+          if bb and bb.mail > 0 then at[#at + 1] = "mailbox" end
+          f.at = #at > 0 and table.concat(at, " and ") or nil
+        end
+        madeFromOf[k .. ":" .. id] = from
+      end
+      table.sort(bring, function(x, y) return (ns.itemInfo(x.id)) < (ns.itemInfo(y.id)) end)
+      local ready = toBring == 0
+      rows[#rows + 1] = { kind = "head", tripHead = true, text = ("%sTrip %d of %d, %d-%d"):format(open and "" or "+ ", k, #trips, t.from, t.to), -- upper-cased: no en dash
+        done = ready, right = ready and "|cff62cf88Ready to go|r" or ("%d to bring"):format(toBring), toggle = "trip", key = key, trip = t,
+        current = k == 1 }
+      if open then
+        local slotsText = t.slots .. " slots"
+        if k == 1 then
+          slotsText = trips.assumed and "64 slots?" or (trips.free - ns.trips.SPARE < ns.trips.MIN_ROOM and ("|cffe06060%d free: make room|r"):format(trips.free))
+            or (t.slots .. " / " .. trips.free .. " slots")
+        end
+        rows[#rows + 1] = { kind = "head", sub = true, text = "Bring", done = ready, right = slotsText }
+        if k == 1 then
+          for _, r in ipairs(G.errands(bring, true)) do rows[#rows + 1] = r end
+          local toBuy = {}
+          for _, r in ipairs(bring) do
+            if r.buyN > 0 and r.how == "vendor" then toBuy[#toBuy + 1] = { id = r.id, n = r.buyN } end
+          end
+          if #toBuy > 0 then rows[#rows + 1] = { kind = "note", buyAll = toBuy, text = ("|cffe8eaefAt the vendor:|r buy what this trip needs (%d item%s)"):format(#toBuy, #toBuy == 1 and "" or "s"),
+            texts = { ("|cffe8eaefAt the vendor:|r buy this trip's %d item%s"):format(#toBuy, #toBuy == 1 and "" or "s") } } end
+        end
+        for _, m in ipairs(t.make) do
+          -- the ones still giving points (the first crafts are skill-ups); the rest were the prep's
+          if not (skillNow and m.r.gray and skillNow >= m.r.gray) then
+            rows[#rows + 1] = { kind = "item", mode = "make", id = m.id, need = m.n, have = 0, short = m.n, e = byId[m.id] or { id = m.id, make = m.r },
+              first = true, from = madeFromOf[k .. ":" .. m.id] }
+          end
+        end
+        for _, r in ipairs(bring) do rows[#rows + 1] = r end
+        if #bring == 0 then rows[#rows + 1] = { kind = "note", text = "Nothing: you have it all in your bags." } end
+        -- Train: all from one trainer; what can be learned now at once, the rest when the skill gets there
+        local train, trained = {}, true
+        local function when(at) return at <= t.from and "now" or ("at " .. at) end
+        for _, x in ipairs(t.ranks) do
+          local _, max = ns.plans.skillNow(rt.skill)
+          local passed = max and max >= x.tr.newCap or false
+          if not passed then trained = false end
+          train[#train + 1] = { kind = "train", tr = x.tr, passed = passed, npcs = t.trainer and { t.trainer } or nil, when = when(x.at), at = x.at }
+        end
+        for _, x in ipairs(t.learn) do
+          local known = ns.plans.knows(rt.skill, x.r.spell)
+          if not known then trained = false end
+          train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, how = "trainer", price = x.r.fee, at = x.r.learn,
+            npcs = t.trainer and { t.trainer } or nil }, done = known, when = when(x.at), at = x.at }
+        end
+        for _, x in ipairs(t.patterns) do
+          local known = ns.plans.knows(rt.skill, x.r.spell)
+          if not known then trained = false end
+          train[#train + 1] = { kind = "learn", l = { spell = x.r.spell, r = x.r, item = x.r.item, how = "vendor",
+            price = ns.prices.pattern and ns.prices.pattern(x.r), at = x.r.learn }, done = known, when = x.at <= t.from and "buy now" or ("buy now, read at " .. x.at), at = x.at }
+        end
+        table.sort(train, function(x, y) return x.at < y.at end)
+        if #train > 0 then
+          rows[#rows + 1] = { kind = "head", sub = true, text = "Train", done = trained, right = t.trainer and G.npcName(t.trainer) or nil,
+            rights = { t.trainer and ns.DATA.npcs[t.trainer] and ns.DATA.npcs[t.trainer][1] or nil } }
+          for _, r in ipairs(train) do rows[#rows + 1] = r end
+        end
+        -- Craft: the trip's steps, with the tools they need
+        rows[#rows + 1] = { kind = "head", sub = true, text = "Craft", done = false }
+        local craftAt = #rows
+        local allDone = true
+        local tls, ki = rt.tools or {}, 1
+        local campSeen = {}
+        for _, tl in ipairs(tls) do if tl.at < t.from then ki = ki + 1; if tl.camp then campSeen[tl.key] = true end end end
+        for _, c in ipairs(t.steps) do
+          local st = c.st
+          while tls[ki] and tls[ki].at <= c.from do
+            if tls[ki].camp then campSeen[tls[ki].key] = true end
+            rows[#rows + 1] = { kind = "tool", tl = tls[ki], have = not ns.plans.toolMissing(tls[ki]) }
+            ki = ki + 1
+          end
+          -- a camp feature the step is crafted next to (a Fermenter): once, before the first step that needs it, also
+          -- on a route planned before the data had them
+          local rec = ns.plans.recipe(rt.skill, st.spell)
+          for _, tkey in ipairs(rec and rec.tools or {}) do
+            local tool = ns.DATA.tools and ns.DATA.tools[tkey]
+            if tool and tool[3] == 1 and not campSeen[tkey] then
+              campSeen[tkey] = true
+              local item = tool[2][1]
+              local price = item and ns.prices.unit(item)
+              local tl = { key = tkey, name = tool[1], at = st.from, item = item, price = price, kind = price and "buy" or "get", camp = true }
+              rows[#rows + 1] = { kind = "tool", tl = tl, have = not ns.plans.toolMissing(tl) }
+            end
+          end
+          local isDone = done[c.i] or (skillNow and skillNow >= st.to) or false
+          if not isDone then allDone = false end
+          rows[#rows + 1] = { kind = "step", i = c.i, st = st, done = isDone, current = c.i == cur and k == 1, part = c.part, parts = c.parts,
+            chunkTo = c.part and c.to or nil, trainer = t.trainer }
+        end
+        rows[craftAt].done = allDone
+        -- Then
+        rows[#rows + 1] = { kind = "head", sub = true, text = "Then", done = false }
+        local any = false
+        for _, x in ipairs(t.sell) do
+          any = true
+          local name = ns.itemInfo(x.id)
+          rows[#rows + 1] = { kind = "note", text = ("Sell %d %s after its step (vendor or auction house)"):format(x.n, name),
+            texts = { ("Sell %d %s after its step (vendor or AH)"):format(x.n, name), ("Sell %d %s after its step"):format(x.n, name), ("Sell %d %s"):format(x.n, name) } }
+        end
+        for _, x in ipairs(t.keep) do
+          any = true
+          local name = ns.itemInfo(x.id)
+          rows[#rows + 1] = { kind = "note", text = ("Bank %d %s: a later trip needs them"):format(x.n, name),
+            texts = { ("Bank %d %s for later"):format(x.n, name), ("Bank %d %s"):format(x.n, name) } }
+        end
+        local nx = trips[k + 1]
+        if nx then
+          local nextAt = nx.trainer and G.npcName(nx.trainer)
+          local nextShort = nx.trainer and ns.DATA.npcs[nx.trainer] and ns.DATA.npcs[nx.trainer][1]
+          rows[#rows + 1] = t.why == "trainer" and { kind = "note", text = ("Next: another trainer at %d%s"):format(t.to, nextAt and (", " .. nextAt) or ""),
+              texts = { nextShort and ("Next: another trainer at %d, %s"):format(t.to, nextShort) or nil, ("Next: another trainer at %d"):format(t.to) } }
+            or t.why == "bags" and { kind = "note", text = "Next: your bags are full, back for the next load", texts = { "Next: bags full, back for the next load" } }
+            or { kind = "note", text = "Next: the next trip" }
+          any = true
+        end
+        if not any then rows[#rows + 1] = { kind = "note", text = "Nothing: the route is done after this." } end
       end
     end
   else
@@ -317,6 +380,53 @@ function G.rows(rt, skillNow)
     end
   end
   return rows
+end
+
+-- The prep's mail, one group per character: { { name, other, left, items = { { id, n, arrived } } } }. What was to be
+-- mailed and is on this character now (bags, bank, mailbox: as much as the trips bring in all) stays in the list,
+-- ticked: the route remembers what it asked for (EverlookCraftChar.prepMail, per route), as you log over to the alt
+-- to send it and back. need: id -> what the trips bring in all.
+local function charKey(c) return tostring(c.name) .. "\1" .. tostring(c.account or "") .. (c.other and "\1o" or "") end
+function G.mailGroups(rt, prep, need)
+  local store = EverlookCraftChar.prepMail or {}
+  EverlookCraftChar.prepMail = store
+  local mem = store[rt.skill]
+  if not mem or mem.at ~= rt.at then mem = { at = rt.at, chars = {} }; store[rt.skill] = mem end
+  local groups, byKey, pending = {}, {}, {}
+  for _, a in ipairs(prep.mail) do
+    local k = charKey(a.c)
+    local g = { name = a.c.name, other = a.c.other and true or nil, items = {}, left = 0 }
+    byKey[k], groups[#groups + 1], pending[k] = g, g, {}
+    local m = mem.chars[k] or { name = a.c.name, other = a.c.other and true or nil, items = {} }
+    mem.chars[k] = m
+    for _, x in ipairs(a.items) do
+      g.items[#g.items + 1] = { id = x.id, n = x.n }
+      g.left = g.left + 1
+      pending[k][x.id] = true
+      m.items[x.id] = math.max(m.items[x.id] or 0, x.n)
+    end
+  end
+  local keys = {}
+  for k in pairs(mem.chars) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local m = mem.chars[k]
+    local ids = {}
+    for id in pairs(m.items) do if not (pending[k] and pending[k][id]) then ids[#ids + 1] = id end end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      local h = ns.stock.have(id)
+      if need[id] and h.bags + h.bank + (h.mail or 0) >= need[id] then
+        local g = byKey[k]
+        if not g then g = { name = m.name, other = m.other, items = {}, left = 0 }; byKey[k] = g; groups[#groups + 1] = g end
+        g.items[#g.items + 1] = { id = id, n = m.items[id], arrived = true }
+      else
+        m.items[id] = nil -- the plan changed: not asked for any more
+      end
+    end
+    if not next(m.items) then mem.chars[k] = nil end
+  end
+  return groups
 end
 
 -- Where to fetch what your bags lack (short) from what you own (h: St.have), in the order to fetch it: this
@@ -367,15 +477,16 @@ local function itemList(list)
 end
 
 -- The errands before you craft, from the bags rows' fetch lists: one note row each for the bank, the mailbox and
--- the two characters with the most to mail you (then one for the rest). Nothing when your bags cover it all.
-function G.errands(bags)
+-- the two characters with the most to mail you (then one for the rest; none with noAlts: the prep has them).
+-- Nothing when your bags cover it all.
+function G.errands(bags, noAlts)
   local bank, mail, byAlt, alts = {}, {}, {}, {}
   for _, r in ipairs(bags) do
     for _, f in ipairs(r.fetch or {}) do
       local x = { id = r.id, n = f.n }
       if f.where == "bank" then bank[#bank + 1] = x
       elseif f.where == "mail" then mail[#mail + 1] = x
-      else
+      elseif not noAlts then
         local who = ns.stock.who(f.c)
         if not byAlt[who] then byAlt[who] = { who = who, n = 0, items = {} }; alts[#alts + 1] = byAlt[who] end
         byAlt[who].n = byAlt[who].n + f.n
@@ -389,18 +500,18 @@ function G.errands(bags)
     local what = #list > 2 and (#list .. " items") or itemList(list)
     rows[#rows + 1] = { kind = "note", errand = true, text = ("|cffe8eaef%s|r %s"):format(label, what), label = label, items = list }
   end
-  if #bank > 0 then add("Get from your bank:", bank) end
+  if #bank > 0 then add("Take from your bank:", bank) end
   if #mail > 0 then add("Take from your mailbox:", mail) end
   table.sort(alts, function(x, y) return x.n > y.n end)
   for k, a in ipairs(alts) do
     if k > 2 then
       local names = {}
       for j = 3, #alts do names[#names + 1] = alts[j].who end
-      rows[#rows + 1] = { kind = "note", errand = true, label = "Also mail from:",
-        text = ("|cffe8eaefAlso mail from:|r %s"):format(table.concat(names, ", ")), alts = { unpack(alts, 3) } }
+      rows[#rows + 1] = { kind = "note", errand = true, label = "Also log on to and mail over:",
+        text = ("|cffe8eaefAlso log on to and mail over:|r %s"):format(table.concat(names, ", ")), alts = { unpack(alts, 3) } }
       break
     end
-    add(("Mail from %s:"):format(a.who), a.items)
+    add(("Log on to %s and mail to %s:"):format(a.who, tostring(ns.me and ns.me() and ns.me().name or "this character")), a.items)
   end
   return rows
 end
@@ -527,7 +638,7 @@ G.fitText = fitText
 local function smallButton(parent, label, onClick, width)
   local b = UI.Button(parent, label, onClick, width or 44)
   b:SetHeight(18)
-  U.SetFont(b.label, T.fontSmall)
+  U.SetFont(b.label, T.fontSmall + 1)
   return b
 end
 
@@ -543,7 +654,7 @@ local function itemTooltip(self, row)
     GameTooltip:AddLine("Bank as of your last visit there; other characters as of their last login.", 0.55, 0.58, 0.64, true)
   end
   -- a shopping row: what you own is never bought, only the part still short
-  if row.mode ~= "bags" and not settings().noOwn and row.have > 0 then
+  if row.mode ~= "bags" and row.mode ~= "bring" and row.mode ~= "mail" and not settings().noOwn and row.have > 0 then
     local e = row.e or {}
     GameTooltip:AddLine(row.short > 0 and ("You have %d: only the %d short %s."):format(row.have, row.short,
       e.make and "are made" or "are priced") or "You have them all: nothing to buy.", 0.4, 0.81, 0.53, true)
@@ -595,7 +706,7 @@ local function makeRow(f, i)
   r.icon = r:CreateTexture(nil, "ARTWORK")
   r.icon:SetSize(16, 16)
   r.icon:SetPoint("LEFT", 18, 0)
-  r.right = text(r, T.fontSmall + 1, T.text, "RIGHT")
+  r.right = text(r, T.font, T.text, "RIGHT")
   r.right:SetPoint("RIGHT", -4, 0)
   r.map = smallButton(r, "Map", function(self) if self.npcs then local id = ns.map.nearest(self.npcs); if id then ns.map.pin(id) else ns.print("no one for your side in the data.") end end end)
   r.map:SetPoint("RIGHT", -2, 0)
@@ -615,10 +726,11 @@ local function makeRow(f, i)
     local row = self.row
     if not row then return end
     if row.kind == "item" or row.kind == "step" or row.kind == "learn" or row.toggle then self.hl:Show() end
-    if row.toggle == "trips" then
+    if row.toggle == "trip" then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-      GameTooltip:AddLine("Trips, after the prep", 1, 1, 1)
-      GameTooltip:AddLine("Each trip is one load of your bags from your bank and mailbox. Click to see the first one in full before the prep is done.", 0.8, 0.8, 0.8, true)
+      GameTooltip:AddLine(("Trip %d: %d\226\128\147%d"):format(row.trip.n, row.trip.from, row.trip.to), 1, 1, 1)
+      GameTooltip:AddLine("One load of your bags: take what it brings from your bank and mailbox, learn, craft. \"Ready to go\" once all of it is in your bags.", 0.8, 0.8, 0.8, true)
+      GameTooltip:AddLine("Click: fold or unfold it.", 0.55, 0.58, 0.64, true)
       GameTooltip:Show()
     elseif row.toggle then
       GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -674,8 +786,9 @@ local function makeRow(f, i)
       G.render()
       return
     end
-    if row.toggle == "trips" then
-      G.tripsOpen = true
+    if row.toggle == "trip" then
+      G.collapsed = G.collapsed or {}
+      G.collapsed[row.key] = not G.collapsed[row.key] or nil
       G.render()
       return
     end
@@ -727,7 +840,8 @@ local function nameRoom(r)
     if b:IsShown() then edge = (r:GetWidth() or 0) - 2 - (b:GetWidth() or 0) - 6 end
   end
   local rw = (r.right:GetText() or "") ~= "" and (textWidth(r.right) + 6) or 0
-  return edge - rw - (18 + 16 + 6)
+  local indent = (r.row and r.row.kind == "item" and r.row.mode == "mail") and 30 or 18
+  return edge - rw - (indent + 16 + 6)
 end
 
 local function paintRow(r, row, rt, skillNow)
@@ -741,28 +855,40 @@ local function paintRow(r, row, rt, skillNow)
   r.tick:Hide()
   r.icon:Show()
   r.icon:SetVertexColor(1, 1, 1)
+  r.icon:ClearAllPoints()
+  r.icon:SetPoint("LEFT", row.kind == "item" and row.mode == "mail" and 30 or 18, 0)
   r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
   r.name:SetTextColor(rgba(T.text))
   r.right:SetText("")
   r.right:ClearAllPoints()
   r.right:SetPoint("RIGHT", -4, 0)
   if row.kind == "head" then
+    -- a trip's heading stands out (white, bigger); its Bring / Train / Craft / Then sit under it, smaller and in
     r.icon:Hide()
-    r.name:SetPoint("LEFT", 18, 0)
-    U.SetFont(r.name, T.fontSmall + 1)
+    r.name:SetPoint("LEFT", row.sub and 28 or 18, 0)
+    U.SetFont(r.name, row.tripHead and T.font + 2 or T.font)
     r.name:SetText(row.text:upper())
-    r.name:SetTextColor(rgba(row.done and T.ok or T.gold))
+    r.name:SetTextColor(rgba(row.done and T.ok or row.tripHead and T.text or T.gold))
     r.right:SetText(row.right or "")
+    if row.rights then fitText(r.right, (r:GetWidth() or 0) - 28 - 8 - textWidth(r.name), { row.right, unpack(row.rights) }) end
     r.tick:SetShown(row.done)
     r.tick:SetVertexColor(rgba(T.ok))
+    r.tick:ClearAllPoints()
+    r.tick:SetPoint("LEFT", row.sub and 12 or 2, 0)
     return
   end
+  r.tick:ClearAllPoints()
+  r.tick:SetPoint("LEFT", row.kind == "item" and row.mode == "mail" and 14 or 2, 0)
   U.SetFont(r.name, T.font)
   if row.kind == "note" then
     r.icon:Hide()
     r.name:SetPoint("LEFT", 18, 0)
     r.name:SetText(row.text)
     r.name:SetTextColor(rgba(row.warn and T.danger or T.muted))
+    -- a character to mail from: how many items are still to send, ticked when all of them are here
+    if row.right then r.right:SetText(row.right) end
+    r.tick:SetShown(row.done or false)
+    r.tick:SetVertexColor(rgba(T.ok))
     -- too long for the row: shorter wordings (the tooltip has it all)
     if row.texts then fitText(r.name, nameRoom(r), { row.text, unpack(row.texts) }) end
     -- at an open merchant: buy everything this trip needs from it at once
@@ -787,12 +913,29 @@ local function paintRow(r, row, rt, skillNow)
       fitText(r.name, nameRoom(r), { "Make " .. label .. "  |cff8d94a3now: no skill-ups left in it|r", "Make " .. label .. "  |cff8d94a3now|r", "Make " .. label })
     elseif row.mode == "make" and row.first then
       r.right:SetText(count)
-      fitText(r.name, nameRoom(r), { "Make " .. label .. "  |cff8d94a3first, at the bank: a quarter of the room|r", "Make " .. label .. "  |cff8d94a3first|r", "Make " .. label })
+      -- from what and where: "from 800 Silk Cloth in your bank"
+      local from, fromShort = {}, {}
+      for _, f in ipairs(row.from or {}) do
+        local nm = ns.itemInfo(f.id)
+        from[#from + 1] = ("%d %s"):format(f.n, nm) .. (f.at and (" in your " .. f.at) or "")
+        fromShort[#fromShort + 1] = ("%d %s"):format(f.n, nm)
+      end
+      local fromText = #from > 0 and ("first, from " .. table.concat(from, ", ")) or nil
+      local fromShortText = #fromShort > 0 and ("from " .. table.concat(fromShort, ", ")) or nil
+      fitText(r.name, nameRoom(r), { fromText and ("Make " .. label .. "  |cff8d94a3" .. fromText .. "|r") or nil,
+        fromShortText and ("Make " .. label .. "  |cff8d94a3" .. fromShortText .. "|r") or nil,
+        "Make " .. label .. "  |cff8d94a3first, at the bank: a quarter of the room|r", "Make " .. label .. "  |cff8d94a3first|r", "Make " .. label })
     elseif row.mode == "make" then
       r.right:SetText(count)
       r.name:SetText("Make " .. label)
+    elseif row.mode == "mail" then
+      -- one item a character mails you: how many, ticked once it is here
+      r.right:SetText(("%s%d|r"):format(ok and "|cff62cf88" or "|cffe8eaef", row.need))
+      fitText(r.name, nameRoom(r), { label .. (ok and "  |cff8d94a3here|r" or ""), label })
     elseif row.mode == "bring" then
-      r.right:SetText(count)
+      -- "2 x Bolt of Mageweave": ticked when that many are in your bags, else "1 / 2"
+      r.right:SetText(ok and "|cff62cf88in bags|r" or count)
+      label = ("%d x %s"):format(row.need, label)
       -- where the rest is, then what to buy: "18 in bank, 10 on Isa; buy 12 at a vendor"
       local buy = row.buyN > 0 and (row.how == "vendor" and ("buy %d at a vendor"):format(row.buyN)
         or row.how == "ah" and ("buy %d at the AH"):format(row.buyN) or ("find %d"):format(row.buyN)) or nil
@@ -958,7 +1101,7 @@ local function makeFrame()
   f.refresh = UI.IconButton(f, "refresh", "Refresh", function() G.refresh() end, 22, "R")
   f.refresh.tipBody = "Counts your bags again and updates have / need now. The route stays the same (Start over plans a new one). The guide also updates by itself a moment after your bags change."
   f.titleBar:AddRight(f.refresh, 2)
-  f.sub = text(f, T.fontSmall + 1, T.muted)
+  f.sub = text(f, T.font, T.muted)
   f.sub:SetPoint("TOPLEFT", PAD + 2, -34)
   f.sub:SetPoint("RIGHT", -PAD, 0)
   f.bar = ns.widgets.SkillBar(f, W - 2 * PAD - 4, T, 8)
@@ -975,13 +1118,13 @@ local function makeFrame()
   f.card.icon:SetPoint("TOPLEFT", 10, -10)
   f.card.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
   -- what the card is: the next thing to craft for a skill-up, from your last plan (top right, small)
-  f.card.what = text(f.card, T.fontSmall, T.muted)
+  f.card.what = text(f.card, T.fontSmall + 1, T.muted)
   f.card.what:SetPoint("TOPRIGHT", -10, -11)
   f.card.what:SetJustifyH("RIGHT")
   f.card.name = text(f.card, T.font + 1, T.text)
   f.card.name:SetPoint("TOPLEFT", f.card.icon, "TOPRIGHT", 8, -1)
   f.card.name:SetPoint("RIGHT", -10, 0)  -- the name wins; the small note hides when they would overlap (render)
-  f.card.info = text(f.card, T.fontSmall + 1, T.muted)
+  f.card.info = text(f.card, T.font, T.muted)
   f.card.info:SetPoint("TOPLEFT", f.card.name, "BOTTOMLEFT", 0, -4)
   f.card.info:SetPoint("RIGHT", -10, 0)
   f.card.bar = ns.widgets.SkillBar(f.card, W - 2 * PAD - 20, T, 6, true)
@@ -990,7 +1133,7 @@ local function makeFrame()
   f.card.go:SetHeight(22)
   f.card.go:SetPoint("BOTTOMRIGHT", -8, 8)
   UI.Tooltip(f.card.go, "Show recipe", "Selects this step's recipe in your profession window (opens it when the game allows). Then press the game's Create.")
-  f.card.left = text(f.card, T.fontSmall + 1, T.text)
+  f.card.left = text(f.card, T.font, T.text)
   f.card.left:SetPoint("LEFT", f.card, "BOTTOMLEFT", 10, 19)
   f.card.left:SetPoint("RIGHT", f.card.go, "LEFT", -8, 0)
 
@@ -1020,19 +1163,19 @@ local function makeFrame()
     f.thumb:Hide()
   end
   f.track:Hide()
-  f.hint = text(f, T.fontSmall, T.muted)
+  f.hint = text(f, T.fontSmall + 1, T.muted)
   f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 34)
   f.hint:SetPoint("RIGHT", -PAD, 0)
   f.hint:SetText("Right-click a step: done / not done. Shift+right-click: find another recipe.")
   -- what is left to buy at the auction house, as a shopping list there (EverlookDB Auctions, else Auctionator)
   f.send = UI.Button(f, "Add to shopping list", function() G.send() end, 146)
   f.send:SetHeight(20)
-  U.SetFont(f.send.label, T.fontSmall)
+  U.SetFont(f.send.label, T.fontSmall + 1)
   f.send:SetPoint("BOTTOMRIGHT", -PAD, 8)
   UI.Tooltip(f.send, "Add to shopping list", "Puts what the route still needs from the auction house on a shopping list in EverlookDB Auctions (else Auctionator), with the amounts.")
   f.queue = UI.Button(f, "Queue next steps", function() G.queueNext(3) end, 124)
   f.queue:SetHeight(20)
-  U.SetFont(f.queue.label, T.fontSmall)
+  U.SetFont(f.queue.label, T.fontSmall + 1)
   f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0)
   UI.Tooltip(f.queue, "Queue next steps", "Puts this step and the next two in your crafting queue, with the crafts each still takes. Then Craft next in your profession window crafts them, one click at a time.")
 
@@ -1054,7 +1197,7 @@ local function makeFrame()
     G.render()
   end, 84)
   f.reset:SetHeight(20)
-  U.SetFont(f.reset.label, T.fontSmall)
+  U.SetFont(f.reset.label, T.fontSmall + 1)
   f.reset:SetPoint("BOTTOMLEFT", PAD, 8)
   UI.Tooltip(f.reset, "Start over", "Throws this route away: its marks, the recipes you swapped out and its shopping list. Works out a fresh route from your skill now with today's prices. Click twice. Undo in the planner brings the old one back.")
 
@@ -1228,6 +1371,14 @@ function G.render()
   f:SetHeight(-top + shown * ROW + 56)
   local items = G.shop and ns.plans.auctionItems(G.shop) or {}
   f.send:SetShown(ns.craftList.shoppingTarget() ~= nil)
+  -- the bottom bar: each button as wide as its label, so the three never overlap; the hint above in its shorter
+  -- wording when the long one doesn't fit
+  for _, b in ipairs({ f.reset, f.queue, f.send }) do
+    local w = math.ceil(textWidth(b.label)) + 24
+    if math.abs((b:GetWidth() or 0) - w) >= 1 then b:SetWidth(w) end
+  end
+  fitText(f.hint, W - 2 * PAD - 4, { "Right-click a step: done / not done. Shift+right-click: find another recipe.",
+    "Right-click a step: done. Shift+right-click: another recipe.", "Right-click: done. Shift+right-click: another recipe." })
   f.queue:ClearAllPoints()
   if f.send:IsShown() then f.queue:SetPoint("BOTTOMRIGHT", f.send, "BOTTOMLEFT", -6, 0) else f.queue:SetPoint("BOTTOMRIGHT", -PAD, 8) end
   f.queue:SetUsable(cst ~= nil)

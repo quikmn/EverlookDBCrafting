@@ -623,13 +623,17 @@ step("trips: Tailoring 105-230 in loads that fit 40 free slots, one trainer each
     end
   end
   print("         " .. table.concat(lines, "\n         "))
-  -- the guide shows the first trip in full (the prep not done yet: after a click), the rest one line each
-  G.tripsOpen = true
+  -- the guide writes out every trip, the prep not done yet: a heading each, and a Bring row per item it brings
   local rows = G.rows(rt, 105)
-  G.tripsOpen = nil
-  local later = 0
-  for _, r in ipairs(rows) do if r.kind == "note" and r.trip then later = later + 1 end end
-  eq(later, #trips - 1, "one line per later trip")
+  local heads, brings = 0, 0
+  for _, r in ipairs(rows) do
+    if r.kind == "head" and r.tripHead then heads = heads + 1 end
+    if r.kind == "item" and r.mode == "bring" then brings = brings + 1 end
+  end
+  local want = 0
+  for _, t in ipairs(trips) do want = want + #t.bring end
+  eq(heads, #trips, "a heading per trip")
+  eq(brings, want, "a row per item each trip brings")
   me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
 end)
 
@@ -833,6 +837,18 @@ step("stock: bags, bank and other characters; 'don't count my alts' leaves their
   EverlookCraftDB.settings.noAlts = true
   eq(ns.stock.usable(2589), 25, "alts left out")
   EverlookCraftDB.settings.noAlts = false
+end)
+
+step("stock: a character you haven't played for a month still counts in full (its bags don't change offline)", function()
+  local me = ns.me()
+  me.bags, me.bank = { [2589] = 20 }, { [2589] = 5 }
+  EverlookCraftDB.chars["Player-1-Alt"] = nil
+  EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", profs = {}, bags = { [2589] = 50 }, bank = { [2589] = 4 },
+    bagsAt = time() - 30 * 86400, bankAt = time() - 31 * 86400 }
+  local h = ns.stock.have(2589)
+  eq(h.alts, 54, "counted"); eq(h.byChar[1].name, "Isa", "and one to mail from")
+  eq(ns.stock.owned()[2589], 79, "the planner's stock")
+  EverlookCraftDB.chars["Player-1-Isa"] = nil
 end)
 
 step("stock: characters on another realm don't count (mail can't cross realms); connected realms do", function()
@@ -1101,7 +1117,7 @@ step("the planner page and the guide window build and show a route", function()
   local heads = {}
   for _, r in ipairs(rows) do if r.kind == "head" then heads[#heads + 1] = r.text end end
   local joined = table.concat(heads, "|")
-  check(joined:find("^Prep: gather it on [^|]+|Trip 1 of %d+, %d+%-%d+: load|") and joined:find("|Craft|Then|", 1, true)
+  check(joined:find("^Prep: gather it on [^|]+|Trip 1 of %d+, %d+%-%d+|Bring|") and joined:find("|Craft|Then|", 1, true)
     and joined:find("|%+ Shopping list, whole route$"), "sections: " .. joined)
   -- right-click marks the first step done
   EverlookCraftChar.done[197] = { [1] = true }
@@ -1278,10 +1294,11 @@ step("the guide says where the rest is: bank, mail, alts by name (+N more), in t
   local rows = G.errands(bags)
   local texts = {}
   for _, r in ipairs(rows) do texts[#texts + 1] = (r.text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
-  eq(texts[1], "Get from your bank: 3 items", "bank")
-  eq(texts[2], ("Mail from Isa: %s 45, %s 10"):format((ns.itemInfo(A)), (ns.itemInfo(B))), "Isa first")
-  eq(texts[3], ("Mail from Bob: %s 3"):format((ns.itemInfo(B))), "then Bob")
-  eq(texts[4], "Also mail from: Cid, Dee", "the rest in one row")
+  local meName = ns.me().name
+  eq(texts[1], "Take from your bank: 3 items", "bank")
+  eq(texts[2], ("Log on to Isa and mail to %s: %s 45, %s 10"):format(meName, (ns.itemInfo(A)), (ns.itemInfo(B))), "Isa first")
+  eq(texts[3], ("Log on to Bob and mail to %s: %s 3"):format(meName, (ns.itemInfo(B))), "then Bob")
+  eq(texts[4], "Also log on to and mail over: Cid, Dee", "the rest in one row")
   eq(#G.errands({ { id = A }, { id = B, fetch = {} } }), 0, "nothing to fetch: no errands")
   -- in the real guide: a material in the bank and on an alt says so on its row and in the errands
   local rt = ns.plans.calculate(197, 200, 120)
@@ -1301,7 +1318,7 @@ step("the guide says where the rest is: bank, mail, alts by name (+N more), in t
   -- the alt's part is mailed over in the prep; the trip loads the bank's
   check(row and row.where and row.where:find("^2 in bank"), "row: " .. tostring(row and row.where))
   local joined = table.concat(errands, "|")
-  check(joined:find("Get from your bank", 1, true) and joined:find("Mail from Isa", 1, true), "errands: " .. joined)
+  check(joined:find("Take from your bank", 1, true) and joined:find("Log on to Isa and mail", 1, true), "errands: " .. joined)
   ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 80; G.render()
   local shown = false
   for i, v in ipairs(G.view) do
@@ -1313,6 +1330,146 @@ step("the guide says where the rest is: bank, mail, alts by name (+N more), in t
   ns.settings().guideRows = nil
   EverlookCraftDB.chars["Player-1-Isa"] = nil
   me.bags[e.id], me.bank[e.id] = keep[1], keep[2]
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("trips written out: a Bring row per item, ticked when in your bags, 1 / 2 when partly; Ready to go; mail grouped per character", function()
+  local G, St = ns.guide, ns.stock
+  local me = ns.me()
+  local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 40 end
+  local rt = ns.plans.calculate(197, 200, 120)
+  check(rt, "no route")
+  local function tripRows()
+    local out, cur = {}, nil
+    for _, r in ipairs(G.rows(rt, 120)) do
+      if r.kind == "head" and r.tripHead then cur = { head = r, bring = {} }; out[#out + 1] = cur
+      elseif cur and r.kind == "item" and r.mode == "bring" then cur.bring[#cur.bring + 1] = r end
+    end
+    return out
+  end
+  local function plainText(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+  local t1 = G.trips(rt, 120)[1]
+  check(#t1.bring >= 2, "trip 1 brings two things at least")
+  -- nothing in the bags: every row short, the heading counts them
+  local trips = tripRows()
+  check(#trips >= 1 and trips[1].head.current, "the current trip first")
+  eq(trips[1].head.right, ("%d to bring"):format(#t1.bring), "nothing in the bags")
+  -- one item partly in the bags: "1 / n"
+  local b = t1.bring[1]
+  for _, x in ipairs(t1.bring) do if x.n >= 2 then b = x break end end
+  check(b.n >= 2, "an item brought twice at least")
+  me.bags[b.id] = 1
+  local partial
+  for _, r in ipairs(tripRows()[1].bring) do if r.id == b.id then partial = r end end
+  check(partial and partial.have == 1 and partial.need == b.n, "partial: " .. tostring(partial and partial.have))
+  -- all of trip 1 in the bags: Ready to go, every row ticked
+  -- (the bags fill as you load: fewer free slots, as in the game)
+  local used = 0
+  for _, x in ipairs(t1.bring) do me.bags[x.id] = x.n; used = used + math.ceil(x.n / St.stackSize(x.id)) end
+  St.freeSlots = function() return 40 - used end
+  trips = tripRows()
+  eq(plainText(trips[1].head.right), "Ready to go", "all in the bags")
+  check(trips[1].head.done, "the heading ticks")
+  for _, r in ipairs(trips[1].bring) do check(r.have >= r.need, (ns.itemInfo(r.id)) .. " not ticked") end
+  -- on screen: "n x Item", the count says in bags
+  ns.guide.open(197); G.offset = 0; ns.settings().guideRows = 200; G.render()
+  local said, right
+  for i, v in ipairs(G.view) do
+    if v.kind == "item" and v.mode == "bring" and v.id == b.id and not said then
+      said, right = EverlookCraftGuide.rows[i].name:GetText() or "", EverlookCraftGuide.rows[i].right:GetText() or ""
+    end
+  end
+  check(said and plainText(said):find(("^%d x "):format(b.n)), "bring row: " .. tostring(said))
+  eq(plainText(right), "in bags", "the count")
+  -- partly in the bags on screen: "1 / n"
+  me.bags[b.id] = 1
+  G.render()
+  for i, v in ipairs(G.view) do
+    if v.kind == "item" and v.mode == "bring" and v.id == b.id then right, said = EverlookCraftGuide.rows[i].right:GetText() or "", v.need break end
+  end
+  eq(plainText(right), ("1 / %d"):format(said), "partly")
+  -- mail from an alt: one heading for Isa, a row per item; an item that arrived stays, ticked
+  me.bags = {}
+  local A, B = t1.bring[1].id, t1.bring[2].id
+  EverlookCraftDB.chars["Player-1-Isa"] = { name = "Isa", realm = "Mock Realm", side = "a", profs = {}, bags = { [A] = 500, [B] = 500 }, bank = {} }
+  EverlookCraftChar.prepMail = nil
+  local function mailRows()
+    local heads, items = {}, {}
+    for _, r in ipairs(G.rows(rt, 120)) do
+      if r.mailHead then heads[#heads + 1] = r end
+      if r.kind == "item" and r.mode == "mail" then items[#items + 1] = r end
+    end
+    return heads, items
+  end
+  local heads, items = mailRows()
+  eq(#heads, 1, "one heading for Isa")
+  eq(heads[1].label, ("Log on to Isa and mail these to %s"):format(me.name), "the heading")
+  check(#items >= 2, "a row per item: " .. #items)
+  local need = 0
+  for _, t in ipairs(G.trips(rt, 120)) do for _, x in ipairs(t.bring) do if x.id == A then need = need + x.n end end end
+  -- A mailed over: in this character's bank now, gone from Isa
+  me.bank[A] = need
+  EverlookCraftDB.chars["Player-1-Isa"].bags[A] = nil
+  heads, items = mailRows()
+  eq(#heads, 1, "still one heading")
+  local gotA, gotB
+  for _, r in ipairs(items) do
+    if r.id == A then gotA = r end
+    if r.id == B then gotB = r end
+  end
+  check(gotA and gotA.arrived and gotA.have >= gotA.need, "A arrived: ticked")
+  check(gotB and not gotB.arrived, "B still to mail")
+  eq(heads[1].right, "1 to mail", "one item left on Isa")
+  EverlookCraftDB.chars["Player-1-Isa"] = nil
+  EverlookCraftChar.prepMail = nil
+  ns.settings().guideRows = nil
+  EverlookCraftGuide:Hide()
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+  EverlookCraftChar.routes[197] = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
+step("trips: what is made before you go is brought as the product (bolts), not its cloth; the Make row says from what", function()
+  local G, St = ns.guide, ns.stock
+  local me = ns.me()
+  local keepBags, keepBank, keepFree = me.bags, me.bank, St.freeSlots
+  me.bags, me.bank = {}, {}
+  St.freeSlots = function() return 40 end
+  local keepMargin = ns.planner.BULK_MARGIN
+  ns.planner.BULK_MARGIN = 1 -- bolts made whenever cheaper
+  local rt = ns.plans.calculate(197, 230, 112)
+  ns.planner.BULK_MARGIN = keepMargin
+  check(rt, "no route")
+  local trips = G.trips(rt, 112)
+  local k, m
+  for j, t in ipairs(trips) do
+    for _, x in ipairs(t.make) do k, m = j, x break end
+    if m then break end
+  end
+  check(m, "no trip makes something first")
+  local rows = G.rows(rt, 112)
+  local n, inTrip, product, raw, make = 0, false, nil, {}, nil
+  for _, r in ipairs(rows) do
+    if r.tripHead then n = n + 1; inTrip = n == k
+    elseif inTrip and r.kind == "item" and r.mode == "bring" then
+      if r.id == m.id then product = r end
+      raw[r.id] = r.need
+    elseif inTrip and r.kind == "item" and r.mode == "make" and r.id == m.id then make = r end
+  end
+  check(product and product.need >= m.n, ("%s brought: %s"):format((ns.itemInfo(m.id)), tostring(product and product.need)))
+  local used = {}
+  for _, mm in ipairs(ns.matsOf(m.r)) do used[mm[1]] = m.crafts * mm[2] end
+  for _, b in ipairs(trips[k].bring) do
+    if used[b.id] then
+      local left = b.n - used[b.id]
+      eq(raw[b.id], left > 0 and left or nil, (ns.itemInfo(b.id)) .. ": only what the steps use themselves")
+    end
+  end
+  check(make and make.from and make.from[1] and used[make.from[1].id], "the Make row: from what")
+  me.bags, me.bank, St.freeSlots = keepBags, keepBank, keepFree
+  EverlookCraftChar.routes[197] = nil
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 

@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## Unreleased
+
+- Skill-up guide: every trip is written out, the current one first: each thing to bring on its own row ("2 x Bolt of Mageweave"), ticked when that many are in your bags or "1 / 2" when only some are, and the trip says "Ready to go" once all of it is in your bags. Then its trainer, steps and what to sell or bank. Click a trip's heading to fold it. The trips show while the prep is still open. The prep lists what to mail per character: "Log on to Isa and mail these to Why", then a row per item that ticks once it is on this character (bags, bank or mailbox). Characters on your other account say that mail takes 1 hour. Long lines switch to shorter wordings and are no longer cut off.
+- Skill-up guide: what you make before a trip (bolts at the bank) is brought as bolts ("195 x Bolt of Silk Cloth", ticked by the bolts in your bags), not as the cloth. The cloth is only in Prep and in the Make row ("first, from 780 Silk Cloth in your bank"). Bolts made for skill-ups during the trip still bring their cloth.
+- Skill-up guide: wider (440) with larger text: rows, counts and headings use the normal text size of the other EverlookDB windows, and trip headings are larger. The three buttons at the bottom size to their labels and no longer overlap. The hint above them uses a shorter wording when the long one doesn't fit.
+
 ## v0.24.0 (2027-01-01)
 
 - Skill-up routes: the bolts (and other materials) later steps need are now steps of their own, made as soon as you can learn them and while they still give points: orange first, then yellow ("112-115 Bolt of Silk Cloth, you need them for later"). Their points count, so fewer paid-for crafts fill the route; before, they were only a "Make" row and their skill-ups were lost once they turned gray. The Make row keeps only what is made after that. Start over to get the new route.
