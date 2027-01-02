@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.33.3 (2027-01-02)
+
+- "Send to" a crafter, on your other characters: a Don't show again button on the list and on the login toast. That list then brings no toast at login and no list at the mailbox; a new list from the crafter shows again. The toast's time sits on the item line, so it is no longer cut off.
+
 ## v0.33.2 (2027-01-02)
 
 - Customize selection in the Merchant's Favor plan has a Save and plan button. Your ticks were already kept for the character as you made them; the button now opens the plan for them (the crates, the auction house list and the steps) and says Saved. It replaces Back to the goals, which did not fit in a narrow window. Change goal on the plan still goes back to the goals.
