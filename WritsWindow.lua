@@ -380,7 +380,7 @@ function WW.notes()
     local parts = {}
     for t = 2, 4 do if sealed[t] then parts[#parts + 1] = ("%d %s"):format(sealed[t], W_.TIERS[t]) end end
     short[#short + 1] = GOLD .. "Open your sealed writs|r (" .. table.concat(parts, ", ") .. ")"
-    long[#long + 1] = "You have Sealed Writs in your bags: open them (right-click) to see which Craftsman's Writ you get. Each opens into a random writ of its rank."
+    long[#long + 1] = "You have Sealed Writs in your bags: open them (right-click) to see which Craftsman's Writ you get. Each opens into a random writ of its rank, which may be one you've done: each writ counts once per character. Buy opened writs, not sealed ones."
   end
   long[#long + 1] = "A Forger's Quill (Honored, 15 Merchant's Favor) swaps a writ for another of the same rank." ..
     (quills > 0 and (" You have " .. quills .. ".") or "")

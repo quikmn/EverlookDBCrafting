@@ -31,7 +31,7 @@ W.STANDINGS = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honore
 W.MAX = 42999
 W.PLAN_MAX = 400 -- writs at most in one plan
 W.PLAN_LIST = "Writs: plan"
-W.LABEL_REP = 2000
+W.LABEL_REP, W.LABEL_FAVOR = 2000, 50
 -- the level a writ of each rank needs (the data's own, per writ, wins)
 W.MIN_LEVEL = { [2] = 10, [3] = 20, [4] = 35 }
 -- the one-time quests (hotfix of 2026-12-08), in the order they come; quest IDs per side in Data.lua's writ table
@@ -257,10 +257,11 @@ end
 -- an auction house item than is up (EverlookDB Auctions' count, when known), each writ once (one-time quests: the
 -- ones this character did and the ones above its level are out). A writ whose customer isn't known stays out. Prices
 -- are each item's lowest price: deeper auctions can cost more.
--- The one-time quests (W.STEPS) join in: "You're Hired!" is a candidate like a writ, costing its stocked Waylaid
--- Crates at the cheapest crate's price (o.crateCost; one more crate, and the Shipping Label's reputation, when the
--- label isn't done yet); "Special Deliveries" comes free with the plan's third writ once "You're Hired!" is done or
--- planned.
+-- The one-time quests (W.STEPS) come first: the Shipping Label and "You're Hired!" (4 stocked Waylaid Crates at the
+-- cheapest crate's price, o.crateCost, for +5,000; the crates give Merchant's Favor too), then "Special Deliveries"
+-- (+4,000 with the plan's third writ, less the writs its quest log already counts: step.have). Neutral to Honored is
+-- exactly those 9,000. While "Special Deliveries" is still to come, no receipt is taken (they don't count for it), and
+-- when its +4,000 covers what is left, its writs are the cheapest ones in gold, not per reputation.
 
 -- Crate Return joins in too when o.receipt is given: each +50 reputation for one empty Waylaid Crate (o.receipt.crate,
 -- bought at the auction house or yours) and 15 Favor, ranked at the crate's gold plus the Favor's gold (o.receipt.gold);
@@ -321,7 +322,7 @@ function W.plan(rows, need, o)
       elseif o.crateCost then
         local extra = o.labelDone == false and 1 or 0
         hired = { step = st, crates = st.crates + extra, gold = (st.crates + extra) * o.crateCost,
-          rep = st.rep + extra * W.LABEL_REP }
+          rep = st.rep + extra * W.LABEL_REP, favor = (st.favor or 0) + extra * W.LABEL_FAVOR, label = extra == 1 }
       end
     elseif st.key == "special" and not st.done then
       special = st
@@ -329,10 +330,15 @@ function W.plan(rows, need, o)
   end
   local function take(x)
     plan.steps[#plan.steps + 1] = x
-    plan.rep, plan.gold, plan.favor = plan.rep + x.rep, plan.gold + x.gold, plan.favor + (x.step.favor or 0)
+    plan.rep, plan.gold, plan.favor = plan.rep + x.rep, plan.gold + x.gold, plan.favor + (x.favor or x.step.favor or 0)
   end
+  local function specialLeft()
+    return math.max(0, (special.writs or 3) - (special.have or 0) - plan.writs)
+  end
+  -- "Special Deliveries" still to come after "You're Hired!": its writs count double
+  local function specialOpen() return special and not plan.special and (hiredDone or plan.hired) end
   local function bonus()
-    if special and not plan.special and (hiredDone or plan.hired) and plan.writs >= (special.writs or 3) then
+    if specialOpen() and specialLeft() == 0 then
       plan.special = true
       take({ step = special, rep = special.rep, gold = 0 })
     end
@@ -356,31 +362,32 @@ function W.plan(rows, need, o)
   end
   need = math.floor(tonumber(need) or 0)
   if need <= 0 then return plan end
+  -- the Shipping Label and "You're Hired!" first; "Special Deliveries" at once when its quest log has the writs
+  if hired then plan.hired = true; take(hired) end
+  bonus()
   while plan.rep < need and plan.writs < W.PLAN_MAX do
     local best, bestKey
+    -- the last writs for "Special Deliveries": the cheapest in gold when its +4,000 covers the rest
+    local cheapest = specialOpen() and need - plan.rep <= special.rep
     for _, res in ipairs(cands) do
       local x = nextOf(res)
       if x then
-        local key = x.cost / res.w.rep
+        local key = cheapest and x.cost or x.cost / res.w.rep
         if not bestKey or key < bestKey - 1e-9 or (math.abs(key - bestKey) <= 1e-9 and
             (res.w.rep > best.res.w.rep or (res.w.rep == best.res.w.rep and res.w.id < best.res.w.id))) then
           best, bestKey = x, key
         end
       end
     end
-    local rx = receiptNext()
+    local rx = not (specialOpen() and best) and receiptNext() or nil
     local rKey = rx and rx.cost / W.RECEIPT.rep
-    if rx and (not bestKey or rKey < bestKey - 1e-9) and not (hired and not plan.hired and hired.gold / hired.rep <= rKey) then
+    if rx and (not bestKey or rKey < bestKey - 1e-9) then
       if rx.own then usedOwn[rc.crate] = (usedOwn[rc.crate] or 0) + 1
       else usedAH[rc.crate] = (usedAH[rc.crate] or 0) + 1; add(plan.buy, buyIdx, rc.crate, 1) end
       local gold = rx.own and 0 or rc.crateGold
       plan.receipts, plan.receiptFavor = plan.receipts + 1, plan.receiptFavor + W.RECEIPT.favor
       plan.receiptGold = plan.receiptGold + gold
       plan.rep, plan.gold = plan.rep + W.RECEIPT.rep, plan.gold + gold
-    elseif hired and not plan.hired and (not bestKey or hired.gold / hired.rep <= bestKey) then
-      plan.hired = true
-      take(hired)
-      bonus()
     elseif not best then
       plan.short = "the auction house has no more writs or items (as far as the last scan saw)"
       break

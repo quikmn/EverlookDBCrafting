@@ -46,7 +46,8 @@ end
 -- what the next one-time quest step says
 function PW.stepText(c, s, plan)
   local npc = ns.DATA and ns.DATA.trade and ns.DATA.trade.npc[s.side]
-  local who = npc and ns.DATA.npcs[npc] and ns.DATA.npcs[npc][1] or (s.side == "h" and "Dokimi" or "Marcy Baker")
+  local who = npc and ns.sources.npcAt(npc) or npc and ns.DATA.npcs[npc] and ns.DATA.npcs[npc][1]
+    or (s.side == "h" and "Dokimi" or "Marcy Baker")
   local gives = ("+%s rep, %d Favor, once per character"):format(commas(c.rep), c.favor)
   if c.key == "label" then
     return ("Fill a Waylaid Crate and hand it in to %s: the Shipping Label, %s."):format(who, gives)

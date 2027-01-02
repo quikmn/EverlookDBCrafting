@@ -94,6 +94,11 @@ function TF.goals(s, plan, o)
   local frows = o.frows or Fv().rank({})
   local have, qty = o.have or mine, o.qty
   local steps = W().steps(s.side)
+  -- the writs "Special Deliveries" already counts (its quest log)
+  for _, st in ipairs(steps) do
+    local pr = s.progress and s.progress[st.key]
+    if st.key == "special" and pr then st.have = pr.have end
+  end
   local crateCost = o.crateCost
   if crateCost == nil then crateCost = W().crateCost() end
   local hired
@@ -242,30 +247,40 @@ function TF.steps(s, plan, g)
     step({ key = "craft", text = ("Craft %d %s."):format(c[2], c[1].name),
       headline = ("Craft %d %s"):format(c[2], c[1].name), body = "You have the materials once the list is bought." })
   end
-  -- 3. the one-time quests the plan takes (taken before their crates and writs), then the crates: the Shipping Label
-  -- comes with the first crate
-  local function quest(key)
-    for _, x in ipairs(g.wp.steps) do
-      if x.step.key == key then
-        for _, c in ipairs(plan.chain) do
-          if c.key == key and not c.done then
-            local t = ns.tradePlanWindow.stepText(c, s, plan)
-            step({ key = key, npc = officer, what = c.name, text = t, headline = c.name, body = t })
-          end
-        end
-      end
-    end
+  -- 3. the one-time quests the plan takes, in their order: the Shipping Label (the first crate), "You're Hired!" (3 more
+  -- crates), then the other crates at the same officer, and "Special Deliveries" (3 writs) before the writs
+  local taken = {}
+  for _, x in ipairs(g.wp.steps) do taken[x.step.key] = x end
+  local chain = {}
+  for _, c in ipairs(plan.chain) do chain[c.key] = c end
+  local questCrates = 0
+  if taken.hired and taken.hired.label and chain.label and not chain.label.done then
+    questCrates = questCrates + 1
+    step({ key = "label", npc = officer, what = "Shipping Label",
+      text = ("Fill 1 Waylaid Crate and hand it in to %s: Shipping Label, +2,000 rep."):format(officerAt),
+      headline = "Shipping Label: hand in your first crate",
+      body = ("Fill 1 Waylaid Crate and hand it in to %s. +2,000 reputation and 50 Merchant's Favor, once per character."):format(officerAt) })
   end
-  quest("hired")
-  local crates = g.fp.crates
+  if taken.hired and chain.hired and not chain.hired.done then
+    local c = chain.hired
+    local left = c.need and math.max(0, c.need - c.have) or c.crates or 3
+    questCrates = questCrates + left
+    local text = c.need and ("Hand in %d more %s to %s for You're Hired!: +3,000 rep."):format(left, plural(left, "crate"), officerAt)
+      or ("Take You're Hired! from %s and hand in %d more crates: +3,000 rep."):format(officerAt, left)
+    step({ key = "hired", npc = officer, what = c.name, text = text, headline = ("You're Hired!: hand in %d more %s"):format(left,
+      plural(left, "crate")), body = ("%s 25 Merchant's Favor too, once per character."):format(text) })
+  end
+  local crates = math.max(0, g.fp.crates - questCrates)
   if crates > 0 then
-    local first = not s.quests.label and " The first one gives the Shipping Label." or ""
+    local more = questCrates > 0 and " more" or ""
+    local first = questCrates == 0 and not s.quests.label and " The first one gives the Shipping Label." or ""
     local why = TF.favorWhy(g)
     step({ key = "crates", npc = officer, what = "Waylaid Crates", why = why,
-      text = ("Fill %d Waylaid %s for %s Favor (crates are its only source), %s, and hand them in to %s."):format(crates,
-        plural(crates, "Crate"), commas(g.fp.favor), ns.money(g.fp.gold, true), officerAt),
-      headline = ("Fill %d Waylaid %s and hand them in"):format(crates, plural(crates, "Crate")),
-      body = ("To %s: %s Merchant's Favor for %s.%s %s"):format(officerAt, commas(g.fp.favor), ns.money(g.fp.gold, true), first, why) })
+      text = ("Fill %d%s Waylaid %s and hand them in to %s: %s Favor from all %d crates."):format(crates, more,
+        plural(crates, "Crate"), officerAt, commas(g.fp.favor), g.fp.crates),
+      headline = ("Fill %d%s Waylaid %s and hand them in"):format(crates, more, plural(crates, "Crate")),
+      body = ("To %s: %s Merchant's Favor from all %d crates, %s.%s %s"):format(officerAt, commas(g.fp.favor), g.fp.crates,
+        ns.money(g.fp.gold, true), first, why) })
   end
   -- Crate Return: the receipts from the scribe, then the containers to the officer
   local n = g.wp.receipts or 0
@@ -285,7 +300,16 @@ function TF.steps(s, plan, g)
       headline = ("Hand in %d Notarized Shipping %s"):format(n, plural(n, "Container")),
       body = ("Use a Forged Delivery Receipt on an empty Waylaid Crate, then hand it to %s: Crate Return, +%d reputation each, any number of times."):format(officerAt, R.rep) })
   end
-  quest("special")
+  if taken.special and chain.special and not chain.special.done then
+    local c = chain.special
+    local left = math.max(0, (c.writs or 3) - (c.have or 0))
+    local honored = s.value < W().STARTS[6] and s.value + plan.chainLeft >= W().STARTS[6] and ", and you are Honored" or ""
+    local text = c.need and ("Fulfil %d more %s for Special Deliveries: +4,000 rep%s."):format(left, plural(left, "writ"), honored)
+      or ("Take Special Deliveries from %s and fulfil %d writs: +4,000 rep%s."):format(officerAt, left, honored)
+    step({ key = "special", npc = officer, what = c.name, text = text, headline = c.need and ("Special Deliveries: %d more %s"):format(
+      left, plural(left, "writ")) or "Take Special Deliveries",
+      body = ("%s 30 Merchant's Favor too. Each writ counts once per character: the list has opened writs you haven't done, never sealed ones (a sealed writ could be one you've done)."):format(text) })
+  end
   -- 4. each writ at its customer, zone by zone
   local rows = {}
   for _, p in ipairs(g.wp.picks) do rows[#rows + 1] = p.res end
@@ -295,7 +319,7 @@ function TF.steps(s, plan, g)
       step({ key = "writ", w = w, pin = function() W().waypoint(w) end,
         text = ("Hand in the %s writ to %s."):format(W().title(w), W().whereText(w)),
         headline = ("Hand in the %s writ"):format(W().title(w)),
-        body = ("To %s, %s."):format(W().whereText(w), W().repText(w)) })
+        body = ("To %s, %s, once per character."):format(W().whereText(w), W().repText(w)) })
     end
   end
   -- 5. the recipes at their vendor, then the pet or mount

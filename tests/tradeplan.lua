@@ -558,5 +558,94 @@ step("Crate Return: receipts fill the reputation the writs can't give, at the sc
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("a new character at Neutral, Tailoring and Alchemy, the recipes: the three quests to Honored, the 3 cheapest opened writs it hasn't done, no sealed writ, no receipt", function()
+  local TF, W = ns.tradeFocus, ns.writs
+  local ALCHEMY = 171
+  local me = ns.me()
+  local savedProfs = me.profs
+  me.profs = { [TAILORING] = { rank = 300, max = 300, known = {} }, [ALCHEMY] = { rank = 300, max = 300, known = {} } }
+  DONE, LOG, REP, FAVOR = {}, {}, { [2586] = 0 }, 0
+  P.resetPicks()
+  -- the writs: 50g each, but four Journeyman writs at 1g (one of them done by this character) and an Artisan writ at
+  -- 1g 50s, cheaper per reputation than the 1g ones but dearer in gold; every item 1g; sealed writs at 1 copper
+  local PRICE = {}
+  EverlookDBAuctionsAPI = { version = 2,
+    price = function(id)
+      if ns.DATA.writ.sealed[id] then return 1, 600, 50, 3 end
+      if PRICE[id] then return PRICE[id], 600, 5, 3 end
+      if W.get(id) then return 500000, 600, 5, 3 end
+      return 10000, 600, 50, 3 end,
+    addShoppingList = function() return true, true end }
+  ns.stock.memo = nil
+  local journey, artisan = {}, nil
+  for _, w in ipairs(W.all()) do
+    local ok = w.map and w.rep and W.forSide(w, "a") and (w.level or 0) <= 60 and W.evaluate(w).item.how == "ah"
+    if ok and w.tier == 2 and #journey < 4 then journey[#journey + 1] = w end
+    if ok and w.tier == 4 and not artisan then artisan = w end
+  end
+  check(#journey == 4 and artisan, "test writs")
+  for _, w in ipairs(journey) do PRICE[w.id] = 10000 end
+  PRICE[artisan.id] = 15000
+  DONE[journey[1].quest] = true
+  check(W.evaluate(artisan).perRep < W.evaluate(journey[2]).perRep, "the Artisan writ is cheaper per reputation")
+  local s = P.read()
+  eq(s.value, 0, "Neutral 0"); check(not s.quests.label and not s.quests.hired and not s.quests.special, "no quest done")
+  local plan = P.compute(s)
+  eq(plan.chainLeft, 2000 + 3000 + 4000, "the three quests")
+  eq(W.STARTS[6], 9000, "Honored at 9,000 from Neutral")
+  local goals = TF.goals(s, plan, { only = "recipes" })
+  local g = goals[1]
+  eq(g.key, "recipes", "the recipes goal"); eq(g.standing, 6, "needs Honored"); eq(g.repNeed, 9000, "9,000 reputation")
+  check(not g.unpriced, "priced: " .. tostring(g.unpriced))
+  -- exactly the three quests: You're Hired! with the Shipping Label, then Special Deliveries with 3 writs; no receipt
+  local keys = {}
+  for _, x in ipairs(g.wp.steps) do keys[#keys + 1] = x.step.key end
+  eq(table.concat(keys, ","), "hired,special", "the quests the plan takes")
+  eq(g.wp.steps[1].crates, 4, "the Shipping Label's crate and 3 more"); eq(g.wp.steps[1].rep, 5000, "+2,000 and +3,000")
+  eq(g.wp.steps[2].rep, 4000, "+4,000")
+  eq(g.wp.writs, 3, "3 writs"); eq(g.wp.receipts, 0, "no Crate Return")
+  local writRep = 0
+  for _, p in ipairs(g.wp.picks) do writRep = writRep + p.rep end
+  eq(g.wp.rep - writRep, 9000, "the quests alone make Honored")
+  eq(g.wp.favor, 50 + 25 + 30, "the quests' Favor, the Shipping Label's too")
+  -- the writs: the 3 cheapest in gold, opened, not the one done, not the Artisan writ
+  local picked = {}
+  for _, p in ipairs(g.wp.picks) do picked[p.res.w.id] = true end
+  check(picked[journey[2].id] and picked[journey[3].id] and picked[journey[4].id], "the three 1g writs")
+  check(not picked[journey[1].id], "the done writ is skipped")
+  check(not picked[artisan.id], "cheaper per reputation, but dearer in gold")
+  local buy = TF.merge(g.wp.buy, g.fp.buy)
+  local writsOnList = 0
+  for _, it in ipairs(buy) do
+    check(not ns.DATA.writ.sealed[it[1]], "a sealed writ on the AH list: " .. it[1])
+    if W.get(it[1]) then writsOnList = writsOnList + it[2]; check(picked[it[1]], "a writ the plan didn't pick: " .. it[1]) end
+  end
+  eq(writsOnList, 3, "3 opened writs on the AH list")
+  -- the path: the AH, the Shipping Label, You're Hired!, the other crates, Special Deliveries, the 3 writs, the recipes
+  local steps = TF.steps(s, plan, g)
+  local order = {}
+  for _, e in ipairs(steps) do if order[#order] ~= e.key then order[#order + 1] = e.key end end
+  eq(table.concat(order, ","), "ah,label,hired,crates,special,writ,recipe", "the steps")
+  local at = {}
+  for _, e in ipairs(steps) do at[e.key] = at[e.key] or e end
+  local MARCY = "Marcy Baker, Redridge Mountains 9.6 70.9"
+  eq(at.label.text, "Fill 1 Waylaid Crate and hand it in to " .. MARCY .. ": Shipping Label, +2,000 rep.", "step: Shipping Label")
+  eq(at.hired.text, "Take You're Hired! from " .. MARCY .. " and hand in 3 more crates: +3,000 rep.", "step: You're Hired!")
+  eq(at.crates.text, ("Fill %d more Waylaid Crates and hand them in to %s: %s Favor from all %d crates."):format(g.fp.crates - 4,
+    MARCY, ns.writsWindow.commas(g.fp.favor), g.fp.crates), "step: the crates")
+  eq(at.special.text, "Take Special Deliveries from " .. MARCY .. " and fulfil 3 writs: +4,000 rep, and you are Honored.", "step: Special Deliveries")
+  check(at.special.body:find("once per character", 1, true) and at.special.body:find("never sealed", 1, true), at.special.body)
+  for _, k in ipairs({ "label", "hired", "crates", "special" }) do check(at[k].npc, k .. ": a Map button") end
+  for i = 1, math.min(#steps, 9) do print(("         %d. %s"):format(i, steps[i].text)) end
+  for _, e in ipairs(steps) do
+    if e.key == "writ" then check(e.pin and e.body:find("once per character", 1, true), "writ: " .. e.body) end
+  end
+  me.profs = savedProfs
+  P.resetPicks()
+  EverlookDBAuctionsAPI = nil
+  ns.stock.memo = nil
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 print(("tradeplan: %d passed, %d failed"):format(passes, #failures))
 return #failures
