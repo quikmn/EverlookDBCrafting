@@ -225,7 +225,20 @@ function B.learnLines(r, side)
         if ri[2][i + 1] == 1 then limited = true end
       end
       local mine = usableIds(vendors, side)
-      if #mine > 0 then
+      -- a reputation's own vendor (Meilosh of the Timbermaw) is hostile to both sides until you have the standing, then sells
+      -- to either: not the other faction's
+      local repVendor = false
+      if #mine == 0 and ri.rep then
+        for _, id in ipairs(vendors) do
+          local n = D.npcs[id]
+          if n and n[2] == "x" then mine[#mine + 1] = id; repVendor = true end
+        end
+      end
+      if repVendor then
+        add(("Sold by %d vendor%s to both factions, with the reputation below, %s%s"):format(#mine, #mine == 1 and "" or "s",
+          ri[1] and ri[1] > 0 and ns.money(ri[1]) or "price not in the data", limited and " (limited stock)" or ""), { npcs = mine, icon = "coins" })
+        sources = sources + 1
+      elseif #mine > 0 then
         add(("Sold by %d vendor%s for your side, %s%s"):format(#mine, #mine == 1 and "" or "s",
           ri[1] and ri[1] > 0 and ns.money(ri[1]) or "price not in the data", limited and " (limited stock)" or ""), { npcs = mine, icon = "coins" })
         sources = sources + 1
@@ -273,7 +286,8 @@ function B.learnLines(r, side)
         end
       end
       if ri.rep then
-        add(("Its vendors need %s: %s"):format(ri.rep[1], D.standings and D.standings[ri.rep[2]] or "?"), { icon = "flag" })
+        -- (rep: 0 Hated .. 7 Exalted, the standings list counts from 1)
+        add(("Its vendors need %s: %s"):format(ri.rep[1], D.standings and D.standings[ri.rep[2] + 1] or "?"), { icon = "flag" })
       end
     end
   end

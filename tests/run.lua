@@ -3188,5 +3188,21 @@ step("merchant: a recipe this character knows is faded to half with a tick; one 
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("how to learn: a reputation vendor sells to both sides, and its standing is the one the game asks (Honored for +15 Agility)", function()
+  local B = ns.browser
+  local r = ns.recipeBySpell(23800) -- Enchant Weapon - Agility, Meilosh, Timbermaw Hold Honored
+  check(r, "the recipe")
+  local text = {}
+  for _, l in ipairs(B.learnLines(r, "a")) do text[#text + 1] = tostring(l.text or l[1] or "") end
+  local all = table.concat(text, " | ")
+  check(all:find("Timbermaw Hold: Honored", 1, true), "standing: " .. all)
+  check(not all:find("other faction", 1, true), "not the other faction's: " .. all)
+  check(all:find("to both factions", 1, true), "both factions: " .. all)
+  local r2 = ns.recipeBySpell(27837) -- Enchant 2H Weapon - Agility, Friendly
+  local t2 = {}
+  for _, l in ipairs(B.learnLines(r2, "h")) do t2[#t2 + 1] = tostring(l.text or l[1] or "") end
+  check(table.concat(t2, " | "):find("Timbermaw Hold: Friendly", 1, true), "2H: " .. table.concat(t2, " | "))
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures

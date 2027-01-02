@@ -320,6 +320,30 @@ function BW.renderDetail()
   status:SetHeight(math.ceil(status.text:GetStringHeight() or 14) + 2)
   status:SetFrameLevel(card:GetFrameLevel() + 2)
   local cardH = 58 + status:GetHeight() + 12
+  -- what it does, in the game's words ("Permanently enchant a weapon to increase your agility by 15."); asked for when the
+  -- game hasn't loaded it yet, and drawn again a moment later
+  local effect = ns.options and ns.options.effectText and ns.options.effectText(r, r.spell)
+  if effect then
+    local fx = poolGet("text", newText)
+    fx:ClearAllPoints()
+    fx:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 12, -cardH + 6)
+    fx:SetPoint("RIGHT", pane.child, "RIGHT", -12, 0)
+    U.SetFont(fx.text, T.fontSmall + 1)
+    fx.text:SetTextColor(rgba(T.ok))
+    fx.text:SetWordWrap(true)
+    fx.text:SetText(effect)
+    fx:SetHeight(math.ceil(fx.text:GetStringHeight() or 14) + 2)
+    fx:SetFrameLevel(card:GetFrameLevel() + 2)
+    cardH = cardH + fx:GetHeight() + 4
+  elseif C_Timer and C_Timer.After then
+    -- once per recipe: a material or a piece of gear has no such text, and is not asked again
+    BW.effectTried = BW.effectTried or {}
+    local want = BW.selected
+    if want and not BW.effectTried[want] then
+      BW.effectTried[want] = true
+      C_Timer.After(0.4, function() if BW.selected == want then BW.renderDetail() end end)
+    end
+  end
   if not r.learnKnown then
     local note = poolGet("text", newText)
     note:ClearAllPoints()
