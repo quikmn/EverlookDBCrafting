@@ -420,7 +420,7 @@ function TF.model(s, plan, o)
   m.main = { step = ("Step 1 of %d: %s"):format(#steps, first.key == "ah" and "buy" or "go"), headline = first.headline,
     body = first.body, buttons = {} }
   if first.send then
-    m.main.buttons[#m.main.buttons + 1] = { label = "Add to the AH list", fn = o.onSend and function() o.onSend(first.buy) end,
+    m.main.buttons[#m.main.buttons + 1] = { label = "Add to the AH list", fn = o.onSend and function(button) o.onSend(first.buy, button) end,
       tip = { "Add to the AH list", ("Puts everything on EverlookDB Auctions' shopping list \"%s\"."):format(TF.LIST) } }
   end
   if first.npc or first.pin then
@@ -1005,10 +1005,19 @@ function TF.live(redraw, onDetails, detailsNote)
       set.tradeGoal, st.picking, st.pending = key, false, nil
       redraw()
     end,
-    onSend = function(items)
+    onSend = function(items, button)
       local ok, msg = Fv().sendList(TF.LIST, items, nil, { source = "EverlookDB Crafting \194\183 Merchant's Favor plan",
         why = ("Merchant's Favor plan for %s: writs, crates and their items"):format((UnitName and UnitName("player")) or "you") })
-      if ok ~= nil then ns.print(ok and msg or ("couldn't make the list: " .. tostring(msg))) end
+      if ok == nil then return end
+      -- the coin sound, the button flashes "Added", and a card says where the list is (Map.lua's cheer)
+      local api = rawget(_G, "EverlookDBAuctionsAPI")
+      local openFn = api and (api.openShoppingList or api.openList)
+      ns.cheer({ button = button and button.label and button or nil, ok = ok, icon = ok and "check" or "map",
+        title = ok and "Added to your auction house list" or "Nothing added", who = ok and ('"%s"'):format(TF.LIST) or nil,
+        place = ok and msg or tostring(msg), err = not ok and tostring(msg) or nil,
+        dist = ok and (openFn and nil or "At the auction house: its Shopping tab") or nil,
+        open = ok and openFn and { label = "Open list", fn = function() pcall(openFn, TF.LIST) end } or nil,
+        done = ok and "Added" or "Not added", chime = ok })
     end })
 end
 
