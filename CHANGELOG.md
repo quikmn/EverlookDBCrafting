@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.33.1 (2027-01-02)
+
+- The Merchant's Favor plan has a Recalculate button, on the goal card and on the plan card. Scan the auction house, press it, and the plan is worked out again with the new prices. A card says what the goal costs now and what it cost before.
+- Both cards say how old the prices are: "Prices from your auction house scan 10 min ago", and whether some are older than 2 days.
+- The Value my time setting now explains that it also counts in the Favor plan: a higher value means fewer, bigger crates.
+
 ## v0.33.0 (2027-01-02)
 
 - The Merchant's Favor plan counts your time. Each crate costs about 20 seconds to buy, fill and hand in, plus the cast of every craft its bundle needs. That time is counted at your Value my time setting (1g per 10 minutes by default), so a crate that needs 4 long crafts for 10 Favor no longer wins just because its materials are cheap.
