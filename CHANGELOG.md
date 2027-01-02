@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.33.2 (2027-01-02)
+
+- Customize selection in the Merchant's Favor plan has a Save and plan button. Your ticks were already kept for the character as you made them; the button now opens the plan for them (the crates, the auction house list and the steps) and says Saved. It replaces Back to the goals, which did not fit in a narrow window. Change goal on the plan still goes back to the goals.
+
 ## v0.33.1 (2027-01-02)
 
 - The Merchant's Favor plan has a Recalculate button, on the goal card and on the plan card. Scan the auction house, press it, and the plan is worked out again with the new prices. A card says what the goal costs now and what it cost before.
