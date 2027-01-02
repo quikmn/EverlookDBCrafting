@@ -1,5 +1,13 @@
 # EverlookDB Crafting
 
+## v0.31.3 (2027-01-02)
+
+- The Merchant's Favor plan takes the route to Honored in the game's order: the Shipping Label (your first filled Waylaid Crate, +2,000 reputation), You're Hired! (3 more crates, +3,000) and Special Deliveries (3 writs, +4,000). From Neutral that is exactly the 9,000 Honored needs, and Honored opens every Merchant's Favor recipe. Before, the Shipping Label had no step of its own and You're Hired! came first.
+- Those three quests now always come before anything else in the plan. The plan no longer picks writs or Crate Return receipts in their place: receipts don't count for Special Deliveries.
+- The 3 writs for Special Deliveries are the cheapest in gold, no longer the cheapest per reputation: once Special Deliveries gets you to your goal, the extra reputation from a dearer writ buys nothing. The AH list only has opened Craftsman's Writs this character hasn't done. It never has a sealed writ, because a sealed writ opens into a random writ that could be one you have already done. Each writ counts once per character.
+- Each quest step names Marcy Baker (Redridge Mountains 9.6 70.9) or Dokimi (The Barrens 50.1 29.3) and has a Map button. The crates step counts only the crates left after the quests ("Fill 82 more Waylaid Crates").
+- The Shipping Label's 50 Merchant's Favor now counts toward your recipes, so the plan asks for slightly fewer crates.
+
 ## v0.31.2 (2027-01-02)
 
 - Customize selection is grouped by profession. Each profession the addon reads for this character has a header with its icon, "6 of 14 included", the Favor of what is included, and its own Include tick box. Untick it to leave the whole profession out of the goals, the Favor, the crates, the AH list and the steps. Tick it again to get its suggested recipes back. The box shows a bar when only some of its recipes are included. The chevron on the header hides or shows its recipes.
