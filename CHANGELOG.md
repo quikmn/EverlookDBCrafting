@@ -1,6 +1,6 @@
 # EverlookDB Crafting
 
-## v0.31.4 (2027-01-02)
+## v0.31.5 (2027-01-02)
 
 - The Merchant's Favor plan leaves out bind-on-pickup items your class can never use. A priest no longer gets Idol of the Dream, Libram of Holy Alacrity, Totem of Thunder or plate. They bind to the crafter, so no one else could use them either. Customize selection still lists them, with the reason: "BoP, priests can't use it".
 
