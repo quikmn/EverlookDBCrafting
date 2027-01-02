@@ -2010,6 +2010,13 @@ step("asks: the route's character asks an alt; on the alt a toast and a list, Fi
   eq(asks[1].left, 2, "two items to send")
   eq(A.summary(asks[1]), ("17 %s, 8 %s"):format((ns.itemInfo(SILK)), (ns.itemInfo(DYE))), "the toast's items")
   check(A.toast(), "no toast")
+  -- Don't show again: no toast, no list at the mailbox, until the list changes
+  A.hide(A.forMe()[1])
+  check(not A.toast(), "a hidden list brings no toast")
+  check(A.hidden(A.forMe()[1]), "hidden")
+  EverlookCraftDB.asks["Player-1-Tester"].at = at + 1
+  check(not A.hidden(A.forMe()[1]), "a changed list shows again")
+  check(A.toast(), "no toast")
   check(EverlookCraftAskToast.title:GetText():find("Crafting plan on Tester needs things from Isa", 1, true), "toast: " .. tostring(EverlookCraftAskToast.title:GetText()))
   -- at the mailbox: Fill mail to Tester, from the bags, the silk split
   local keepC = C_Container

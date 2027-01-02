@@ -107,6 +107,27 @@ end
 
 -- Every ask for this character: { { guid, from, at, skill, items = { { id, n, sent, left } }, left (items still to
 -- send) } }, the newest first. Not for the character's own route.
+-- "Don't show again": this character is not shown this list by itself again (no toast at login, no list at the mailbox)
+-- until the route asks something new of it (the ask's `at` changes only with the list).
+-- EverlookCraftDB.asksHidden["Isa@<route guid>"] = the ask's at
+local function hiddenKey(ask)
+  local me = ns.me and ns.me()
+  return me and ask and ask.guid and (short(me.name) .. "@" .. ask.guid) or nil
+end
+function A.hidden(ask)
+  local k = hiddenKey(ask)
+  local h = k and EverlookCraftDB and EverlookCraftDB.asksHidden
+  return (h and h[k] ~= nil and h[k] == ask.at) or false
+end
+function A.hide(ask)
+  local k = hiddenKey(ask)
+  if not k or not EverlookCraftDB then return end
+  EverlookCraftDB.asksHidden = EverlookCraftDB.asksHidden or {}
+  EverlookCraftDB.asksHidden[k] = ask.at or 0
+  if A.frame then A.frame:Hide() end
+  if A.toastFrame then A.toastFrame:Hide() end
+end
+
 function A.forMe()
   local me = ns.me and ns.me()
   local guid = ns.guid()
@@ -298,9 +319,13 @@ local function makeToast()
   f.later = UI.Button(f, "Later", function() f:Hide() end, 70)
   f.later:SetHeight(20)
   f.later:SetPoint("RIGHT", f.show, "LEFT", -6, 0)
+  f.never = UI.Button(f, "Don't show again", function() A.hide(f.ask) end, 130)
+  f.never:SetHeight(20)
+  f.never:SetPoint("RIGHT", f.later, "LEFT", -6, 0)
+  UI.Tooltip(f.never, "Don't show again", "Not shown again for this list: no toast at login, no list at the mailbox. A new list from the crafter shows again.")
   f.when = text(f, T.fontSmall + 1, T.muted)
   f.when:SetPoint("BOTTOMLEFT", PAD, 14)
-  f.when:SetPoint("RIGHT", f.later, "LEFT", -6, 0)
+  f.when:SetPoint("RIGHT", f.never, "LEFT", -6, 0)
   f:Hide()
   A.toastFrame = f
   return f
@@ -310,11 +335,12 @@ end
 function A.toast()
   local me = ns.me and ns.me()
   for _, ask in ipairs(A.forMe()) do
-    if ask.left > 0 then
+    if ask.left > 0 and not A.hidden(ask) then
       local f = makeToast()
+      f.ask = ask
       f.title:SetText(("Crafting plan on %s needs things from %s"):format(short(ask.from), short(me and me.name)))
-      f.body:SetText(A.summary(ask))
-      f.when:SetText(("asked at %s"):format(clock(ask.at)))
+      f.body:SetText(("%s  |cff8d94a3· asked at %s|r"):format(A.summary(ask), clock(ask.at)))
+      f.when:SetText("")
       f:Show()
       return ask
     end
@@ -341,10 +367,14 @@ local function makeWindow()
   f.fill = UI.Button(f, "Fill mail", function() A.fillNow() end, 150, "accent")
   f.fill:SetHeight(22)
   f.fill:SetPoint("BOTTOMRIGHT", -PAD, 10)
+  f.never = UI.Button(f, "Don't show again", function() A.hide(A.forMe()[1]) end, 150)
+  f.never:SetHeight(22)
+  f.never:SetPoint("BOTTOMLEFT", PAD, 10)
+  UI.Tooltip(f.never, "Don't show again", "Not shown again for this list: no toast at login, no list at the mailbox. A new list from the crafter shows again.")
   UI.Tooltip(f.fill, "Fill mail", "Opens Send Mail with the recipient and attaches what is still to send from your bags (a stack split when needed). You press Send.")
   f.hint = text(f, T.fontSmall + 1, T.muted)
-  f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 16)
-  f.hint:SetPoint("RIGHT", f.fill, "LEFT", -8, 0)
+  f.hint:SetPoint("BOTTOMLEFT", PAD + 2, 40)
+  f.hint:SetPoint("RIGHT", -PAD, 0)
   UI.CloseOnEscape(f)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
   f:Hide()
@@ -437,7 +467,8 @@ function A.render()
     end
   end
   for i = n + 1, #f.rows do f.rows[i]:Hide() end
-  f:SetHeight(56 + math.max(1, n) * ROW + 46)
+  f.never:SetShown(ask ~= nil and ask.left > 0)
+  f:SetHeight(56 + math.max(1, n) * ROW + 70)
 end
 
 function A.open()
@@ -493,7 +524,7 @@ end)
 ns.on("MAIL_SHOW", function()
   -- at the mailbox with something to send: the list opens by itself
   local ask = A.forMe()[1]
-  if ask and ask.left > 0 then A.open() end
+  if ask and ask.left > 0 and not A.hidden(ask) then A.open() end
 end)
 for _, e in ipairs({ "MAIL_CLOSED", "BAG_UPDATE_DELAYED" }) do
   ns.on(e, function() if A.frame and A.frame:IsShown() then A.render() end end)
