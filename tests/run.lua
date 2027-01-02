@@ -1224,6 +1224,42 @@ step("the planner page and the guide window build and show a route", function()
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("the guide: what the rest costs at today's prices, and Recalculate plans again with them and says what it saves", function()
+  local G, Pl = ns.guide, ns.plans
+  ns.guide.open(197); G.render()
+  local f = EverlookCraftGuide
+  local rt = Pl.saved(197)
+  local left = Pl.shopping(rt, Pl.skillNow(197)).total
+  check(f.recalc:IsShown(), "Recalculate shown")
+  check(f.cost:GetText():find(G.leftMoney(left), 1, true) and f.cost:GetText():find(" left$"), "the cost beside Recalculate: " .. tostring(f.cost:GetText()))
+  check(not f.cost:GetText():find("%", 1, true), "no price move yet: " .. f.cost:GetText())
+  -- prices went up by half since the route was planned: the line says so
+  local keepUnit = ns.prices.unit
+  ns.prices.unit = function(id) local p, w = keepUnit(id); if p then return p * 1.5, w end end
+  G.render()
+  check(f.cost:GetText():find("%(%+%d+%%%)"), "price move: " .. f.cost:GetText())
+  -- Recalculate: a new route at these prices, and one line comparing the two
+  local card
+  local keepCheer, keepReady = ns.cheer, ns.prices.readiness
+  ns.cheer = function(c) card = c end
+  ns.prices.readiness = function() return { ok = true } end
+  local said
+  local keepPrint = ns.print
+  ns.print = function(m) said = m end
+  G.recalculate(f.recalc)
+  ns.print = keepPrint
+  check(Pl.busy(), "working it out: " .. tostring(said))
+  eq(f.recalc.label:GetText(), "Working...", "the button while it works")
+  local new = Pl.wait()
+  check(new and new ~= rt, "a new route")
+  check(card and card.title:find("left", 1, true) and card.done == "Recalculated", "the result line: " .. tostring(card and card.title))
+  G.render()
+  eq(f.recalc.label:GetText(), "Recalculate", "the button after")
+  check(not f.cost:GetText():find("%", 1, true), "planned at these prices: " .. f.cost:GetText())
+  ns.cheer, ns.prices.unit, ns.prices.readiness = keepCheer, keepUnit, keepReady
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 step("the shopping list: have / need, cost of what is short, where; ticks off as it lands; patterns and fees", function()
   local rt = ns.plans.calculate(197, 200, 120)
   check(rt, "no route")

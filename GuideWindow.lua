@@ -3445,9 +3445,20 @@ local function makeFrame()
   f.refresh = UI.IconButton(f, "refresh", "Refresh", function() G.refresh() end, 22, "R")
   f.refresh.tipBody = "Counts your bags again and updates have / need now. The route stays the same (New route from your skill now plans a new one). The guide also updates by itself a moment after your bags change."
   f.titleBar:AddRight(f.refresh, 2)
+  -- plan the same route again with the prices you have now (after an AH scan): the cost line says what changed
+  f.recalc = UI.Button(f, "Recalculate", function(self) G.recalculate(self) end, 90)
+  f.recalc:SetHeight(18)
+  U.SetFont(f.recalc.label, T.fontSmall + 1)
+  f.recalc:SetPoint("TOPRIGHT", -PAD, -31)
+  UI.Tooltip(f.recalc, "Recalculate", "Works out the cheapest route again, from your skill now to the same target, with the auction prices you have now. Scan the auction house first for today's prices. Recipes you left out stay left out; Undo in the planner brings the old route back.")
+  -- what the rest of the route costs at the prices you have now, beside Recalculate (G.costText)
+  f.cost = text(f, T.font, T.text)
+  f.cost:SetPoint("RIGHT", f.recalc, "LEFT", -8, 0)
+  f.cost:SetWordWrap(false)
   f.sub = text(f, T.font, T.muted)
   f.sub:SetPoint("TOPLEFT", PAD + 2, -34)
-  f.sub:SetPoint("RIGHT", -PAD, 0)
+  f.sub:SetPoint("RIGHT", f.cost, "LEFT", -8, 0)
+  f.sub:SetWordWrap(false)
   f.bar = ns.widgets.SkillBar(f, W - 2 * PAD - 4, T, 8)
   f.bar:SetPoint("TOPLEFT", PAD + 2, -52)
 
@@ -3837,6 +3848,8 @@ function G.render()
     for _, r in ipairs(f.rows) do r:Hide() end
     f.queue:SetUsable(false)
     f.reset:Hide()
+    f.recalc:Hide()
+    f.cost:Hide()
     f.plan:Show()
     f.banner:Hide()
     f.capBanner:Hide()
@@ -3848,15 +3861,12 @@ function G.render()
   f.titleBar:SetTitle(ns.profName(rt.skill) .. " guide")
   local ci, cst = ns.plans.currentStep(rt, skillNow)
   -- a route for a profession this character hasn't learned (yet): said so, not "Skill ?"
-  -- when this route was planned, so Start over shows: "new route at 11:10" for an hour (green), then its date
   local planned = ""
-  if rt.at and date and time then
-    local age = time() - rt.at
-    planned = age < 3600 and ("  \194\183  |cff6fd16fnew route at %s|r"):format(date("%H:%M", rt.at))
-      or ("  \194\183  planned %s"):format((date("%d %b", rt.at):gsub("^0", "")))
-  end
   -- planned with vendor prices only: said until it is planned again with auction prices
   if rt.unchecked then planned = planned .. "  \194\183  |cffffb040not price-checked: scan the AH, then Recalculate|r" end
+  f.recalc:Show()
+  f.recalc:SetUsable(not ns.plans.busy())
+  f.recalc:SetText(ns.plans.busy() and "Working..." or "Recalculate")
   f.sub:SetText(("%s %d  \194\183  %s%s"):format(skillNow and ("Skill " .. skillNow .. " /") or "Not learned yet, route to", rt.to,
     ci and ("step %d of %d"):format(ci, #rt.steps) or (rt.stall and "route stops at " .. rt.stall or "done!"), planned))
   f.bar:Set(skillNow or rt.from, 0, rt.to)
@@ -3866,6 +3876,9 @@ function G.render()
   local okRows, rows = pcall(G.rows, rt, skillNow)
   ns.stock.memo = nil
   if not okRows then error(rows, 0) end
+  -- what the rest of the route costs at the prices you have now, after the rows worked out its shopping list
+  f.cost:SetText(G.costText(rt, G.shop and G.shop.total))
+  f.cost:Show()
   -- the banner: a pattern only a far vendor sells; everything under it moves down by its height
   local ch = G.paintCap(f, rt)
   local bh = ch + G.paintBanner(f, rt, ch)
@@ -4057,6 +4070,52 @@ function G.render()
   f.send:SetUsable(#items > 0)
 end
 
+-- The cost beside Recalculate: what the rest of the route still costs at the prices you have now (left: Pl.shopping's
+-- total, less what you own), "48g left", in whole gold from 10g; "48g+ left" when something has no price yet. When prices
+-- moved by G.COST_MOVE or more since the route was planned (Plans.priceCheck), "(+8%)" in yellow: Recalculate plans
+-- again with them.
+G.COST_MOVE = 0.02
+function G.leftMoney(c)
+  if c >= 100000 then return ns.money(math.floor(c / 10000 + 0.5) * 10000) end
+  return ns.money(c)
+end
+function G.costText(rt, left)
+  if not left then return "" end
+  -- something without a price yet: at least this much, "49g+ left"
+  local unpriced = G.shop and G.shop.unpriced or 0
+  local s = G.leftMoney(left) .. (unpriced > 0 and "|cffffb040+|r" or "") .. " left"
+  local _, _, share = ns.plans.priceCheck(rt)
+  if share and math.abs(share) >= G.COST_MOVE then
+    local pct = math.floor(share * 100 + (share > 0 and 0.5 or -0.5))
+    s = s .. (" |cffffd100(%s%d%%)|r"):format(pct > 0 and "+" or "", pct)
+  end
+  return s
+end
+-- Recalculate: the same target from your skill now, with the prices you have now; the recipes you left out stay out.
+-- When it is done, one line compares the two routes at today's prices: what the rest of the old one costs now against
+-- the new one.
+function G.recalculate(button)
+  local skill = skillOf()
+  local rt = skill and ns.plans.saved(skill)
+  if not rt or ns.plans.busy() then return end
+  local now = ns.plans.skillNow(skill)
+  local before = ns.plans.shopping(rt, now).total
+  G.viewStep, G.lastMark = nil, nil
+  local job, err = ns.plans.calculateAsync(skill, rt.to, nil, { gate = true, onDone = function(new)
+    if not new then return end
+    local after = ns.plans.shopping(new, ns.plans.skillNow(skill)).total
+    local saves = before - after
+    local title = saves >= 100 and ("%s left, saves %s"):format(ns.money(after, true), ns.money(saves, true))
+      or ("%s left to buy"):format(ns.money(after, true))
+    ns.cheer({ button = G.frame and G.frame.recalc or button, ok = true, icon = "check", title = title,
+      who = "Recalculated with the prices you have now",
+      place = saves >= 100 and ("The old route would cost %s at these prices."):format(ns.money(before, true))
+        or "The route you had is still the cheapest at these prices.",
+      done = "Recalculated", chime = false })
+  end })
+  if not job then ns.print(err) end
+  G.render()
+end
 -- "New route from your skill now", answered in the card: Replace works one out (the current route is kept under
 -- Earlier routes, with its marks), Keep changes nothing
 function G.newRoute(yes)
