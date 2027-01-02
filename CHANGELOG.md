@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.32.0 (2027-01-02)
+
+- The guide shows what the rest of your route costs at the prices you have now, next to a new Recalculate button: "49g left". When something has no price yet it says "49g+ left". When prices have moved 2% or more since the route was planned, it adds the change in yellow: "49g left (+8%)".
+- Recalculate plans the route again, from your skill now to the same target, with the prices you have now. Scan the auction house, come back and press it. When it is done, one line says what the rest costs now and what the new route saves against the old one at the same prices. Recipes you left out stay left out, and Undo in the planner brings the old route back.
+- The line under the guide's title no longer says when the route was planned, to make room for the cost.
+
 ## v0.31.5 (2027-01-02)
 
 - The Merchant's Favor plan leaves out bind-on-pickup items your class can never use. A priest no longer gets Idol of the Dream, Libram of Holy Alacrity, Totem of Thunder or plate. They bind to the crafter, so no one else could use them either. Customize selection still lists them, with the reason: "BoP, priests can't use it".
