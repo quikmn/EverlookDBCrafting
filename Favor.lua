@@ -336,8 +336,25 @@ F.PLAN_MAX = 400 -- crates at most in one plan
 -- Returns { crates, favor, gold, short (why the goal wasn't reached), hired (the step, once counted), picks = { { c, n,
 -- favor, gold, fills = { { id, n, count } } } } (most first), buy = { { id, n } } (the auction house), vendor = { { id,
 -- n } }, crafts = { { recipe, n } } }
+-- The time a crate takes you: buying it and its bundle, filling it and handing it in (F.CRATE_SECONDS), and the crafts
+-- when its bundle is crafted (each craft's cast, Plans.castTime). The plan counts it at what your time is worth
+-- (o.perSecond copper a second, else the "value my time" setting, gold per 10 minutes), so a crate that takes 4 long
+-- crafts for 10 Favor can lose to one that fills from the auction house for 40. F.FAST: time before gold (the
+-- fewest-hours mix).
+F.CRATE_SECONDS, F.FAST = 20, 10000
+function F.fillSeconds(opt, buy)
+  if opt.how ~= "craft" or not opt.via or (buy or 0) <= 0 then return 0 end
+  local crafts = math.ceil(buy / (opt.via.yield or 1) - 1e-6)
+  return crafts * (ns.plans.castTime(opt.via.spell) or 3)
+end
+function F.perSecond()
+  local s = ns.settings and ns.settings() or {}
+  return (tonumber(s.timeGold) or 0) * 10000 / 600
+end
+
 function F.plan(rows, goal, o)
   o = o or {}
+  local perSec = o.perSecond or F.perSecond()
   local byCrates = o.unit == "crates"
   local haveRaw, qtyRaw = o.have or have, o.qty or F.ahQty
   local haveMemo, qtyMemo = {}, {}
@@ -357,7 +374,7 @@ function F.plan(rows, goal, o)
     if not q then return math.huge end
     return math.max(0, q - (usedAH[id] or 0))
   end
-  local plan = { crates = 0, favor = 0, gold = 0, picks = {}, buy = {}, vendor = {}, crafts = {} }
+  local plan = { crates = 0, favor = 0, gold = 0, seconds = 0, picks = {}, buy = {}, vendor = {}, crafts = {} }
   local pickOf, buyIdx, vendIdx, craftIdx = {}, {}, {}, {}
   local function add(list, idx, id, n)
     if n <= 0 then return end
@@ -392,10 +409,15 @@ function F.plan(rows, goal, o)
     local best
     for _, opt in ipairs(res.options) do
       local cost, own, buy = fillCost(opt)
-      if cost and (not best or cost < best.cost) then best = { opt = opt, cost = cost, own = own, buy = buy } end
+      if cost then
+        local secs = F.fillSeconds(opt, buy)
+        local worth = cost + secs * perSec
+        if not best or worth < best.worth then best = { opt = opt, cost = cost, own = own, buy = buy, secs = secs, worth = worth } end
+      end
     end
     if not best then return nil end
-    return { res = res, cost = crateCost + best.cost, crateOwn = crateOwn, crateCost = crateCost, fill = best }
+    return { res = res, cost = crateCost + best.cost, secs = F.CRATE_SECONDS + best.secs, crateOwn = crateOwn,
+      crateCost = crateCost, fill = best }
   end
   local cands = {}
   for _, res in ipairs(rows or {}) do
@@ -408,7 +430,8 @@ function F.plan(rows, goal, o)
     for _, res in ipairs(cands) do
       local x = nextOf(res)
       if x then
-        local key = byCrates and x.cost or x.cost / res.c.favor
+        local worth = x.cost + x.secs * perSec
+        local key = byCrates and worth or worth / res.c.favor
         if not bestKey or key < bestKey - 1e-9 or (math.abs(key - bestKey) <= 1e-9 and res.c.favor > best.res.c.favor) then
           best, bestKey = x, key
         end
@@ -454,6 +477,7 @@ function F.plan(rows, goal, o)
     if p.fillIdx[opt.id] then p.fillIdx[opt.id].count = p.fillIdx[opt.id].count + 1
     else p.fillIdx[opt.id] = { id = opt.id, n = opt.n, count = 1 }; p.fills[#p.fills + 1] = p.fillIdx[opt.id] end
     plan.crates, plan.favor, plan.gold = plan.crates + 1, plan.favor + c.favor, plan.gold + best.cost
+    plan.seconds = plan.seconds + best.secs
     local h = o.hired
     if h and not h.done and not plan.hired and plan.crates >= (h.crates or 3) + (o.labelDone == false and 1 or 0) then
       plan.hired, plan.favor = h, plan.favor + (h.favor or 0)

@@ -371,6 +371,21 @@ step("bulk plan: the cheapest mix for a Favor goal, within what the auction hous
   check(F.sendPlan(plan), "sent")
   eq(sent.name, F.PLAN_LIST, "the bulk list")
   check(not F.sendPlan(F.plan(rows, 0, { have = none })), "no plan, nothing sent")
+  -- time counts: fabrics from crafted bolts is cheapest in gold (linen at 1c), but 20 crafts a crate; the fewest-hours
+  -- mix takes the herb crates, which fill from the auction house
+  PRICES = { [PEACE] = 10, [SILVER] = 5, [EARTH] = 30, [MAGE] = 40, [BRIAR] = 50, [HERBS] = 50,
+    [LINEN] = 1, [BOLT] = 120, [FABRICS] = 100 }
+  rows = { F.evaluate(F.crate(HERBS)), F.evaluate(F.crate(FABRICS)) }
+  local cheap = F.plan(rows, 10, { have = none, perSecond = 0 })
+  eq(cheap.picks[1].c.id, FABRICS, "gold only: fabrics")
+  local cast = ns.plans.castTime(cheap.crafts[1][1].spell)
+  eq(cheap.seconds, F.CRATE_SECONDS + 20 * cast, "one crate and its 20 crafts")
+  local quick = F.plan(rows, 10, { have = none, perSecond = F.FAST })
+  eq(quick.picks[1].c.id, HERBS, "fewest hours: herbs"); eq(quick.crates, 2, "two herb crates")
+  eq(quick.seconds, 2 * F.CRATE_SECONDS, "no crafts"); eq(#quick.crafts, 0, "nothing to craft")
+  check(quick.gold > cheap.gold, "more gold for less time")
+  eq(ns.tradeFocus.hours(40 * 60), "about 40 min", "minutes"); eq(ns.tradeFocus.hours(6 * 3600 + 8 * 60), "about 6 h 10 min", "hours")
+  check(ns.tradeFocus.mixText(cheap):find("^1 crate, 20 crafts, "), "the mix in words: " .. ns.tradeFocus.mixText(cheap))
   PRICES = saved
 end)
 

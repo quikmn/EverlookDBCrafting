@@ -112,12 +112,21 @@ function TF.goals(s, plan, o)
       g.wp = W().plan(wrows, g.repNeed, { have = have, qty = qty, steps = steps, crateCost = crateCost,
         labelDone = s.quests.label, receipt = receipt or nil })
       g.favorNeed = math.max(0, g.favor + g.wp.receiptFavor - (s.favor or 0) - g.wp.favor)
-      g.fp = Fv().plan(frows, g.favorNeed, { have = have, qty = qty, labelDone = s.quests.label,
-        hired = not g.wp.hired and hired or nil })
+      -- the crate mix: at what your time is worth (the default), or the fewest hours (settings().favorFast); the
+      -- other one too, side by side in the plan
+      local fast = ns.settings().favorFast and true or false
+      local function favorPlan(quick)
+        return Fv().plan(frows, g.favorNeed, { have = have, qty = qty, labelDone = s.quests.label,
+          hired = not g.wp.hired and hired or nil, perSecond = quick and Fv().FAST or nil })
+      end
+      g.fp, g.fast = favorPlan(fast), fast
+      if g.favorNeed > 0 then g.fpAlt = favorPlan(not fast) end
       -- "You're Hired!" taken for reputation needs its crates bought too: at least that many in the crate plan
       local need = g.wp.hired and hired and (hired.crates + (s.quests.label and 0 or 1)) or 0
       if g.fp.crates < need then
-        g.fp = Fv().plan(frows, need, { unit = "crates", have = have, qty = qty, labelDone = s.quests.label })
+        g.fp = Fv().plan(frows, need, { unit = "crates", have = have, qty = qty, labelDone = s.quests.label,
+          perSecond = g.fast and Fv().FAST or nil })
+        g.fpAlt = nil
         g.hiredCrates = true
       end
       g.gold = g.fp.gold + g.wp.gold - (g.wp.hired and TF.hiredGold(g.wp) or 0)
@@ -142,7 +151,8 @@ function TF.goalsNow(s, plan, only)
   for _ in pairs(s.known) do known = known + 1 end
   for _ in pairs(s.writDone) do done = done + 1 end
   local key = table.concat({ s.side, s.value, s.favor or -1, known, done, tostring(s.quests.label), tostring(s.quests.hired),
-    tostring(s.quests.special), s.level or 0, TF.gen, math.floor((time and time() or 0) / 60), only or "*" }, ":")
+    tostring(s.quests.special), s.level or 0, TF.gen, math.floor((time and time() or 0) / 60), only or "*",
+    tostring(ns.settings().favorFast), tostring(ns.settings().timeGold) }, ":")
   if memo and memo.key == key then return memo.goals end
   local goals = TF.goals(s, plan, { only = only })
   memo = { key = key, goals = goals }
@@ -150,6 +160,23 @@ function TF.goalsNow(s, plan, only)
 end
 local prevStock = ns.onStock
 ns.onStock = function() TF.gen = TF.gen + 1; if prevStock then prevStock() end end
+
+-- time in words: "about 6 h 10 min", "about 40 min"
+function TF.hours(secs)
+  local m = math.floor((secs or 0) / 60 + 0.5)
+  if m < 60 then return ("about %d min"):format(math.max(1, m)) end
+  local h, r = math.floor(m / 60), m % 60
+  r = math.floor(r / 10 + 0.5) * 10
+  if r == 60 then h, r = h + 1, 0 end
+  return r > 0 and ("about %d h %d min"):format(h, r) or ("about %d h"):format(h)
+end
+-- a crate mix in one phrase: "369 crates, 1,476 crafts, 166g 79s, about 6 h"
+function TF.mixText(fp)
+  local crafts = 0
+  for _, c in ipairs(fp.crafts or {}) do crafts = crafts + c[2] end
+  return ("%s %s%s, %s, %s"):format(commas(fp.crates), plural(fp.crates, "crate"),
+    crafts > 0 and (", %s %s"):format(commas(crafts), plural(crafts, "craft")) or "", ns.money(fp.gold, true), TF.hours(fp.seconds))
+end
 
 -- the gold the writs plan counted for "You're Hired!"'s crates (the crate plan prices them instead)
 function TF.hiredGold(wp)
@@ -428,6 +455,19 @@ function TF.model(s, plan, o)
       fn = first.pin or function() ns.map.pin(first.npc, { why = "Go to", what = first.what, source = m.title }) end }
   end
   m.main.buttons[#m.main.buttons + 1] = { label = "Change goal", style = "normal", fn = o.onPick and function() o.onPick(nil, true) end }
+  -- the two crate mixes side by side (crates, gold, hours), the one in the plan first, and a button to switch
+  local alt = g.fpAlt
+  if alt and g.fp.crates > 0 and alt.crates > 0 and alt.crates ~= g.fp.crates and not alt.short then
+    local cur, other = TF.mixText(g.fp), TF.mixText(alt)
+    m.main.mix = g.fast and ("Fewest hours: %s. Cheapest at your time value: %s."):format(cur, other)
+      or ("Crates at your time value (%s per 10 min): %s. Fewest hours: %s."):format(ns.money((tonumber(ns.settings().timeGold) or 0) * 10000, true), cur, other)
+    m.main.body = (m.main.body and (m.main.body .. "\n") or "") .. m.main.mix
+    m.main.buttons[#m.main.buttons + 1] = { label = g.fast and "Use the cheapest crates" or "Use fewer crates", style = "normal",
+      fn = o.onMix and function() o.onMix(not g.fast) end,
+      tip = { g.fast and "Use the cheapest crates" or "Use fewer crates", g.fast
+        and "Plans the crates by gold, counting your time at the value set in Settings (Value my time)."
+        or "Plans the crates that take the least time: fewer crates and fewer crafts, more gold." } }
+  end
   m.next = {}
   for i = 2, math.min(#steps, 4) do
     local e = steps[i]
@@ -1001,6 +1041,7 @@ function TF.live(redraw, onDetails, detailsNote)
       redraw()
     end,
     onCustomize = function() st.customizing = true; redraw() end,
+    onMix = function(quick) ns.settings().favorFast = quick or nil; TF.gen = TF.gen + 1; redraw() end,
     onPlan = function(key)
       set.tradeGoal, st.picking, st.pending = key, false, nil
       redraw()
