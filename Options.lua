@@ -66,7 +66,7 @@ setting("fetchcheap", "fetchCheap", "Also take cheap vendor goods from alts",
   "When you log on to a character anyway, also mail the cheap vendor goods it holds (dyes, thread) instead of buying them.",
   { "alts", "vendor", "cheap", "dye", "thread" }, routeChanged)
 app:Setting({ key = "timegold", type = "number", label = "Value my time (gold per 10 min of crafting)", min = 0, max = 10, step = 0.25,
-  fmt = "%.2fg", desc = "Crafting takes long on WoW Forever (a 36 s cast is six minutes for ten). When two recipes cost about the same, the route takes the faster one: each craft's time counts at this much gold per 10 minutes. It only breaks close choices and is never in the costs shown. 0: off. Applies to the next route you calculate.",
+  fmt = "%.2fg", desc = "Crafting takes long on WoW Forever (a 36 s cast is six minutes for ten). When two recipes cost about the same, the route takes the faster one: each craft's time counts at this much gold per 10 minutes. It only breaks close choices and is never in the costs shown; applies to the next route you calculate. The Merchant's Favor plan counts each crate's time (filling, handing in and its crafts) at this value too, so a higher value means fewer, bigger crates. 0: off.",
   keywords = { "time", "cast", "minutes", "faster", "value" }, default = ns.DEFAULTS.settings.timeGold,
   get = function() return S().timeGold end, set = function(v) S().timeGold = math.floor(v * 100 + 0.5) / 100 end })
 setting("avoidfar", "avoidFarPatterns", "Avoid patterns that need a long trip",

@@ -161,6 +161,28 @@ end
 local prevStock = ns.onStock
 ns.onStock = function() TF.gen = TF.gen + 1; if prevStock then prevStock() end end
 
+-- How old the prices behind a goal are: its auction house items' newest price ("Prices from your auction house scan
+-- 12 min ago."), with the oldest when it is past Prices.FRESH (2 days)
+function TF.priceAge(g)
+  local ids = {}
+  for _, list in ipairs({ g.fp and g.fp.buy or {}, g.wp and g.wp.buy or {} }) do
+    for _, it in ipairs(list) do ids[#ids + 1] = it[1] end
+  end
+  if #ids == 0 then return "" end
+  local newest, oldest = ns.prices.ages(ids)
+  if not newest then return "No auction house prices yet: scan the auction house, then Recalculate." end
+  local s = ("Prices from your auction house scan %s ago."):format(ns.prices.ageText(newest))
+  if oldest and oldest > ns.prices.FRESH then s = s .. (" Some are %s old."):format(ns.prices.ageText(oldest)) end
+  return s
+end
+
+-- the Recalculate button for a card: plans again with the prices you have now
+function TF.recalcButton(o, g)
+  return { label = "Recalculate", style = "normal",
+    fn = o.onRecalc and function(b) o.onRecalc(b, g and not g.unpriced and g.gold or nil) end,
+    tip = { "Recalculate", "Plans again with the auction house prices you have now. Scan the auction house first for today's prices. Your time counts at Value my time (Crafting settings, Skill-up planner)." } }
+end
+
 -- time in words: "about 6 h 10 min", "about 40 min"
 function TF.hours(secs)
   local m = math.floor((secs or 0) / 60 + 0.5)
@@ -417,12 +439,13 @@ function TF.model(s, plan, o)
     end
     local c = byKey[goals.cheapest]
     local verdict = c.unpriced and "Scan the auction house: no goal has a full price yet."
-      or ("Cheapest: %s, %s."):format(c.short, ns.money(c.gold, true))
+      or ("Cheapest: %s, %s. %s"):format(c.short, ns.money(c.gold, true), TF.priceAge(c))
     m.main = { step = "Step 1: pick the goal", headline = "Where do you want to get to?",
       choice = { rows = rows, verdict = verdict },
       buttons = { { label = "Plan this goal", fn = o.onPlan and function() o.onPlan(pickedKey) end },
         { label = "Customize selection", style = "normal", fn = o.onCustomize,
-          tip = { "Customize selection", "Every Merchant's Favor recipe for your professions, by profession, with its Favor and standing: tick what to include, or a whole profession. The goals and the plan count only those." } } } }
+          tip = { "Customize selection", "Every Merchant's Favor recipe for your professions, by profession, with its Favor and standing: tick what to include, or a whole profession. The goals and the plan count only those." } },
+        TF.recalcButton(o, g) } }
     return m, goals
   end
   -- step 2 on: the path
@@ -455,6 +478,9 @@ function TF.model(s, plan, o)
       fn = first.pin or function() ns.map.pin(first.npc, { why = "Go to", what = first.what, source = m.title }) end }
   end
   m.main.buttons[#m.main.buttons + 1] = { label = "Change goal", style = "normal", fn = o.onPick and function() o.onPick(nil, true) end }
+  m.main.buttons[#m.main.buttons + 1] = TF.recalcButton(o, g)
+  local age = TF.priceAge(g)
+  if age ~= "" then m.main.body = (m.main.body and (m.main.body .. "\n") or "") .. age end
   -- the two crate mixes side by side (crates, gold, hours), the one in the plan first, and a button to switch
   local alt = g.fpAlt
   if alt and g.fp.crates > 0 and alt.crates > 0 and alt.crates ~= g.fp.crates and not alt.short then
@@ -1041,6 +1067,21 @@ function TF.live(redraw, onDetails, detailsNote)
       redraw()
     end,
     onCustomize = function() st.customizing = true; redraw() end,
+    -- Recalculate: plan again now with the prices you have (after an AH scan), and say what the goal costs now
+    onRecalc = function(button, before)
+      TF.gen = TF.gen + 1
+      redraw()
+      local now = TF.goalsNow(P().read(), P().compute(P().read()), not picking and set.tradeGoal or nil)
+      local g
+      for _, x in ipairs(now) do if x.key == (st.pending or set.tradeGoal or now.cheapest) then g = x end end
+      g = g or now[1]
+      local after = g and not g.unpriced and g.gold or nil
+      ns.cheer({ button = button and button.label and button or nil, ok = after ~= nil, icon = "check",
+        title = after and (before and after ~= before and ("%s, was %s"):format(ns.money(after, true), ns.money(before, true))
+          or ("Still %s"):format(ns.money(after, true))) or "No full price yet",
+        who = "Recalculated with the prices you have now",
+        place = after and TF.priceAge(g) or "Scan the auction house, then Recalculate.", done = "Recalculated", chime = false })
+    end,
     onMix = function(quick) ns.settings().favorFast = quick or nil; TF.gen = TF.gen + 1; redraw() end,
     onPlan = function(key)
       set.tradeGoal, st.picking, st.pending = key, false, nil
