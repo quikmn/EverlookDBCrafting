@@ -3155,5 +3155,38 @@ step("prep row wording: 36 / 39 of Elixir of Wisdom, buy 3 (3s for 3)", function
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)
 
+step("merchant: a recipe this character knows is faded to half with a tick; one it doesn't is left as it is", function()
+  local Ln = ns.learned
+  local known, unknown
+  for _, r in ipairs(ns.recipes(197)) do
+    if r.item and r.item ~= 0 and Ln.recipeOfItem(r.item) == r then
+      if not known then known = r elseif not unknown then unknown = r break end
+    end
+  end
+  check(known and unknown, "two tailoring recipe items")
+  local p = ns.scan.mine(197)
+  local keepKnown = p.known
+  p.known = { [known.spell] = true }
+  local keepId, keepMF, keepPer = GetMerchantItemID, MerchantFrame, MERCHANT_ITEMS_PER_PAGE
+  MerchantFrame = CreateFrame("Frame", "MerchantFrame", UIParent)
+  MerchantFrame.page, MERCHANT_ITEMS_PER_PAGE = 1, 2
+  MerchantFrame:Show()
+  for i = 1, 2 do
+    local c = CreateFrame("Frame", "MerchantItem" .. i, MerchantFrame)
+    CreateFrame("Button", "MerchantItem" .. i .. "ItemButton", c)
+  end
+  GetMerchantItemID = function(i) return i == 1 and known.item or unknown.item end
+  Ln.paint()
+  eq(MerchantItem1:GetAlpha(), 0.45, "the known one is faded")
+  eq(MerchantItem2:GetAlpha(), 1, "the other is not")
+  p.known = {}
+  Ln.paint()
+  eq(MerchantItem1:GetAlpha(), 1, "not known any more: back to full")
+  p.known = keepKnown
+  MerchantFrame:Hide()
+  GetMerchantItemID, MerchantFrame, MERCHANT_ITEMS_PER_PAGE = keepId, keepMF, keepPer
+  check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
+end)
+
 print(("%d passed, %d failed"):format(passes, #failures))
 return #failures
