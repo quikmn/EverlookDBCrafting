@@ -428,7 +428,7 @@ step("Customize selection: every Favor recipe of yours with Favor, standing and 
   -- a pick back to the rule is no pick
   P.setPick(TOTEM.item, true)
   eq(EverlookCraftChar.favorPicks[TOTEM.item], nil, "back to the rule: not saved")
-  -- the window: Customize selection opens the list, Back to suggested resets, Back to the goals returns
+  -- the window: Customize selection opens the list, Back to suggested resets, Save and plan opens the plan
   local f = rawget(_G, "EverlookCraftTradePlan")
   EverlookCraftDB.settings.tradeGoal = nil
   TF.state.picking, TF.state.customizing = true, false
@@ -531,12 +531,24 @@ step("Customize selection: every Favor recipe of yours with Favor, standing and 
   local ms = (os.clock() - t0) * 1000 / 6
   print(("         a tick: %.1f ms"):format(ms))
   check(ms < 250, "a tick took " .. ms .. " ms")
+  -- Save and plan: with your own ticks, the plan for them opens (the "recipes" goal), with a Saved card
+  P.setPick(FLAME_GOWN.item, true)
+  check(P.customized(), "a tick of your own")
+  local card
+  local keepCheer = ns.cheer
+  ns.cheer = function(x) card = x end
+  c.done:GetScript("OnClick")(c.done)
+  ns.cheer = keepCheer
+  eq(EverlookCraftDB.settings.tradeGoal, "recipes", "Save and plan: your chosen recipes are the goal")
+  check(not TF.state.customizing and not TF.state.picking and f.focus.host:IsShown() and not c:IsShown(), "the plan shown")
+  check(card and card.title == "Saved" and card.who:find("^Planning your %d+ chosen recipe"), "the Saved card: " .. tostring(card and card.who))
+  m.main.buttons[2].fn()
   P.setPick(FLAME_GOWN.item, false)
   c.reset:GetScript("OnClick")(c.reset)
   check(not P.customized(), "Back to suggested: no picks, no profession left out")
   check(not c.reset:IsEnabled(), "nothing to reset")
   c.done:GetScript("OnClick")(c.done)
-  check(not TF.state.customizing and f.focus.host:IsShown() and not c:IsShown(), "back to the goals")
+  check(not TF.state.customizing and f.focus.host:IsShown() and not c:IsShown(), "Save and plan with no ticks: back to the goals")
   TF.state.picking = false
   check(#MOCK.errors == 0, "errors: " .. tostring(MOCK.errors[1]))
 end)

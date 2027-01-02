@@ -741,14 +741,28 @@ local function customFrame(f)
   c.cost:SetPoint("TOPLEFT", 18, -62)
   c.cost:SetPoint("RIGHT", c, "RIGHT", -18, 0)
   c.cost:SetJustifyH("LEFT")
-  c.done = UI.Button(c, "Back to the goals", function()
-    sound()
-    TF.state.customizing, TF.state.picking, TF.state.pending = false, true, nil
+  -- your ticks are saved as you make them (per character); this plans them: the "your chosen recipes" goal
+  c.done = UI.Button(c, "Save and plan", function(self)
+    local n = c.sel and c.sel.want or 0
+    ns.settings().tradeGoal = P().customized() and "recipes" or nil
+    TF.state.customizing, TF.state.pending = false, nil
+    TF.state.picking = not P().customized()
     c.view = nil
+    TF.gen = TF.gen + 1
     TF.paint(f)
-  end, 150)
+    ns.cheer({ button = self, done = "Saved", ok = true, icon = "check", title = "Saved",
+      who = P().customized() and ("Planning your %d chosen %s"):format(n, plural(n, "recipe")) or "Planning the suggested recipes",
+      place = "Kept for this character. Customize selection changes it." })
+  end, 120, "accent")
   c.done:SetPoint("TOPRIGHT", -18, -10)
   c.done:SetHeight(26)
+  c.done:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Save and plan", 1, 1, 1)
+    GameTooltip:AddLine("Your ticks are kept for this character. This opens the plan for them: the crates, the auction house list and the steps.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  c.done:SetScript("OnLeave", function() GameTooltip:Hide() end)
   c.reset = UI.Button(c, "Back to suggested", function(self)
     local n = c.sel and c.sel.changed or 0
     P().resetPicks()
