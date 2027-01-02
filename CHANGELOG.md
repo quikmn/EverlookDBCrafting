@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.33.4 (2027-01-02)
+
+- At a vendor, a recipe, pattern, formula or plan this character already knows is faded to half with a green tick, so what is still to learn stands out. Known from the profession window (open it once per profession) and from the game's own "Already known" line, which also covers one learned a moment ago.
+
 ## v0.33.3 (2027-01-02)
 
 - "Send to" a crafter, on your other characters: a Don't show again button on the list and on the login toast. That list then brings no toast at login and no list at the mailbox; a new list from the crafter shows again. The toast's time sits on the item line, so it is no longer cut off.
