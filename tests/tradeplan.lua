@@ -134,6 +134,29 @@ step("worth it: bind-on-pickup from level 52 or on a BiS list, anything that bin
   eq(r, "skill 275, level 30", "reason: consumable learned at 275")
   _, _, r = P.worthIt(byName("Dragonfire Potion"))
   eq(r, "levelling, level 35", "Dragonfire Potion: learned at 245, level 35")
+  -- bind-on-pickup gear the class can never use: a priest gets no libram, idol, totem or plate; a paladin keeps the libram
+  local KIND = { ["Idol of the Dream"] = { 4, 8 }, ["Libram of Holy Alacrity"] = { 4, 7 }, ["Totem of Thunder"] = { 4, 9 },
+    ["Enriched Thorium Helm"] = { 4, 4 }, ["Brilliant Wand"] = { 2, 19 } }
+  local kindOf = {}
+  for n, k in pairs(KIND) do kindOf[byName(n).r.creates] = k end
+  local savedItem, savedClass = C_Item, UnitClass
+  C_Item = setmetatable({ GetItemInfoInstant = function(id)
+    local k = kindOf[id]
+    if k then return id, "", "", "", 0, k[1], k[2] end
+  end }, { __index = savedItem })
+  local CLASS = "PRIEST"
+  UnitClass = function(u) if u == "player" then return CLASS, CLASS, 5 end return savedClass(u) end
+  for _, n in ipairs({ "Idol of the Dream", "Libram of Holy Alacrity", "Totem of Thunder", "Enriched Thorium Helm" }) do
+    local ok, why, r = P.worthIt(byName(n))
+    check(not ok, n .. " should be left out for a priest")
+    eq(r, "BoP, priests can't use it", n .. ": reason")
+    eq(why, "binds when picked up and priests can't use it", n .. ": why not")
+  end
+  check(P.worthIt(byName("Brilliant Wand")), "a priest keeps the wand")
+  CLASS = "PALADIN"
+  check(P.worthIt(byName("Libram of Holy Alacrity")), "a paladin keeps the libram")
+  check(not P.worthIt(byName("Idol of the Dream")), "a paladin gets no idol")
+  C_Item, UnitClass = savedItem, savedClass
   -- every BiS entry is a bind-on-pickup Favor item
   local made = {}
   for _, t in ipairs(P.recipes()) do if t.binds == 1 and t.r then made[t.r.creates] = true end end

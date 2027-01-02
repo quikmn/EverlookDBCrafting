@@ -93,6 +93,42 @@ function P.name(t)
   return it and it[1] or (t.r and t.r.name) or ("item " .. t.item)
 end
 
+-- Who can use a bind-on-pickup item, by its item class and subclass: the classes at the level cap that can wear or
+-- wield it (Classic proficiencies). A class missing from the list can never use the item, and bound to the crafter it
+-- can't go to anyone else: a priest gets nothing from a libram, an idol, a totem, mail or plate.
+local ALL = nil -- anyone
+P.USERS = {
+  [4] = { -- armor
+    [2] = "WARRIOR PALADIN HUNTER ROGUE SHAMAN DRUID", [3] = "WARRIOR PALADIN HUNTER SHAMAN", [4] = "WARRIOR PALADIN",
+    [6] = "WARRIOR PALADIN SHAMAN", [7] = "PALADIN", [8] = "DRUID", [9] = "SHAMAN",
+  },
+  [2] = { -- weapons
+    [0] = "WARRIOR PALADIN HUNTER SHAMAN", [1] = "WARRIOR PALADIN HUNTER SHAMAN", [2] = "WARRIOR HUNTER ROGUE",
+    [3] = "WARRIOR HUNTER ROGUE", [4] = "WARRIOR PALADIN ROGUE SHAMAN PRIEST DRUID", [5] = "WARRIOR PALADIN SHAMAN DRUID",
+    [6] = "WARRIOR PALADIN HUNTER", [7] = "WARRIOR PALADIN HUNTER ROGUE MAGE WARLOCK", [8] = "WARRIOR PALADIN HUNTER",
+    [10] = "WARRIOR HUNTER SHAMAN DRUID PRIEST MAGE WARLOCK", [13] = "WARRIOR HUNTER ROGUE SHAMAN DRUID",
+    [15] = "WARRIOR HUNTER ROGUE SHAMAN DRUID PRIEST MAGE WARLOCK", [16] = "WARRIOR HUNTER ROGUE",
+    [18] = "WARRIOR HUNTER ROGUE", [19] = "PRIEST MAGE WARLOCK",
+  },
+}
+P.CLASS_NAMES = { WARRIOR = "warriors", PALADIN = "paladins", HUNTER = "hunters", ROGUE = "rogues", PRIEST = "priests",
+  SHAMAN = "shamans", MAGE = "mages", WARLOCK = "warlocks", DRUID = "druids" }
+
+-- Can this character's class use the item? true when it can or we can't tell (unknown item, no class).
+function P.canUse(item)
+  if not item or item == 0 then return true end
+  if not UnitClass then return true end
+  local _, class = UnitClass("player")
+  if not class then return true end
+  local info = (C_Item and C_Item.GetItemInfoInstant) or rawget(_G, "GetItemInfoInstant")
+  if not info then return true end
+  local ok, _, _, _, _, _, classID, subclassID = pcall(info, item)
+  if not ok or not classID then return true end
+  local users = P.USERS[classID] and P.USERS[classID][subclassID]
+  if users == ALL or users == nil then return true end
+  return (" " .. users .. " "):find(" " .. class .. " ", 1, true) ~= nil, class
+end
+
 -- Is the recipe worth buying at the level cap (the rule above)? The second result says why not, the third in a few
 -- words why or why not (the Customize list: "on 3 specs' BiS lists", "levelling gear, BoP level 45").
 function P.worthIt(t)
@@ -103,6 +139,11 @@ function P.worthIt(t)
   end
   if t.binds == 1 then
     local creates = t.r and t.r.creates
+    local usable, class = P.canUse(creates)
+    if not usable then
+      local who = P.CLASS_NAMES[class] or "your class"
+      return false, ("binds when picked up and %s can't use it"):format(who), ("BoP, %s can't use it"):format(who)
+    end
     local bis = creates and P.BIS[creates]
     if bis then
       return true, nil, bis == 1 and "on 1 spec's BiS list" or ("on %d specs' BiS lists"):format(bis)
