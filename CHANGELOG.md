@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.32.1 (2027-01-02)
+
+- Add to the AH list in the Merchant's Favor plan now gives feedback: the coin sound, the button flashes green and says "Added" with a tick, and a card names the list with an Open list button.
+
 ## v0.32.0 (2027-01-02)
 
 - The guide shows what the rest of your route costs at the prices you have now, next to a new Recalculate button: "49g left". When something has no price yet it says "49g+ left". When prices have moved 2% or more since the route was planned, it adds the change in yellow: "49g left (+8%)".
