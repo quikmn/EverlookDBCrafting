@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.33.0 (2027-01-02)
+
+- The Merchant's Favor plan counts your time. Each crate costs about 20 seconds to buy, fill and hand in, plus the cast of every craft its bundle needs. That time is counted at your Value my time setting (1g per 10 minutes by default), so a crate that needs 4 long crafts for 10 Favor no longer wins just because its materials are cheap.
+- The plan's first card shows the two crate mixes side by side: at your time value, and the fewest hours. Each one gives its crates, crafts, gold and hours, for example "89 crates, 131g 50s, about 30 min. Fewest hours: 85 crates, 143g 75s, about 28 min". Use fewer crates switches to the fewest-hours mix, and Use the cheapest crates switches back.
+- Mailing materials to an alt who crafts them isn't counted in the time yet.
+
 ## v0.32.1 (2027-01-02)
 
 - Add to the AH list in the Merchant's Favor plan now gives feedback: the coin sound, the button flashes green and says "Added" with a tick, and a card names the list with an Open list button.
