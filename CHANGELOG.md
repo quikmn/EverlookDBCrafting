@@ -1,5 +1,11 @@
 # EverlookDB Crafting
 
+## v0.33.5 (2027-01-02)
+
+- Recipes: the detail says what the craft does, in the game's words ("Permanently enchant a Melee Weapon to add 15 Agility.").
+- Recipes, How to learn: a reputation vendor's standing was shown one step too low. Enchant Weapon - Agility needs Timbermaw Hold Honored, not Friendly; Enchant 2H Weapon - Agility needs Friendly, not Neutral. The check behind the plans was right; only the line was wrong.
+- Recipes, How to learn: a reputation's own vendor (Meilosh of the Timbermaw) no longer reads "Sold only by the other faction's vendors". It sells to both factions once you have the standing.
+
 ## v0.33.4 (2027-01-02)
 
 - At a vendor, a recipe, pattern, formula or plan this character already knows is faded to half with a green tick, so what is still to learn stands out. Known from the profession window (open it once per profession) and from the game's own "Already known" line, which also covers one learned a moment ago.
