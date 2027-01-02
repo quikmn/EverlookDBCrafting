@@ -1,5 +1,9 @@
 # EverlookDB Crafting
 
+## v0.31.4 (2027-01-02)
+
+- The Merchant's Favor plan leaves out bind-on-pickup items your class can never use. A priest no longer gets Idol of the Dream, Libram of Holy Alacrity, Totem of Thunder or plate. They bind to the crafter, so no one else could use them either. Customize selection still lists them, with the reason: "BoP, priests can't use it".
+
 ## v0.31.3 (2027-01-02)
 
 - The Merchant's Favor plan takes the route to Honored in the game's order: the Shipping Label (your first filled Waylaid Crate, +2,000 reputation), You're Hired! (3 more crates, +3,000) and Special Deliveries (3 writs, +4,000). From Neutral that is exactly the 9,000 Honored needs, and Honored opens every Merchant's Favor recipe. Before, the Shipping Label had no step of its own and You're Hired! came first.
